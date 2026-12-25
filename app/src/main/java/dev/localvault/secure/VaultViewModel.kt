@@ -21,6 +21,7 @@ import dev.localvault.secure.model.AppPrefs
 import dev.localvault.secure.model.ConflictMode
 import dev.localvault.secure.model.ExportFormat
 import dev.localvault.secure.model.MergePreview
+import dev.localvault.secure.model.StepUpPinConfig
 import dev.localvault.secure.model.VaultItem
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -51,6 +52,10 @@ data class VaultUiState(
     val biometricEnrolled: Boolean = false,
     val biometricReady: Boolean = false,
     val bioInvalidatedNotice: Boolean = false,
+    val hasStepUpPin: Boolean = false,
+    val revealedSecrets: Map<String, Long> = emptyMap(), // secretKey -> elapsedRealtime deadline
+    val stepUpBusy: Boolean = false,
+    val stepUpError: String? = null,
     val authBusy: Boolean = false,
     val dialogBusy: Boolean = false,
     val authError: String? = null,
@@ -76,6 +81,9 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
 
     private var envelope: VaultEnvelope? = null
     private var activeDek: ByteArray? = null
+    private var stepUpPinConfig: StepUpPinConfig? = null
+    private var stepUpFailedAttempts: Int = 0
+    private var stepUpLockoutUntilElapsedMs: Long = 0L
     private var lastBackgroundElapsedMs: Long = 0L
     private var suppressAutoLockOnce: Boolean = false
     private var suppressAutoLockDeadlineElapsedMs: Long = 0L
@@ -160,6 +168,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun onAppBackground() {
+        hideAllSecrets()
         val p = _ui.value.prefs
         val nowElapsed = SystemClock.elapsedRealtime()
         if (suppressAutoLockOnce && nowElapsed <= suppressAutoLockDeadlineElapsedMs) {
@@ -200,6 +209,46 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         _ui.update { it.copy(dialogError = null) }
     }
 
+    fun clearStepUpError() {
+        _ui.update { it.copy(stepUpError = null) }
+    }
+
+    fun remainingStepUpLockoutMs(): Long =
+        if (stepUpLockoutUntilElapsedMs > 0L) {
+            (stepUpLockoutUntilElapsedMs - SystemClock.elapsedRealtime()).coerceAtLeast(0L)
+        } else 0L
+
+    fun resetStepUpLockout() {
+        stepUpFailedAttempts = 0
+        stepUpLockoutUntilElapsedMs = 0L
+        _ui.update { it.copy(stepUpError = null) }
+    }
+
+    fun revealSecret(secretKey: String, durationMs: Long = 20_000L) {
+        if (_ui.value.loadState != VaultLoadState.Unlocked) return
+        val deadline = SystemClock.elapsedRealtime() + durationMs
+        _ui.update { st -> st.copy(revealedSecrets = st.revealedSecrets + (secretKey to deadline)) }
+    }
+
+    fun hideSecret(secretKey: String) {
+        _ui.update { st -> st.copy(revealedSecrets = st.revealedSecrets - secretKey) }
+    }
+
+    fun hideAllSecrets() {
+        _ui.update { st ->
+            if (st.revealedSecrets.isEmpty()) st else st.copy(revealedSecrets = emptyMap())
+        }
+    }
+
+    fun pruneExpiredReveals() {
+        val now = SystemClock.elapsedRealtime()
+        _ui.update { st ->
+            if (st.revealedSecrets.isEmpty()) return@update st
+            val kept = st.revealedSecrets.filterValues { it > now }
+            if (kept.size == st.revealedSecrets.size) st else st.copy(revealedSecrets = kept)
+        }
+    }
+
     fun lockVault() {
         sessionGeneration.incrementAndGet()
         backgroundedForSaf = false
@@ -207,6 +256,9 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         lastBackgroundElapsedMs = 0L
         activeDek?.let { Arrays.fill(it, 0.toByte()) }
         activeDek = null
+        stepUpPinConfig = null
+        stepUpFailedAttempts = 0
+        stepUpLockoutUntilElapsedMs = 0L
         stagedExportBytes?.let { Arrays.fill(it, 0.toByte()) }
         stagedExportBytes = null
         stagedExportFormat = ExportFormat.SECURE_VAULT_ENC
@@ -218,6 +270,10 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
                 loadState = if (envelope != null) VaultLoadState.Locked else it.loadState,
                 items = emptyList(),
                 biometricEnrolled = envelope?.biometricSlot != null,
+                hasStepUpPin = false,
+                revealedSecrets = emptyMap(),
+                stepUpBusy = false,
+                stepUpError = null,
                 authBusy = false,
                 dialogBusy = false,
                 authError = null,
@@ -252,11 +308,16 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
                     if (sessionGeneration.get() != gen) return@withContext
                     activeDek = createdDek
                     dek = null
+                    stepUpPinConfig = null
+                    stepUpFailedAttempts = 0
+                    stepUpLockoutUntilElapsedMs = 0L
                     _ui.update {
                         it.copy(
                             loadState = VaultLoadState.Unlocked,
                             items = emptyList(),
                             biometricEnrolled = false,
+                            hasStepUpPin = false,
+                            revealedSecrets = emptyMap(),
                             authBusy = false,
                             authError = null,
                         )
@@ -298,10 +359,15 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
                     if (sessionGeneration.get() != gen) return@withContext
                     activeDek = uDek
                     dek = null // ownership moved to activeDek
+                    stepUpPinConfig = decoded.stepUpPin
+                    stepUpFailedAttempts = 0
+                    stepUpLockoutUntilElapsedMs = 0L
                     _ui.update {
                         it.copy(
                             loadState = VaultLoadState.Unlocked,
                             items = decoded.items,
+                            hasStepUpPin = decoded.stepUpPin != null,
+                            revealedSecrets = emptyMap(),
                             authBusy = false,
                             authError = null,
                             bioInvalidatedNotice = false,
@@ -405,10 +471,15 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
                     if (sessionGeneration.get() != gen) return@withContext
                     activeDek = dek
                     dekOwned = true
+                    stepUpPinConfig = decoded.stepUpPin
+                    stepUpFailedAttempts = 0
+                    stepUpLockoutUntilElapsedMs = 0L
                     _ui.update {
                         it.copy(
                             loadState = VaultLoadState.Unlocked,
                             items = decoded.items,
+                            hasStepUpPin = decoded.stepUpPin != null,
+                            revealedSecrets = emptyMap(),
                             authError = null,
                             bioInvalidatedNotice = false,
                         )
@@ -504,12 +575,12 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private fun persistItems(nextItems: List<VaultItem>) {
+    private fun persistItems(nextItems: List<VaultItem>, nextStepUpPin: StepUpPinConfig? = stepUpPinConfig) {
         val dekCopy = activeDek?.copyOf() ?: return
         val gen = sessionGeneration.get()
         _ui.update { it.copy(items = nextItems) }
         viewModelScope.launch(Dispatchers.IO + NonCancellable) {
-            val plain = storage.encodePayloadBytes(nextItems)
+            val plain = storage.encodePayloadBytes(nextItems, nextStepUpPin)
             try {
                 vaultMutex.withLock {
                     if (sessionGeneration.get() != gen) return@withLock
@@ -525,6 +596,165 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun setOrChangeStepUpPin(pin: CharArray, onSuccess: () -> Unit) {
+        if (!VaultCrypto.isSixDigitAsciiPin(pin)) {
+            pin.fill('\u0000')
+            _ui.update { it.copy(stepUpError = "Enter exactly 6 digits.") }
+            return
+        }
+        val dekCopy = activeDek?.copyOf() ?: run { pin.fill('\u0000'); return }
+        val gen = sessionGeneration.get()
+        val itemsSnap = _ui.value.items
+        _ui.update { it.copy(stepUpBusy = true, stepUpError = null) }
+        viewModelScope.launch(Dispatchers.IO + NonCancellable) {
+            var plain: ByteArray? = null
+            try {
+                val cfg = VaultCrypto.createStepUpPinConfig(pin)
+                plain = storage.encodePayloadBytes(itemsSnap, cfg)
+                val saved = vaultMutex.withLock {
+                    if (sessionGeneration.get() != gen) return@withLock false
+                    val curEnv = envelope ?: return@withLock false
+                    val updated = VaultCrypto.updatePayload(curEnv, dekCopy, plain!!)
+                    storage.saveEnvelope(updated)
+                    envelope = updated
+                    true
+                }
+                if (!saved) return@launch
+                withContext(Dispatchers.Main) {
+                    if (sessionGeneration.get() != gen) return@withContext
+                    stepUpPinConfig = cfg
+                    stepUpFailedAttempts = 0
+                    stepUpLockoutUntilElapsedMs = 0L
+                    _ui.update { it.copy(hasStepUpPin = true, stepUpBusy = false, stepUpError = null) }
+                    onSuccess()
+                    clipboard.showToast("Security PIN saved", "Encrypted with Argon2id inside vault")
+                }
+            } catch (e: Exception) {
+                withContext(Dispatchers.Main) {
+                    if (sessionGeneration.get() != gen) return@withContext
+                    _ui.update { it.copy(stepUpBusy = false, stepUpError = "Could not save PIN: ${e.message ?: "error"}") }
+                }
+            } finally {
+                pin.fill('\u0000')
+                Arrays.fill(dekCopy, 0.toByte())
+                plain?.let { Arrays.fill(it, 0.toByte()) }
+            }
+        }
+    }
+
+    fun removeStepUpPin(onSuccess: () -> Unit) {
+        val dekCopy = activeDek?.copyOf() ?: return
+        val gen = sessionGeneration.get()
+        val itemsSnap = _ui.value.items
+        _ui.update { it.copy(stepUpBusy = true, stepUpError = null) }
+        viewModelScope.launch(Dispatchers.IO + NonCancellable) {
+            val plain = storage.encodePayloadBytes(itemsSnap, stepUpPin = null)
+            try {
+                val saved = vaultMutex.withLock {
+                    if (sessionGeneration.get() != gen) return@withLock false
+                    val curEnv = envelope ?: return@withLock false
+                    val updated = VaultCrypto.updatePayload(curEnv, dekCopy, plain)
+                    storage.saveEnvelope(updated)
+                    envelope = updated
+                    true
+                }
+                if (!saved) return@launch
+                withContext(Dispatchers.Main) {
+                    if (sessionGeneration.get() != gen) return@withContext
+                    stepUpPinConfig = null
+                    stepUpFailedAttempts = 0
+                    stepUpLockoutUntilElapsedMs = 0L
+                    _ui.update { it.copy(hasStepUpPin = false, stepUpBusy = false, stepUpError = null) }
+                    onSuccess()
+                    clipboard.showToast("Security PIN removed", "Biometrics or passphrase still required")
+                }
+            } finally {
+                Arrays.fill(dekCopy, 0.toByte())
+                Arrays.fill(plain, 0.toByte())
+            }
+        }
+    }
+
+    fun verifyStepUpWithPin(pin: CharArray, onSuccess: () -> Unit) {
+        val cfg = stepUpPinConfig ?: run {
+            pin.fill('\u0000')
+            _ui.update { it.copy(stepUpError = "No 6-digit security PIN is configured.") }
+            return
+        }
+        val rem = remainingStepUpLockoutMs()
+        if (rem > 0L || _ui.value.stepUpBusy) {
+            pin.fill('\u0000')
+            if (rem > 0L) {
+                val sec = ((rem + 999L) / 1000L).coerceAtLeast(1L)
+                _ui.update { it.copy(stepUpError = "Too many attempts. Wait ${sec}s or use biometric/passphrase.") }
+            }
+            return
+        }
+        val gen = sessionGeneration.get()
+        _ui.update { it.copy(stepUpBusy = true, stepUpError = null) }
+        viewModelScope.launch(Dispatchers.IO) {
+            val ok = try {
+                VaultCrypto.verifyStepUpPin(pin, cfg)
+            } finally {
+                pin.fill('\u0000')
+            }
+            withContext(Dispatchers.Main) {
+                if (sessionGeneration.get() != gen) return@withContext
+                if (ok) {
+                    stepUpFailedAttempts = 0
+                    stepUpLockoutUntilElapsedMs = 0L
+                    _ui.update { it.copy(stepUpBusy = false, stepUpError = null) }
+                    onSuccess()
+                } else {
+                    stepUpFailedAttempts += 1
+                    val cooldownMs = when {
+                        stepUpFailedAttempts < 5 -> 0L
+                        stepUpFailedAttempts == 5 -> 30_000L
+                        stepUpFailedAttempts == 6 -> 60_000L
+                        else -> 300_000L
+                    }
+                    if (cooldownMs > 0L) {
+                        stepUpLockoutUntilElapsedMs = SystemClock.elapsedRealtime() + cooldownMs
+                    }
+                    val msg = if (cooldownMs > 0L) {
+                        "Wrong PIN. Locked for ${cooldownMs / 1000L}s (use biometric or passphrase)."
+                    } else {
+                        "Wrong 6-digit security PIN (${5 - stepUpFailedAttempts} tries before cooldown)."
+                    }
+                    _ui.update { it.copy(stepUpBusy = false, stepUpError = msg) }
+                }
+            }
+        }
+    }
+
+    fun verifyStepUpWithPassphrase(passphrase: CharArray, onSuccess: () -> Unit) {
+        val env = envelope ?: run { passphrase.fill('\u0000'); return }
+        if (_ui.value.stepUpBusy) {
+            passphrase.fill('\u0000')
+            return
+        }
+        val gen = sessionGeneration.get()
+        _ui.update { it.copy(stepUpBusy = true, stepUpError = null) }
+        viewModelScope.launch(Dispatchers.IO) {
+            val ok = try {
+                VaultCrypto.verifyPassphrase(env, passphrase)
+            } finally {
+                passphrase.fill('\u0000')
+            }
+            withContext(Dispatchers.Main) {
+                if (sessionGeneration.get() != gen) return@withContext
+                if (ok) {
+                    stepUpFailedAttempts = 0
+                    stepUpLockoutUntilElapsedMs = 0L
+                    _ui.update { it.copy(stepUpBusy = false, stepUpError = null) }
+                    onSuccess()
+                } else {
+                    _ui.update { it.copy(stepUpBusy = false, stepUpError = "Incorrect master passphrase.") }
+                }
+            }
+        }
+    }
+
     fun changeMasterPassphrase(oldPass: CharArray, newPass: CharArray, onSuccess: () -> Unit) {
         val gen = sessionGeneration.get()
         if (newPass.size < 8 || newPass.all { it.isWhitespace() }) {
@@ -533,6 +763,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         val itemsSnapshot = _ui.value.items
+        val stepUpSnap = stepUpPinConfig
         _ui.update { it.copy(dialogBusy = true, dialogError = null) }
         viewModelScope.launch(Dispatchers.IO) {
             val envSnap = vaultMutex.withLock { envelope } ?: run {
@@ -548,7 +779,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 return@launch
             }
-            val plain = storage.encodePayloadBytes(itemsSnapshot)
+            val plain = storage.encodePayloadBytes(itemsSnapshot, stepUpSnap)
             var newDek: ByteArray? = null
             try {
                 val (rotatedEnv, createdDek) = VaultCrypto.rotatePassphraseAndDek(newPass, plain)
@@ -602,10 +833,11 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         }
         val gen = sessionGeneration.get()
         val snapshot = _ui.value.items
+        val stepUpSnap = stepUpPinConfig
         _ui.update { it.copy(dialogBusy = true, dialogError = null) }
         viewModelScope.launch(Dispatchers.IO) {
             try {
-                val json = storage.exportEncryptedBackup(snapshot, backupPass)
+                val json = storage.exportEncryptedBackup(snapshot, backupPass, stepUpSnap)
                 val bytes = json.toByteArray(Charsets.UTF_8)
                 withContext(Dispatchers.Main) {
                     if (sessionGeneration.get() != gen) {
@@ -749,6 +981,9 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         lastBackgroundElapsedMs = 0L
         activeDek?.let { Arrays.fill(it, 0.toByte()) }
         activeDek = null
+        stepUpPinConfig = null
+        stepUpFailedAttempts = 0
+        stepUpLockoutUntilElapsedMs = 0L
         envelope = null
         stagedExportBytes?.let { Arrays.fill(it, 0.toByte()) }
         stagedExportBytes = null

@@ -7,6 +7,7 @@ import java.util.UUID
 enum class ItemType(val key: String, val plural: String, val singular: String) {
     CARD("card", "Cards", "Card"),
     LOGIN("login", "Logins", "Login"),
+    PIN("pin", "PINs", "PIN"),
     KEY("key", "Keys", "Key"),
     NOTE("note", "Notes", "Note");
 
@@ -172,6 +173,7 @@ data class VaultItem(
     val number: String = "",
     val expiry: String = "",
     val cvv: String = "",
+    val pin: String = "", // Optional 4–6 digit card PIN or 4–12 digit standalone PIN
     val name: String = "",
     val billDate: String = "",
     val dueDate: String = "",
@@ -182,19 +184,33 @@ data class VaultItem(
     val password: String = "",
     val totpSecret: String = "", // Base32 secret or otpauth:// URI
     val passwordHistory: List<String> = emptyList(), // Last 5 previous passwords
-    // Key fields
+    // Key / PIN fields
     val label: String = "",
     val value: String = "",
+    val pinApp: String = "", // Optional bank/app subtitle for standalone PIN items
     // Note free text
     val text: String = "",
-    // Shared optional notes (card, login, key)
+    // Shared optional notes (card, login, pin, key)
     val notes: String = "",
+)
+
+/**
+ * Dedicated 6-digit Step-Up Security PIN verifier stored STRICTLY inside the encrypted
+ * vault.enc.json payload (never plaintext, never in app_prefs.json, never unlocks whole vault).
+ */
+data class StepUpPinConfig(
+    val saltB64: String,
+    val hashB64: String,
+    val memoryKiB: Int = 16_384,
+    val iterations: Int = 2,
+    val parallelism: Int = 1,
 )
 
 data class DecryptedVaultPayload(
     val version: Int = 1,
     val updatedAt: String = Instant.now().toString(),
     val items: List<VaultItem> = emptyList(),
+    val stepUpPin: StepUpPinConfig? = null,
 )
 
 data class ParsedCardPaste(
@@ -519,6 +535,7 @@ object CardHelpers {
         val textFields = when (item.type) {
             ItemType.CARD -> listOf(item.nickname, item.network, item.last4, item.name, item.expiry, item.billDate, item.dueDate, item.notes)
             ItemType.LOGIN -> listOf(item.site, item.url, item.username, item.notes)
+            ItemType.PIN -> listOf(item.label, item.pinApp, item.notes)
             ItemType.KEY -> listOf(item.label, item.notes, item.value.take(6), item.value.takeLast(4))
             ItemType.NOTE -> listOf(item.text)
         }.map { it.lowercase() }

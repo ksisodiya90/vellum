@@ -1,10 +1,12 @@
 package dev.localvault.secure.crypto
 
+import dev.localvault.secure.model.StepUpPinConfig
 import org.bouncycastle.crypto.generators.Argon2BytesGenerator
 import org.bouncycastle.crypto.params.Argon2Parameters
 import org.json.JSONObject
 import java.nio.ByteBuffer
 import java.nio.charset.StandardCharsets
+import java.security.MessageDigest
 import java.security.SecureRandom
 import java.time.Instant
 import java.util.Arrays
@@ -221,6 +223,89 @@ object VaultCrypto {
         } finally {
             dek?.let { Arrays.fill(it, 0.toByte()) }
             Arrays.fill(kek, 0.toByte())
+        }
+    }
+
+    /** Hashes a 6-digit Step-Up Security PIN using Argon2id (domain-separated via random 32-byte salt). */
+    fun hashStepUpPin(
+        pin: CharArray,
+        salt: ByteArray,
+        memoryKiB: Int = 16_384,
+        iterations: Int = 2,
+        parallelism: Int = 1,
+    ): ByteArray {
+        require(salt.size in 16..64) { "Invalid step-up PIN salt length" }
+        require(memoryKiB in 8_192..262_144) { "Unsafe Argon2id memoryKiB" }
+        require(iterations in 1..20) { "Unsafe Argon2id iterations" }
+        require(parallelism in 1..8) { "Unsafe Argon2id parallelism" }
+        val utf8 = charsToUtf8(pin)
+        return try {
+            val params = Argon2Parameters.Builder(Argon2Parameters.ARGON2_id)
+                .withVersion(Argon2Parameters.ARGON2_VERSION_13)
+                .withMemoryAsKB(memoryKiB)
+                .withIterations(iterations)
+                .withParallelism(parallelism)
+                .withSalt(salt)
+                .build()
+            val generator = Argon2BytesGenerator()
+            generator.init(params)
+            ByteArray(DEK_BYTES).also { out -> generator.generateBytes(utf8, out) }
+        } finally {
+            Arrays.fill(utf8, 0.toByte())
+        }
+    }
+
+    fun isSixDigitAsciiPin(pin: CharArray): Boolean = pin.size == 6 && pin.all { it in '0'..'9' }
+
+    fun createStepUpPinConfig(pin: CharArray): StepUpPinConfig {
+        require(isSixDigitAsciiPin(pin)) { "Security PIN must be exactly 6 digits." }
+        val salt = randomBytes(SALT_BYTES)
+        val hash = try {
+            hashStepUpPin(pin, salt)
+        } finally {
+            // keep salt until encoded
+        }
+        return try {
+            StepUpPinConfig(
+                saltB64 = encodeB64(salt),
+                hashB64 = encodeB64(hash),
+                memoryKiB = 16_384,
+                iterations = 2,
+                parallelism = 1,
+            )
+        } finally {
+            Arrays.fill(salt, 0.toByte())
+            Arrays.fill(hash, 0.toByte())
+        }
+    }
+
+    fun verifyStepUpPin(pin: CharArray, config: StepUpPinConfig): Boolean {
+        if (!isSixDigitAsciiPin(pin)) return false
+        val salt = runCatching { decodeB64(config.saltB64) }.getOrNull() ?: return false
+        val expected = runCatching { decodeB64(config.hashB64) }.getOrNull() ?: run {
+            Arrays.fill(salt, 0.toByte())
+            return false
+        }
+        if (salt.size !in 16..64 || expected.size !in 16..64) {
+            Arrays.fill(salt, 0.toByte())
+            Arrays.fill(expected, 0.toByte())
+            return false
+        }
+        if (config.memoryKiB !in 8_192..262_144 || config.iterations !in 1..20 || config.parallelism !in 1..8) {
+            Arrays.fill(salt, 0.toByte())
+            Arrays.fill(expected, 0.toByte())
+            return false
+        }
+        var actual: ByteArray? = null
+        return try {
+            actual = hashStepUpPin(pin, salt, config.memoryKiB, config.iterations, config.parallelism)
+            MessageDigest.isEqual(actual, expected)
+        } catch (_: Exception) {
+            false
+        } finally {
+            Arrays.fill(salt, 0.toByte())
+            Arrays.fill(expected, 0.toByte())
+            actual?.let { Arrays.fill(it, 0.toByte()) }
         }
     }
 

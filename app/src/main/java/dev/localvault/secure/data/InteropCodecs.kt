@@ -307,6 +307,7 @@ object InteropCodecs {
                     val extraSchedule = listOfNotNull(
                         item.billDate.takeIf { it.isNotBlank() }?.let { "Bill date: $it" },
                         item.dueDate.takeIf { it.isNotBlank() }?.let { "Due date: $it" },
+                        item.pin.takeIf { it.isNotBlank() }?.let { "Card PIN: $it" },
                     ).joinToString(" | ")
                     o.put("notes", listOf(item.notes, extraSchedule).filter { it.isNotBlank() }.joinToString("\n"))
                     val card = JSONObject()
@@ -320,6 +321,17 @@ object InteropCodecs {
                     }
                     card.put("code", item.cvv)
                     o.put("card", card)
+                }
+                ItemType.PIN -> {
+                    o.put("type", 2)
+                    o.put("name", item.label.ifBlank { "PIN" })
+                    val pinBody = listOfNotNull(
+                        item.pinApp.takeIf { it.isNotBlank() },
+                        item.pin.takeIf { it.isNotBlank() }?.let { "PIN: $it" },
+                        item.notes.takeIf { it.isNotBlank() },
+                    ).joinToString("\n")
+                    o.put("notes", pinBody)
+                    o.put("secureNote", JSONObject().put("type", 0))
                 }
                 ItemType.KEY -> {
                     o.put("type", 2)

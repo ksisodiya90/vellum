@@ -12,6 +12,7 @@ import dev.localvault.secure.model.DecryptedVaultPayload
 import dev.localvault.secure.model.ItemType
 import dev.localvault.secure.model.MergePreview
 import dev.localvault.secure.model.SeedPalette
+import dev.localvault.secure.model.StepUpPinConfig
 import dev.localvault.secure.model.ThemeMode
 import dev.localvault.secure.model.VaultItem
 import dev.localvault.secure.model.VaultSortOrder
@@ -122,10 +123,19 @@ class VaultStorage(
         atomicWrite(prefsFile, o.toString(2))
     }
 
-    fun encodePayloadBytes(items: List<VaultItem>): ByteArray {
+    fun encodePayloadBytes(items: List<VaultItem>, stepUpPin: StepUpPinConfig? = null): ByteArray {
         val root = JSONObject()
         root.put("version", 1)
         root.put("updatedAt", Instant.now().toString())
+        stepUpPin?.let { pinCfg ->
+            val pObj = JSONObject()
+            pObj.put("saltB64", pinCfg.saltB64)
+            pObj.put("hashB64", pinCfg.hashB64)
+            pObj.put("memoryKiB", pinCfg.memoryKiB)
+            pObj.put("iterations", pinCfg.iterations)
+            pObj.put("parallelism", pinCfg.parallelism)
+            root.put("stepUpPin", pObj)
+        }
         val arr = JSONArray()
         items.forEach { arr.put(encodeItem(it)) }
         root.put("items", arr)
@@ -143,15 +153,33 @@ class VaultStorage(
             val safeItem = if (seen.add(raw.id)) raw else raw.copy(id = UUID.randomUUID().toString()).also { seen.add(it.id) }
             items.add(safeItem)
         }
+        val stepUpPin = root.optJSONObject("stepUpPin")?.let { pObj ->
+            val salt = pObj.optClean("saltB64")
+            val hash = pObj.optClean("hashB64")
+            if (salt.isNotBlank() && hash.isNotBlank()) {
+                StepUpPinConfig(
+                    saltB64 = salt,
+                    hashB64 = hash,
+                    memoryKiB = pObj.optInt("memoryKiB", 16_384),
+                    iterations = pObj.optInt("iterations", 2),
+                    parallelism = pObj.optInt("parallelism", 1),
+                )
+            } else null
+        }
         return DecryptedVaultPayload(
             version = root.optInt("version", 1),
             updatedAt = root.optClean("updatedAt").ifEmpty { Instant.now().toString() },
             items = items,
+            stepUpPin = stepUpPin,
         )
     }
 
-    fun exportEncryptedBackup(items: List<VaultItem>, backupPassphrase: CharArray): String {
-        val plain = encodePayloadBytes(items)
+    fun exportEncryptedBackup(
+        items: List<VaultItem>,
+        backupPassphrase: CharArray,
+        stepUpPin: StepUpPinConfig? = null,
+    ): String {
+        val plain = encodePayloadBytes(items, stepUpPin)
         var dek: ByteArray? = null
         return try {
             val (env, createdDek) = VaultCrypto.createEnvelope(backupPassphrase, plain)
@@ -320,6 +348,7 @@ class VaultStorage(
                 last4 = "0366",
                 expiry = "08/29",
                 cvv = "412",
+                pin = "7391",
                 name = "Aarav Mehta",
                 billDate = "5",
                 dueDate = "25",
@@ -355,6 +384,18 @@ class VaultStorage(
                 password = "K9!mP2#qR7@vX4\$nL8&z",
                 totpSecret = "JBSWY3DPEHPK3PXP",
                 notes = "Includes live demo 2FA TOTP code",
+            ),
+            VaultItem(
+                id = "sample-pin-upi",
+                type = ItemType.PIN,
+                createdAt = now,
+                updatedAt = now,
+                isFavorite = true,
+                colorKey = "indigo",
+                label = "UPI PIN (Sample)",
+                pinApp = "Example Bank · 6-digit",
+                pin = "482916",
+                notes = "Dummy PIN · Requires re-auth to reveal or copy",
             ),
             VaultItem(
                 id = "sample-key-dev",
@@ -414,6 +455,7 @@ class VaultStorage(
                 obj.put("number", item.number)
                 obj.put("expiry", item.expiry)
                 obj.put("cvv", item.cvv)
+                obj.put("pin", item.pin)
                 obj.put("name", item.name)
                 obj.put("billDate", item.billDate)
                 obj.put("dueDate", item.dueDate)
@@ -430,6 +472,12 @@ class VaultStorage(
                     item.passwordHistory.take(5).forEach { hist.put(it) }
                     obj.put("passwordHistory", hist)
                 }
+                obj.put("notes", item.notes)
+            }
+            ItemType.PIN -> {
+                obj.put("label", item.label)
+                obj.put("pinApp", item.pinApp)
+                obj.put("pin", item.pin)
                 obj.put("notes", item.notes)
             }
             ItemType.KEY -> {
@@ -464,6 +512,7 @@ class VaultStorage(
                     number = if (numberDigits.isNotEmpty()) CardHelpers.formatCardFours(numberDigits) else obj.optClean("number").trim(),
                     expiry = CardHelpers.normalizeExpiry(rawExpiry).ifEmpty { rawExpiry },
                     cvv = CardHelpers.digitsOnly(obj.optClean("cvv")).take(4),
+                    pin = CardHelpers.digitsOnly(obj.optClean("pin")).take(6),
                     name = obj.optClean("name").trim(),
                     billDate = obj.optClean("billDate").trim(),
                     dueDate = obj.optClean("dueDate").trim(),
@@ -489,6 +538,13 @@ class VaultStorage(
                     notes = obj.optClean("notes").trim(),
                 )
             }
+            ItemType.PIN -> VaultItem(
+                id = id, type = ItemType.PIN, createdAt = createdAt, updatedAt = updatedAt, isFavorite = isFav, colorKey = colorKey,
+                label = obj.optClean("label").trim(),
+                pinApp = obj.optClean("pinApp").trim(),
+                pin = CardHelpers.digitsOnly(obj.optClean("pin")).take(12),
+                notes = obj.optClean("notes").trim(),
+            )
             ItemType.KEY -> VaultItem(
                 id = id, type = ItemType.KEY, createdAt = createdAt, updatedAt = updatedAt, isFavorite = isFav, colorKey = colorKey,
                 label = obj.optClean("label").trim(),

@@ -13,6 +13,7 @@ import androidx.biometric.BiometricPrompt
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 import java.security.KeyStore
+import java.security.MessageDigest
 import java.util.Arrays
 import java.util.concurrent.atomic.AtomicBoolean
 import javax.crypto.Cipher
@@ -34,6 +35,8 @@ enum class KeySecurityLevel(val description: String) {
 sealed interface BiometricResult {
     data class Enrolled(val slot: WrappedSlot) : BiometricResult
     data class Unlocked(val dek: ByteArray) : BiometricResult
+    data object StepUpVerified : BiometricResult
+    data object NegativeButton : BiometricResult
     data object KeyInvalidated : BiometricResult
     data object Cancelled : BiometricResult
     data class Error(val message: String) : BiometricResult
@@ -290,12 +293,114 @@ object BiometricVaultHelper {
         prompt.authenticate(info, BiometricPrompt.CryptoObject(cipher))
     }
 
-    private fun mapBiometricError(errorCode: Int, errString: CharSequence): BiometricResult = when (errorCode) {
-        BiometricPrompt.ERROR_NEGATIVE_BUTTON,
+    /**
+     * Cryptographically bound step-up authentication for revealing/copying CVVs, Card PINs,
+     * standalone PINs, or changing the 6-digit Security PIN. Always zeroizes expectedDek and
+     * unwrapped DEK bytes in finally.
+     */
+    fun authenticateStepUp(
+        activity: FragmentActivity,
+        slot: WrappedSlot,
+        expectedDek: ByteArray,
+        title: String,
+        subtitle: String,
+        negativeText: String = "Use PIN / passphrase",
+        onResult: (BiometricResult) -> Unit,
+    ) {
+        if (capability(activity) != BiometricCapability.READY) {
+            Arrays.fill(expectedDek, 0.toByte())
+            onResult(BiometricResult.Error("Biometric unavailable. Use your PIN or master passphrase."))
+            return
+        }
+        if (!canShowPrompt(activity) || !acquirePromptLock(activity)) {
+            Arrays.fill(expectedDek, 0.toByte())
+            return
+        }
+
+        val alias = slot.keyAlias ?: BIO_KEY_ALIAS
+        val cipher = try {
+            val ks = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
+            val key = ks.getKey(alias, null) as? SecretKey
+            if (key == null) {
+                releasePromptLock()
+                Arrays.fill(expectedDek, 0.toByte())
+                onResult(BiometricResult.KeyInvalidated)
+                return
+            }
+            val iv = VaultCrypto.decodeB64(slot.ivB64)
+            Cipher.getInstance("AES/GCM/NoPadding").apply {
+                init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, iv))
+            }
+        } catch (_: KeyPermanentlyInvalidatedException) {
+            releasePromptLock()
+            Arrays.fill(expectedDek, 0.toByte())
+            deleteKey(alias)
+            onResult(BiometricResult.KeyInvalidated)
+            return
+        } catch (_: Exception) {
+            releasePromptLock()
+            Arrays.fill(expectedDek, 0.toByte())
+            onResult(BiometricResult.Error("Keystore error. Use PIN or master passphrase."))
+            return
+        }
+
+        val prompt = BiometricPrompt(
+            activity,
+            ContextCompat.getMainExecutor(activity),
+            object : BiometricPrompt.AuthenticationCallback() {
+                override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+                    releasePromptLock()
+                    val authedCipher = result.cryptoObject?.cipher
+                    if (authedCipher == null) {
+                        Arrays.fill(expectedDek, 0.toByte())
+                        onResult(BiometricResult.Error("Missing authenticated cipher."))
+                        return
+                    }
+                    var unwrapped: ByteArray? = null
+                    try {
+                        unwrapped = VaultCrypto.unwrapDekWithBiometricCipher(slot, authedCipher)
+                        if (MessageDigest.isEqual(unwrapped, expectedDek)) {
+                            onResult(BiometricResult.StepUpVerified)
+                        } else {
+                            onResult(BiometricResult.Error("Biometric key does not match this vault session."))
+                        }
+                    } catch (_: Exception) {
+                        onResult(BiometricResult.Error("Verification failed. Use PIN or master passphrase."))
+                    } finally {
+                        unwrapped?.let { Arrays.fill(it, 0.toByte()) }
+                        Arrays.fill(expectedDek, 0.toByte())
+                    }
+                }
+
+                override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+                    releasePromptLock()
+                    Arrays.fill(expectedDek, 0.toByte())
+                    onResult(mapBiometricError(errorCode, errString, distinguishNegative = true))
+                }
+            },
+        )
+
+        val info = BiometricPrompt.PromptInfo.Builder()
+            .setTitle(title)
+            .setSubtitle(subtitle)
+            .setAllowedAuthenticators(BIOMETRIC_STRONG)
+            .setNegativeButtonText(negativeText)
+            .build()
+
+        prompt.authenticate(info, BiometricPrompt.CryptoObject(cipher))
+    }
+
+    private fun mapBiometricError(
+        errorCode: Int,
+        errString: CharSequence,
+        distinguishNegative: Boolean = false,
+    ): BiometricResult = when (errorCode) {
+        BiometricPrompt.ERROR_NEGATIVE_BUTTON ->
+            if (distinguishNegative) BiometricResult.NegativeButton else BiometricResult.Cancelled
         BiometricPrompt.ERROR_USER_CANCELED,
         BiometricPrompt.ERROR_CANCELED -> BiometricResult.Cancelled
-        BiometricPrompt.ERROR_LOCKOUT -> BiometricResult.Error("Too many biometric attempts. Wait 30s or use passphrase.")
-        BiometricPrompt.ERROR_LOCKOUT_PERMANENT -> BiometricResult.Error("Biometrics locked. Unlock with your master passphrase.")
+        BiometricPrompt.ERROR_LOCKOUT -> BiometricResult.Error("Too many biometric attempts. Use PIN or passphrase.")
+        BiometricPrompt.ERROR_LOCKOUT_PERMANENT -> BiometricResult.Error("Biometrics locked. Use PIN or master passphrase.")
         BiometricPrompt.ERROR_NO_BIOMETRICS -> BiometricResult.Error("No strong biometric enrolled in device settings.")
         else -> BiometricResult.Error(errString.toString())
     }

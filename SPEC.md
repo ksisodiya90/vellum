@@ -37,3 +37,24 @@
 > - Upgrade **Generator** with a live **strength-reactive gradient hero card** (shifting smoothly from Coral → Mango → Lagoon → Mint as entropy rises), bright high-contrast monospace character coloring, playful colorful pool chips, and a bouncy 360° dice spin.
 > - Upgrade **Security** with a **multi-color sweep-gradient health score ring**, **Backup** with joyful Lagoon→Iris and Mint→Sky hero cards, and **Auth** screens with soft ambient aurora gradient orbs and a tap-to-bounce Vellum shield mark.
 > - Add delightful spring press-bounce (`scale 0.97f`), celebratory copy-check pop animations, and colorful active filter chips — while preserving **100% offline encryption**, `FLAG_SECURE`, biometric `CryptoObject`, zero `INTERNET` / `ACCESS_NETWORK_STATE`, and `allowBackup="false"`.
+
+---
+
+# Vellum v3.3 — Card PIN, Standalone PINs & Step-Up Reveal Lock
+
+## Rewritten Prompt
+> Upgrade **Vellum** (offline-only Android Kotlin + Jetpack Compose encrypted vault, zero `INTERNET` permission) with encrypted **card PIN storage**, a dedicated **standalone PIN item type** (UPI PIN, bank mPIN, ATM/debit PIN, locker/SIM PIN), and a **mandatory step-up re-authentication gate ("Reveal Lock")** for viewing or copying any **CVV**, **Card PIN**, or **standalone PIN**.
+>
+> ### New Vault Capabilities
+> - **Credit Card PIN:** Add an optional 4–6 digit **Card PIN** field to credit cards (stored encrypted inside `vault.enc.json`, never indexed by search, exported inside card notes on Bitwarden export).
+> - **Standalone PINs (`ItemType.PIN`):** Add a colorful new **`PIN`** item type with label, optional bank/app subtitle (e.g., `"Example Bank · 6-digit"`), 4–12 digit masked PIN, optional notes, and individual gradient card identity — plus a colored `"PIN"` pill in the floating `+` FAB menu, filter chip, and sample UPI PIN item.
+> - **Encrypted 6-Digit Step-Up Security PIN:** Let users optionally create, change, or remove a dedicated **6-digit Security PIN** inside **Security → Reveal Lock**, hashed with **Argon2id** (`16 MiB`, `t=2`, `p=1`, 32-byte random salt, constant-time comparison) and stored **strictly inside the encrypted `vault.enc.json` payload** (never plaintext, never in `app_prefs.json`, and never usable to unlock the whole vault). Guard it with monotonic `elapsedRealtime()` exponential backoff after 5 wrong attempts (30s → 60s → 300s).
+>
+> ### Step-Up Re-Authentication & In-Place Starred Reveal
+> - **Always-on Reveal Lock:** Viewing **or** copying any **Card CVV**, **Card PIN**, or **standalone PIN** — both on the Home card face and when editing an existing saved item — always requires fresh step-up verification via:
+>   1. **Class 3 Biometric** (`BiometricPrompt.CryptoObject` decrypting the Keystore-wrapped slot and verifying against the active DEK in constant time),
+>   2. **Master Passphrase**, or
+>   3. **6-Digit Security PIN** (when configured).
+> - **In-Place Starred Reveal:** CVV and PIN values remain starred (`•••` / `••••` / `••••••`) directly inside their card until step-up authentication succeeds. Once verified, reveal **only that single item's requested field** right inside the card for **20 seconds** with a live countdown indicator, instant tap-to-hide, and one-tap copy (`EXTRA_IS_SENSITIVE` + auto-clear clipboard). Automatically re-mask all revealed secrets on `ON_STOP`, vault lock, or reset.
+> - **Safe Settings & Editing:** Require step-up verification before setting, changing, or removing the 6-digit Security PIN. Keep existing saved CVV/PIN fields `readOnly` while locked in `EditorSheet` so they cannot be blindly overwritten or copied out before re-authenticating. Preserve `stepUpPin` across item saves, passphrase rotations, and encrypted backups.
+

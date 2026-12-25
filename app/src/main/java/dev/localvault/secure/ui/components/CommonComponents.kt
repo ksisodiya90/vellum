@@ -47,6 +47,7 @@ import androidx.compose.material.icons.rounded.CreditCard
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.Pin
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -101,6 +102,7 @@ import kotlinx.coroutines.launch
 fun itemTypeIcon(type: ItemType): ImageVector = when (type) {
     ItemType.CARD -> Icons.Rounded.CreditCard
     ItemType.LOGIN -> Icons.Rounded.Person
+    ItemType.PIN -> Icons.Rounded.Pin
     ItemType.KEY -> Icons.Rounded.Key
     ItemType.NOTE -> Icons.Rounded.Description
 }
@@ -119,6 +121,7 @@ fun TypeBadge(type: ItemType, network: String = "") {
     val (shape, bg, fg) = when (type) {
         ItemType.CARD -> Triple(RoundedCornerShape(12.dp), cs.primaryContainer, cs.onPrimaryContainer)
         ItemType.LOGIN -> Triple(RoundedCornerShape(16.dp), cs.secondaryContainer, cs.onSecondaryContainer)
+        ItemType.PIN -> Triple(RoundedCornerShape(14.dp), Color(0xFF212D7D), Color.White)
         ItemType.KEY -> Triple(RoundedCornerShape(topStart = 16.dp, topEnd = 4.dp, bottomEnd = 16.dp, bottomStart = 4.dp), cs.tertiaryContainer, cs.onTertiaryContainer)
         ItemType.NOTE -> Triple(CircleShape, extras.noteContainer, extras.onNoteContainer)
     }
@@ -452,10 +455,17 @@ fun <T> ExpressiveSegmentedControl(
                         indication = ripple(),
                         role = Role.RadioButton,
                     )
-                    .padding(horizontal = 6.dp),
+                    .padding(horizontal = if (options.size >= 5) 3.dp else 6.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(label, color = fg, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    label,
+                    color = fg,
+                    fontSize = if (options.size >= 5) 11.5.sp else 13.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
         }
     }

@@ -2,6 +2,7 @@ package dev.localvault.secure.ui.screens
 
 import android.content.ClipboardManager
 import android.content.Context
+import android.os.SystemClock
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -33,6 +34,7 @@ import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarOutline
 import androidx.compose.material.icons.rounded.Visibility
@@ -58,6 +60,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -96,6 +99,7 @@ import dev.localvault.secure.ui.components.TypeBadge
 import dev.localvault.secure.ui.components.itemTypeIcon
 import dev.localvault.secure.ui.theme.ExpressiveMotion
 import dev.localvault.secure.ui.theme.LocalVaultExtraColors
+import kotlinx.coroutines.delay
 import java.time.Instant
 import java.util.UUID
 
@@ -107,6 +111,9 @@ fun EditorSheet(
     blockScreenshots: Boolean = true,
     prefillScan: ParsedCardPaste? = null,
     prefillPassword: String? = null,
+    revealedSecrets: Map<String, Long> = emptyMap(),
+    onRequestReveal: (secretKey: String, label: String) -> Unit = { _, _ -> },
+    onHideSecret: (secretKey: String) -> Unit = {},
     onRequestScanCard: () -> Unit,
     onCopyTotp: (String) -> Unit,
     onCopyHistoryItem: (String) -> Unit,
@@ -140,6 +147,27 @@ fun EditorSheet(
     var showDeleteConfirm by remember { mutableStateOf(false) }
     var showReplacePassConfirm by remember { mutableStateOf(false) }
 
+    // Reactive elapsedRealtime tick so locked saved CVV/PIN fields automatically re-lock after 20s
+    var nowMs by remember { mutableStateOf(SystemClock.elapsedRealtime()) }
+    LaunchedEffect(revealedSecrets) {
+        if (revealedSecrets.isEmpty()) return@LaunchedEffect
+        while (true) {
+            val cur = SystemClock.elapsedRealtime()
+            nowMs = cur
+            if (revealedSecrets.values.none { it > cur }) break
+            delay(400L)
+        }
+    }
+
+    val cvvKey = "$previewId:cvv"
+    val pinKey = "$previewId:pin"
+    val hasSavedCvv = existingItem?.type == ItemType.CARD && existingItem.cvv.isNotBlank()
+    val hasSavedCardPin = existingItem?.type == ItemType.CARD && existingItem.pin.isNotBlank()
+    val hasSavedStandalonePin = existingItem?.type == ItemType.PIN && existingItem.pin.isNotBlank()
+    val cvvLocked = hasSavedCvv && (revealedSecrets[cvvKey] ?: 0L) <= nowMs
+    val cardPinLocked = hasSavedCardPin && (revealedSecrets[pinKey] ?: 0L) <= nowMs
+    val standalonePinLocked = hasSavedStandalonePin && (revealedSecrets[pinKey] ?: 0L) <= nowMs
+
     // Card fields
     var cardNumber by remember(existingItem, prefillScan) {
         mutableStateOf(CardHelpers.digitsOnly(prefillScan?.digits ?: existingItem?.number.orEmpty()))
@@ -157,6 +185,7 @@ fun EditorSheet(
     var cardCvv by remember(existingItem, prefillScan) {
         mutableStateOf(prefillScan?.cvv?.ifEmpty { null } ?: existingItem?.cvv.orEmpty())
     }
+    var cardPin by remember(existingItem) { mutableStateOf(existingItem?.pin.orEmpty()) }
     var cardName by remember(existingItem, prefillScan) {
         mutableStateOf(prefillScan?.cardholderName?.ifEmpty { null } ?: existingItem?.name.orEmpty())
     }
@@ -165,7 +194,8 @@ fun EditorSheet(
     var cardNotes by remember(existingItem) { mutableStateOf(existingItem?.notes.orEmpty()) }
     var autofillLabel by remember(prefillScan) { mutableStateOf(if (prefillScan != null) "Scanned offline from card" else null) }
     var previewRevealed by remember { mutableStateOf(false) }
-    var showCvv by remember { mutableStateOf(false) }
+    var showNewCvv by remember { mutableStateOf(false) }
+    var showNewCardPin by remember { mutableStateOf(false) }
     var networkExpanded by remember { mutableStateOf(false) }
 
     // Login fields
@@ -177,6 +207,13 @@ fun EditorSheet(
     var loginNotes by remember(existingItem) { mutableStateOf(existingItem?.notes.orEmpty()) }
     var showPassword by remember { mutableStateOf(prefillPassword != null) }
     var showHistory by remember { mutableStateOf(false) }
+
+    // Standalone PIN fields
+    var pinLabel by remember(existingItem) { mutableStateOf(existingItem?.label.orEmpty()) }
+    var pinApp by remember(existingItem) { mutableStateOf(existingItem?.pinApp.orEmpty()) }
+    var pinValue by remember(existingItem) { mutableStateOf(existingItem?.pin.orEmpty()) }
+    var pinNotes by remember(existingItem) { mutableStateOf(existingItem?.notes.orEmpty()) }
+    var showNewPinValue by remember { mutableStateOf(false) }
 
     // Key fields
     var keyLabel by remember(existingItem) { mutableStateOf(existingItem?.label.orEmpty()) }
@@ -431,7 +468,7 @@ fun EditorSheet(
                                     modifier = Modifier.fillMaxWidth(),
                                 )
 
-                                // Spacious 2-column row (fixes cramped 3-column CVV squeeze!)
+                                // Row 1: Expiry & Last 4
                                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                     OutlinedTextField(
                                         value = cardExpiry,
@@ -453,13 +490,72 @@ fun EditorSheet(
                                         modifier = Modifier.weight(1f),
                                     )
                                     OutlinedTextField(
+                                        value = cardLast4,
+                                        onValueChange = { cardLast4 = CardHelpers.digitsOnly(it).take(4); dirty = true },
+                                        label = { Text("Last 4") },
+                                        textStyle = TextStyle(fontFamily = FontFamily.Monospace),
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Next),
+                                        shape = fieldShape,
+                                        singleLine = true,
+                                        modifier = Modifier.weight(0.85f),
+                                    )
+                                }
+
+                                // Row 2: Step-up protected CVV & Card PIN (4–6 digits)
+                                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    OutlinedTextField(
                                         value = cardCvv,
-                                        onValueChange = { cardCvv = CardHelpers.digitsOnly(it).take(4); dirty = true },
+                                        onValueChange = { if (!cvvLocked) { cardCvv = CardHelpers.digitsOnly(it).take(4); dirty = true } },
+                                        readOnly = cvvLocked,
                                         label = { Text("CVV") },
-                                        visualTransformation = if (showCvv) VisualTransformation.None else PasswordVisualTransformation(),
+                                        supportingText = if (hasSavedCvv) {
+                                            { Text(if (cvvLocked) "Locked · tap lock" else "Unlocked (20s)", style = MaterialTheme.typography.labelSmall) }
+                                        } else null,
+                                        visualTransformation = if (!cvvLocked && (hasSavedCvv || showNewCvv)) VisualTransformation.None else PasswordVisualTransformation(),
                                         trailingIcon = {
-                                            IconButton(onClick = { showCvv = !showCvv }) {
-                                                Icon(if (showCvv) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility, contentDescription = "Toggle CVV")
+                                            if (cvvLocked) {
+                                                IconButton(onClick = { onRequestReveal(cvvKey, "${cardNickname.ifBlank { "Card" }} · CVV") }) {
+                                                    Icon(Icons.Rounded.Lock, contentDescription = "Verify to view CVV")
+                                                }
+                                            } else if (hasSavedCvv) {
+                                                IconButton(onClick = { onHideSecret(cvvKey) }) {
+                                                    Icon(Icons.Rounded.VisibilityOff, contentDescription = "Lock CVV")
+                                                }
+                                            } else {
+                                                IconButton(onClick = { showNewCvv = !showNewCvv }) {
+                                                    Icon(if (showNewCvv) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility, contentDescription = "Toggle CVV")
+                                                }
+                                            }
+                                        },
+                                        textStyle = TextStyle(fontFamily = FontFamily.Monospace),
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword, imeAction = ImeAction.Next),
+                                        shape = fieldShape,
+                                        singleLine = true,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    OutlinedTextField(
+                                        value = cardPin,
+                                        onValueChange = { if (!cardPinLocked) { cardPin = CardHelpers.digitsOnly(it).take(6); dirty = true } },
+                                        readOnly = cardPinLocked,
+                                        label = { Text("Card PIN") },
+                                        placeholder = { Text("4–6 digits") },
+                                        supportingText = if (hasSavedCardPin) {
+                                            { Text(if (cardPinLocked) "Locked · tap lock" else "Unlocked (20s)", style = MaterialTheme.typography.labelSmall) }
+                                        } else null,
+                                        visualTransformation = if (!cardPinLocked && (hasSavedCardPin || showNewCardPin)) VisualTransformation.None else PasswordVisualTransformation(),
+                                        trailingIcon = {
+                                            if (cardPinLocked) {
+                                                IconButton(onClick = { onRequestReveal(pinKey, "${cardNickname.ifBlank { "Card" }} · Card PIN") }) {
+                                                    Icon(Icons.Rounded.Lock, contentDescription = "Verify to view Card PIN")
+                                                }
+                                            } else if (hasSavedCardPin) {
+                                                IconButton(onClick = { onHideSecret(pinKey) }) {
+                                                    Icon(Icons.Rounded.VisibilityOff, contentDescription = "Lock Card PIN")
+                                                }
+                                            } else {
+                                                IconButton(onClick = { showNewCardPin = !showNewCardPin }) {
+                                                    Icon(if (showNewCardPin) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility, contentDescription = "Toggle Card PIN")
+                                                }
                                             }
                                         },
                                         textStyle = TextStyle(fontFamily = FontFamily.Monospace),
@@ -470,34 +566,22 @@ fun EditorSheet(
                                     )
                                 }
 
-                                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                    ExposedDropdownMenuBox(expanded = networkExpanded, onExpandedChange = { networkExpanded = it }, modifier = Modifier.weight(1.2f)) {
-                                        OutlinedTextField(
-                                            value = cardNetwork.ifEmpty { "Auto / Other" },
-                                            onValueChange = {},
-                                            readOnly = true,
-                                            label = { Text("Network") },
-                                            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(networkExpanded) },
-                                            shape = fieldShape,
-                                            singleLine = true,
-                                            modifier = Modifier.fillMaxWidth().menuAnchor(MenuAnchorType.PrimaryNotEditable),
-                                        )
-                                        ExposedDropdownMenu(expanded = networkExpanded, onDismissRequest = { networkExpanded = false }) {
-                                            CardHelpers.NETWORKS.forEach { net ->
-                                                DropdownMenuItem(text = { Text(net.ifEmpty { "Auto / Other" }) }, onClick = { cardNetwork = net; networkExpanded = false; dirty = true })
-                                            }
-                                        }
-                                    }
+                                ExposedDropdownMenuBox(expanded = networkExpanded, onExpandedChange = { networkExpanded = it }, modifier = Modifier.fillMaxWidth()) {
                                     OutlinedTextField(
-                                        value = cardLast4,
-                                        onValueChange = { cardLast4 = CardHelpers.digitsOnly(it).take(4); dirty = true },
-                                        label = { Text("Last 4") },
-                                        textStyle = TextStyle(fontFamily = FontFamily.Monospace),
-                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Next),
+                                        value = cardNetwork.ifEmpty { "Auto / Other" },
+                                        onValueChange = {},
+                                        readOnly = true,
+                                        label = { Text("Network") },
+                                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(networkExpanded) },
                                         shape = fieldShape,
                                         singleLine = true,
-                                        modifier = Modifier.weight(0.8f),
+                                        modifier = Modifier.fillMaxWidth().menuAnchor(MenuAnchorType.PrimaryNotEditable),
                                     )
+                                    ExposedDropdownMenu(expanded = networkExpanded, onDismissRequest = { networkExpanded = false }) {
+                                        CardHelpers.NETWORKS.forEach { net ->
+                                            DropdownMenuItem(text = { Text(net.ifEmpty { "Auto / Other" }) }, onClick = { cardNetwork = net; networkExpanded = false; dirty = true })
+                                        }
+                                    }
                                 }
 
                                 OutlinedTextField(cardName, { cardName = it; dirty = true }, label = { Text("Name on card") }, shape = fieldShape, singleLine = true, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next), modifier = Modifier.fillMaxWidth())
@@ -618,6 +702,80 @@ fun EditorSheet(
                                 OutlinedTextField(loginNotes, { loginNotes = it; dirty = true }, label = { Text("Notes") }, shape = fieldShape, minLines = 2, maxLines = 4, modifier = Modifier.fillMaxWidth())
                             }
 
+                            ItemType.PIN -> {
+                                val pinLen = CardHelpers.digitsOnly(pinValue).length
+                                val previewMask = if (pinLen > 0) "•".repeat(pinLen.coerceAtMost(12)) else "4 or 6-digit PIN"
+                                ItemGradientPreviewBanner(
+                                    title = pinLabel.ifBlank { pinApp.ifBlank { "New PIN" } },
+                                    subtitle = listOfNotNull(pinApp.takeIf { it.isNotBlank() }, previewMask).joinToString(" · "),
+                                    icon = itemTypeIcon(ItemType.PIN),
+                                    gradient = activeGradient,
+                                )
+                                GradientSwatchPicker(
+                                    selectedKey = colorKey,
+                                    resolvedAuto = resolvedAutoGradient,
+                                    onSelectKey = { colorKey = it; dirty = true },
+                                )
+                                OutlinedTextField(
+                                    value = pinLabel,
+                                    onValueChange = { pinLabel = it; dirty = true },
+                                    label = { Text("Label") },
+                                    placeholder = { Text("e.g. UPI PIN, ATM PIN, Locker") },
+                                    shape = fieldShape,
+                                    singleLine = true,
+                                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                                OutlinedTextField(
+                                    value = pinApp,
+                                    onValueChange = { pinApp = it; dirty = true },
+                                    label = { Text("Bank / App (optional)") },
+                                    placeholder = { Text("e.g. HDFC UPI · 6-digit") },
+                                    shape = fieldShape,
+                                    singleLine = true,
+                                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                                OutlinedTextField(
+                                    value = pinValue,
+                                    onValueChange = { if (!standalonePinLocked) { pinValue = CardHelpers.digitsOnly(it).take(12); dirty = true } },
+                                    readOnly = standalonePinLocked,
+                                    label = { Text("PIN (4–12 digits)") },
+                                    supportingText = {
+                                        val msg = when {
+                                            standalonePinLocked -> "Locked · tap lock icon to verify before viewing or editing."
+                                            hasSavedStandalonePin -> "Unlocked for 20s · saved encrypted inside vault."
+                                            pinLen in listOf(4, 6) -> "$pinLen-digit PIN · protected behind step-up lock."
+                                            pinLen > 0 -> "$pinLen digits (enter 4–12 digits)"
+                                            else -> "Requires fingerprint, 6-digit security PIN, or passphrase to reveal."
+                                        }
+                                        Text(msg, style = MaterialTheme.typography.bodySmall)
+                                    },
+                                    visualTransformation = if (!standalonePinLocked && (hasSavedStandalonePin || showNewPinValue)) VisualTransformation.None else PasswordVisualTransformation(),
+                                    trailingIcon = {
+                                        if (standalonePinLocked) {
+                                            IconButton(onClick = { onRequestReveal(pinKey, "${pinLabel.ifBlank { "PIN" }} · PIN") }) {
+                                                Icon(Icons.Rounded.Lock, contentDescription = "Verify to view PIN")
+                                            }
+                                        } else if (hasSavedStandalonePin) {
+                                            IconButton(onClick = { onHideSecret(pinKey) }) {
+                                                Icon(Icons.Rounded.VisibilityOff, contentDescription = "Lock PIN")
+                                            }
+                                        } else {
+                                            IconButton(onClick = { showNewPinValue = !showNewPinValue }) {
+                                                Icon(if (showNewPinValue) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility, contentDescription = "Toggle PIN")
+                                            }
+                                        }
+                                    },
+                                    textStyle = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 16.sp, letterSpacing = 1.sp),
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword, imeAction = ImeAction.Next),
+                                    shape = fieldShape,
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                                OutlinedTextField(pinNotes, { pinNotes = it; dirty = true }, label = { Text("Notes") }, shape = fieldShape, minLines = 2, maxLines = 4, modifier = Modifier.fillMaxWidth())
+                            }
+
                             ItemType.KEY -> {
                                 ItemGradientPreviewBanner(
                                     title = keyLabel.ifBlank { "New key" },
@@ -686,10 +844,34 @@ fun EditorSheet(
                             ItemType.CARD -> {
                                 val digits = CardHelpers.digitsOnly(cardNumber)
                                 val l4 = CardHelpers.digitsOnly(cardLast4).takeLast(4).ifEmpty { digits.takeLast(4) }
+                                val pinDigits = CardHelpers.digitsOnly(cardPin).take(6)
                                 if (cardNickname.isBlank() && digits.isEmpty() && l4.isEmpty()) {
                                     errorMsg = "Enter a nickname, card number, or last 4 digits."; return@Button
                                 }
-                                onSave(VaultItem(id, ItemType.CARD, createdAt, now, isFavorite, colorKey, cardNickname.trim(), cardNetwork.ifBlank { CardHelpers.detectCardNetwork(digits) }, l4, if (digits.isNotEmpty()) CardHelpers.formatCardFours(digits) else "", CardHelpers.normalizeExpiry(cardExpiry).ifEmpty { cardExpiry.trim() }, CardHelpers.digitsOnly(cardCvv).take(4), cardName.trim(), cardBillDate.trim(), cardDueDate.trim(), notes = cardNotes.trim()))
+                                if (pinDigits.isNotEmpty() && pinDigits.length !in 4..6) {
+                                    errorMsg = "Card PIN must be 4 to 6 digits."; return@Button
+                                }
+                                onSave(
+                                    VaultItem(
+                                        id = id,
+                                        type = ItemType.CARD,
+                                        createdAt = createdAt,
+                                        updatedAt = now,
+                                        isFavorite = isFavorite,
+                                        colorKey = colorKey,
+                                        nickname = cardNickname.trim(),
+                                        network = cardNetwork.ifBlank { CardHelpers.detectCardNetwork(digits) },
+                                        last4 = l4,
+                                        number = if (digits.isNotEmpty()) CardHelpers.formatCardFours(digits) else "",
+                                        expiry = CardHelpers.normalizeExpiry(cardExpiry).ifEmpty { cardExpiry.trim() },
+                                        cvv = CardHelpers.digitsOnly(cardCvv).take(4),
+                                        pin = pinDigits,
+                                        name = cardName.trim(),
+                                        billDate = cardBillDate.trim(),
+                                        dueDate = cardDueDate.trim(),
+                                        notes = cardNotes.trim(),
+                                    ),
+                                )
                             }
                             ItemType.LOGIN -> {
                                 if (loginSite.isBlank() && loginUrl.isBlank() && loginUsername.isBlank()) {
@@ -699,6 +881,16 @@ fun EditorSheet(
                                     errorMsg = "Invalid TOTP secret or otpauth:// URI."; return@Button
                                 }
                                 onSave(VaultItem(id, ItemType.LOGIN, createdAt, now, isFavorite, colorKey, site = loginSite.trim(), url = loginUrl.trim(), username = loginUsername.trim(), password = loginPassword, totpSecret = loginTotp.trim(), notes = loginNotes.trim()))
+                            }
+                            ItemType.PIN -> {
+                                val pinDigits = CardHelpers.digitsOnly(pinValue).take(12)
+                                if (pinLabel.isBlank() && pinApp.isBlank()) {
+                                    errorMsg = "Enter a label or bank/app name."; return@Button
+                                }
+                                if (pinDigits.length !in 4..12) {
+                                    errorMsg = "Enter a 4 to 12 digit PIN."; return@Button
+                                }
+                                onSave(VaultItem(id, ItemType.PIN, createdAt, now, isFavorite, colorKey, label = pinLabel.trim(), pinApp = pinApp.trim(), pin = pinDigits, notes = pinNotes.trim()))
                             }
                             ItemType.KEY -> {
                                 if (keyLabel.isBlank() && keyValue.isBlank()) {

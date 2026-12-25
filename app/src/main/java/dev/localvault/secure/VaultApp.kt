@@ -54,8 +54,10 @@ import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Fingerprint
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Key
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Password
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.Pin
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
@@ -67,6 +69,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -97,12 +100,15 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -112,11 +118,13 @@ import dev.localvault.secure.crypto.BiometricResult
 import dev.localvault.secure.crypto.BiometricVaultHelper
 import dev.localvault.secure.crypto.PasswordGenerator
 import dev.localvault.secure.crypto.SecurityAudit
+import dev.localvault.secure.model.CardHelpers
 import dev.localvault.secure.model.ExportFormat
 import dev.localvault.secure.model.ItemType
 import dev.localvault.secure.model.ParsedCardPaste
 import dev.localvault.secure.model.VaultItem
 import dev.localvault.secure.model.VaultSortOrder
+import dev.localvault.secure.ui.components.ExpressiveSegmentedControl
 import dev.localvault.secure.ui.components.SecureDialogWindow
 import dev.localvault.secure.ui.components.StrengthMeterBar
 import dev.localvault.secure.ui.components.VaultSnackbarBanner
@@ -195,6 +203,13 @@ fun SecureVaultApp(
     var pendingExportFormat by remember { mutableStateOf(ExportFormat.SECURE_VAULT_ENC) }
     var lockoutRemainingMs by remember { mutableLongStateOf(vm.remainingLockoutMs()) }
 
+    // Step-up Reveal Lock UI state (for CVV, Card PIN, standalone PIN & Security PIN management)
+    var showStepUpDialog by remember { mutableStateOf(false) }
+    var stepUpPromptLabel by remember { mutableStateOf("Verify to reveal") }
+    var pendingStepUpAction by remember { mutableStateOf<(() -> Unit)?>(null) }
+    var stepUpLockoutMs by remember { mutableLongStateOf(0L) }
+    var showSetStepUpPinDialog by remember { mutableStateOf(false) }
+
     // Clear all transient unlocked UI state whenever vault locks, resets, or errors (H4!)
     LaunchedEffect(ui.loadState) {
         if (ui.loadState != VaultLoadState.Unlocked) {
@@ -207,10 +222,31 @@ fun SecureVaultApp(
             authDialog = null
             fabMenuExpanded = false
             offerBioAfterCreate = false
+            showStepUpDialog = false
+            showSetStepUpPinDialog = false
+            pendingStepUpAction = null
             searchQuery = ""
             activeFilter = null
             favoritesOnly = false
             auditFilterIds = null
+        }
+    }
+
+    // Auto-prune expired 20s revealed CVV/PIN entries
+    LaunchedEffect(ui.revealedSecrets.isNotEmpty()) {
+        while (ui.revealedSecrets.isNotEmpty()) {
+            vm.pruneExpiredReveals()
+            delay(500L)
+        }
+    }
+
+    // Drive Step-Up 6-digit PIN cooldown countdown monotonically
+    LaunchedEffect(showStepUpDialog, ui.stepUpError) {
+        while (showStepUpDialog) {
+            val rem = vm.remainingStepUpLockoutMs()
+            stepUpLockoutMs = rem
+            if (rem <= 0L) break
+            delay(500L)
         }
     }
 
@@ -320,10 +356,59 @@ fun SecureVaultApp(
             when (result) {
                 is BiometricResult.Unlocked -> vm.onBiometricUnlocked(result.dek)
                 BiometricResult.KeyInvalidated -> vm.onBiometricKeyInvalidated()
-                BiometricResult.Cancelled -> Unit
+                BiometricResult.Cancelled, BiometricResult.NegativeButton -> Unit
                 is BiometricResult.Error -> vm.onBiometricError(result.message)
-                is BiometricResult.Enrolled -> Unit
+                is BiometricResult.Enrolled, BiometricResult.StepUpVerified -> Unit
             }
+        }
+    }
+
+    fun openStepUpFallback(label: String, onVerified: () -> Unit) {
+        stepUpPromptLabel = label
+        pendingStepUpAction = onVerified
+        stepUpLockoutMs = vm.remainingStepUpLockoutMs()
+        vm.clearStepUpError()
+        showStepUpDialog = true
+    }
+
+    fun requestStepUp(label: String, onVerified: () -> Unit) {
+        val slot = vm.getBiometricSlotSnapshot()
+        val dekCopy = vm.getActiveDekCopy()
+        if (ui.biometricEnrolled && ui.biometricReady && slot != null && dekCopy != null) {
+            val gen = vm.currentSessionGen()
+            BiometricVaultHelper.authenticateStepUp(
+                activity = activity,
+                slot = slot,
+                expectedDek = dekCopy,
+                title = "Verify to continue",
+                subtitle = label,
+                negativeText = if (ui.hasStepUpPin) "Use PIN / passphrase" else "Use passphrase",
+            ) { result ->
+                when (result) {
+                    BiometricResult.StepUpVerified -> {
+                        if (vm.currentSessionGen() == gen) {
+                            vm.resetStepUpLockout()
+                            onVerified()
+                        }
+                    }
+                    BiometricResult.NegativeButton -> {
+                        if (vm.currentSessionGen() == gen) openStepUpFallback(label, onVerified)
+                    }
+                    BiometricResult.KeyInvalidated -> {
+                        vm.onBiometricKeyInvalidated()
+                        if (vm.currentSessionGen() == gen) openStepUpFallback(label, onVerified)
+                    }
+                    BiometricResult.Cancelled -> Unit
+                    is BiometricResult.Error -> {
+                        vm.clipboard.showToast("Biometric unavailable", result.message, durationMs = 2600L)
+                        if (vm.currentSessionGen() == gen) openStepUpFallback(label, onVerified)
+                    }
+                    else -> Unit
+                }
+            }
+        } else {
+            dekCopy?.let { Arrays.fill(it, 0.toByte()) }
+            openStepUpFallback(label, onVerified)
         }
     }
 
@@ -430,6 +515,7 @@ fun SecureVaultApp(
                                         auditFilterIds = auditFilterIds,
                                         sortOrder = ui.prefs.sortOrder,
                                         clipboardBanner = clipboardBanner,
+                                        revealedSecrets = ui.revealedSecrets,
                                         onSearchChange = { searchQuery = it },
                                         onFilterChange = { activeFilter = it },
                                         onToggleFavoritesOnly = { favoritesOnly = !favoritesOnly },
@@ -446,8 +532,12 @@ fun SecureVaultApp(
                                         },
                                         onClearClipboard = { vm.clipboard.clearNow("cleared") },
                                         onCopy = { v, l -> vm.clipboard.copy(v, l, ui.prefs.clipboardClear, ui.prefs.clipboardTimeoutSec) },
+                                        onRequestReveal = { secretKey, label ->
+                                            requestStepUp(label) { vm.revealSecret(secretKey) }
+                                        },
+                                        onHideSecret = vm::hideSecret,
                                         onEdit = { item ->
-                                            editingItem = item; prefillScan = null; prefillPassword = null; editorOpen = true
+                                             editingItem = item; prefillScan = null; prefillPassword = null; editorOpen = true
                                         },
                                         onToggleFavorite = vm::toggleFavorite,
                                         onAddNew = { editingItem = null; prefillScan = null; prefillPassword = null; editorOpen = true },
@@ -466,6 +556,7 @@ fun SecureVaultApp(
                                     SecureTab.SECURITY -> SecurityScreen(
                                         prefs = ui.prefs,
                                         biometricEnrolled = ui.biometricEnrolled,
+                                        hasStepUpPin = ui.hasStepUpPin,
                                         audit = audit,
                                         posture = ui.posture,
                                         clipboardBanner = clipboardBanner,
@@ -475,6 +566,17 @@ fun SecureVaultApp(
                                         },
                                         onToggleBiometric = { enable -> if (enable) enrollBiometric() else vm.disableBiometric() },
                                         onChangePassphraseClick = { vm.clearDialogError(); authDialog = AuthDialogKind.CHANGE_MASTER_PASS },
+                                        onSetOrChangeStepUpPin = {
+                                            requestStepUp(if (ui.hasStepUpPin) "Change 6-digit security PIN" else "Create 6-digit security PIN") {
+                                                vm.clearStepUpError()
+                                                showSetStepUpPinDialog = true
+                                            }
+                                        },
+                                        onRemoveStepUpPin = {
+                                            requestStepUp("Remove 6-digit security PIN") {
+                                                vm.removeStepUpPin {}
+                                            }
+                                        },
                                         onAutoLockChange = { opt -> vm.updatePrefs { it.copy(autoLock = opt) } },
                                         onToggleBlockScreenshots = { b -> vm.updatePrefs { it.copy(blockScreenshots = b) } },
                                         onToggleClipboardClear = { c -> vm.updatePrefs { it.copy(clipboardClear = c) } },
@@ -589,6 +691,16 @@ fun SecureVaultApp(
                                             },
                                         ),
                                         ColoredFabItem(
+                                            label = "PIN",
+                                            icon = Icons.Rounded.Pin,
+                                            startColor = Color(0xFF212D7D),
+                                            endColor = Color(0xFF0E88A8),
+                                            onClick = {
+                                                fabMenuExpanded = false; editingItem = null; prefillScan = null; prefillPassword = null
+                                                editorDefaultType = ItemType.PIN; editorOpen = true
+                                            },
+                                        ),
+                                        ColoredFabItem(
                                             label = "Login",
                                             icon = Icons.Rounded.Person,
                                             startColor = Color(0xFF4536B8),
@@ -681,6 +793,11 @@ fun SecureVaultApp(
                             blockScreenshots = ui.prefs.blockScreenshots,
                             prefillScan = prefillScan,
                             prefillPassword = prefillPassword,
+                            revealedSecrets = ui.revealedSecrets,
+                            onRequestReveal = { secretKey, label ->
+                                requestStepUp(label) { vm.revealSecret(secretKey) }
+                            },
+                            onHideSecret = vm::hideSecret,
                             onRequestScanCard = {
                                 returnToEditorOnScanCancel = true
                                 editorOpen = false
@@ -696,6 +813,90 @@ fun SecureVaultApp(
                             onDelete = { removed ->
                                 vm.deleteItemWithUndo(removed)
                                 editorOpen = false; editingItem = null; prefillScan = null; prefillPassword = null
+                            },
+                        )
+                    }
+
+                    if (showStepUpDialog) {
+                        StepUpAuthDialog(
+                            subtitle = stepUpPromptLabel,
+                            hasStepUpPin = ui.hasStepUpPin,
+                            biometricAvailable = ui.biometricEnrolled && ui.biometricReady && vm.getBiometricSlotSnapshot() != null,
+                            blockScreenshots = ui.prefs.blockScreenshots,
+                            busy = ui.stepUpBusy,
+                            errorMessage = ui.stepUpError,
+                            lockoutRemainingMs = stepUpLockoutMs,
+                            onClearError = vm::clearStepUpError,
+                            onTryBiometric = {
+                                val slot = vm.getBiometricSlotSnapshot()
+                                val dekCopy = vm.getActiveDekCopy()
+                                val gen = vm.currentSessionGen()
+                                if (slot != null && dekCopy != null) {
+                                    BiometricVaultHelper.authenticateStepUp(
+                                        activity = activity,
+                                        slot = slot,
+                                        expectedDek = dekCopy,
+                                        title = "Verify to continue",
+                                        subtitle = stepUpPromptLabel,
+                                        negativeText = if (ui.hasStepUpPin) "Use PIN / passphrase" else "Use passphrase",
+                                    ) { result ->
+                                        when (result) {
+                                            BiometricResult.StepUpVerified -> {
+                                                if (vm.currentSessionGen() == gen) {
+                                                    vm.resetStepUpLockout()
+                                                    val act = pendingStepUpAction
+                                                    showStepUpDialog = false
+                                                    pendingStepUpAction = null
+                                                    act?.invoke()
+                                                }
+                                            }
+                                            BiometricResult.KeyInvalidated -> vm.onBiometricKeyInvalidated()
+                                            else -> Unit
+                                        }
+                                    }
+                                } else {
+                                    dekCopy?.let { Arrays.fill(it, 0.toByte()) }
+                                }
+                            },
+                            onVerifyPin = { pinChars ->
+                                vm.verifyStepUpWithPin(pinChars) {
+                                    val act = pendingStepUpAction
+                                    showStepUpDialog = false
+                                    pendingStepUpAction = null
+                                    act?.invoke()
+                                }
+                            },
+                            onVerifyPassphrase = { passChars ->
+                                vm.verifyStepUpWithPassphrase(passChars) {
+                                    val act = pendingStepUpAction
+                                    showStepUpDialog = false
+                                    pendingStepUpAction = null
+                                    act?.invoke()
+                                }
+                            },
+                            onDismiss = {
+                                showStepUpDialog = false
+                                pendingStepUpAction = null
+                                vm.clearStepUpError()
+                            },
+                        )
+                    }
+
+                    if (showSetStepUpPinDialog) {
+                        SetStepUpPinDialog(
+                            isChanging = ui.hasStepUpPin,
+                            blockScreenshots = ui.prefs.blockScreenshots,
+                            busy = ui.stepUpBusy,
+                            errorMessage = ui.stepUpError,
+                            onClearError = vm::clearStepUpError,
+                            onSavePin = { pinChars ->
+                                vm.setOrChangeStepUpPin(pinChars) {
+                                    showSetStepUpPinDialog = false
+                                }
+                            },
+                            onDismiss = {
+                                showSetStepUpPinDialog = false
+                                vm.clearStepUpError()
                             },
                         )
                     }
@@ -1055,6 +1256,253 @@ private fun PassphraseActionDialog(
                     Text("Working…")
                 } else {
                     Text("Continue")
+                }
+            }
+        },
+        dismissButton = { TextButton(enabled = !busy, onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+@Composable
+private fun StepUpAuthDialog(
+    subtitle: String,
+    hasStepUpPin: Boolean,
+    biometricAvailable: Boolean,
+    blockScreenshots: Boolean,
+    busy: Boolean,
+    errorMessage: String?,
+    lockoutRemainingMs: Long,
+    onClearError: () -> Unit,
+    onTryBiometric: () -> Unit,
+    onVerifyPin: (CharArray) -> Unit,
+    onVerifyPassphrase: (CharArray) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var usePinMode by remember(hasStepUpPin) { mutableStateOf(hasStepUpPin) }
+    var pinInput by remember { mutableStateOf("") }
+    var passInput by remember { mutableStateOf("") }
+    var showPass by remember { mutableStateOf(false) }
+    var localError by remember { mutableStateOf<String?>(null) }
+
+    val pinLockedOut = lockoutRemainingMs > 0L
+    val pinCooldownSec = ((lockoutRemainingMs + 999L) / 1000L).coerceAtLeast(1L)
+
+    fun submit() {
+        localError = null
+        if (usePinMode) {
+            if (pinLockedOut) {
+                localError = "Wait ${pinCooldownSec}s or use biometric / passphrase."
+                return
+            }
+            if (pinInput.length != 6) {
+                localError = "Enter all 6 digits."
+                return
+            }
+            val chars = pinInput.toCharArray()
+            pinInput = ""
+            onVerifyPin(chars)
+        } else {
+            if (passInput.isEmpty()) {
+                localError = "Enter your master passphrase."
+                return
+            }
+            val chars = passInput.toCharArray()
+            passInput = ""
+            onVerifyPassphrase(chars)
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = { if (!busy) onDismiss() },
+        icon = {
+            SecureDialogWindow(blockScreenshots)
+            Icon(Icons.Rounded.Lock, contentDescription = null, modifier = Modifier.size(28.dp))
+        },
+        title = { Text("Verify identity", fontWeight = FontWeight.Bold) },
+        text = {
+            Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+                if (hasStepUpPin) {
+                    ExpressiveSegmentedControl(
+                        options = listOf(true to "6-digit PIN", false to "Passphrase"),
+                        selected = usePinMode,
+                        onSelect = {
+                            usePinMode = it
+                            localError = null
+                            onClearError()
+                        },
+                    )
+                }
+
+                if (usePinMode) {
+                    OutlinedTextField(
+                        value = pinInput,
+                        onValueChange = { raw ->
+                            val clean = CardHelpers.digitsOnly(raw).take(6)
+                            pinInput = clean
+                            localError = null
+                            onClearError()
+                            if (clean.length == 6 && !busy && !pinLockedOut) {
+                                val chars = clean.toCharArray()
+                                pinInput = ""
+                                onVerifyPin(chars)
+                            }
+                        },
+                        enabled = !busy && !pinLockedOut,
+                        label = { Text("6-digit security PIN") },
+                        placeholder = { Text("••••••") },
+                        supportingText = {
+                            if (pinLockedOut) {
+                                Text("Too many attempts · wait ${pinCooldownSec}s", color = MaterialTheme.colorScheme.error)
+                            } else {
+                                Text("Stored encrypted with Argon2id inside vault.")
+                            }
+                        },
+                        visualTransformation = PasswordVisualTransformation(),
+                        textStyle = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 18.sp, letterSpacing = 4.sp),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword, imeAction = ImeAction.Done),
+                        keyboardActions = KeyboardActions(onDone = { if (!busy) submit() }),
+                        singleLine = true,
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                } else {
+                    OutlinedTextField(
+                        value = passInput,
+                        onValueChange = { passInput = it; localError = null; onClearError() },
+                        enabled = !busy,
+                        label = { Text("Master passphrase") },
+                        visualTransformation = if (showPass) VisualTransformation.None else PasswordVisualTransformation(),
+                        trailingIcon = {
+                            IconButton(onClick = { showPass = !showPass }) {
+                                Icon(if (showPass) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility, contentDescription = "Toggle visibility")
+                            }
+                        },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false, imeAction = ImeAction.Done),
+                        keyboardActions = KeyboardActions(onDone = { if (!busy) submit() }),
+                        singleLine = true,
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+
+                if (biometricAvailable) {
+                    OutlinedButton(
+                        onClick = onTryBiometric,
+                        enabled = !busy,
+                        shape = CircleShape,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Icon(Icons.Rounded.Fingerprint, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.size(8.dp))
+                        Text("Use fingerprint")
+                    }
+                }
+
+                val shown = localError ?: errorMessage
+                if (!shown.isNullOrBlank()) {
+                    Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.errorContainer, modifier = Modifier.fillMaxWidth()) {
+                        Text(shown, color = MaterialTheme.colorScheme.onErrorContainer, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(10.dp))
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(enabled = !busy && !(usePinMode && pinLockedOut), shape = CircleShape, onClick = ::submit) {
+                if (busy) {
+                    CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(16.dp), color = MaterialTheme.colorScheme.onPrimary)
+                    Spacer(Modifier.size(8.dp))
+                    Text("Checking…")
+                } else {
+                    Text("Verify")
+                }
+            }
+        },
+        dismissButton = { TextButton(enabled = !busy, onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+@Composable
+private fun SetStepUpPinDialog(
+    isChanging: Boolean,
+    blockScreenshots: Boolean,
+    busy: Boolean,
+    errorMessage: String?,
+    onClearError: () -> Unit,
+    onSavePin: (CharArray) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var first by remember { mutableStateOf("") }
+    var confirm by remember { mutableStateOf("") }
+    var localError by remember { mutableStateOf<String?>(null) }
+
+    fun submit() {
+        localError = null
+        if (first.length != 6) { localError = "Enter exactly 6 digits."; return }
+        if (first != confirm) { localError = "PIN entries do not match."; return }
+        val chars = first.toCharArray()
+        first = ""
+        confirm = ""
+        onSavePin(chars)
+    }
+
+    AlertDialog(
+        onDismissRequest = { if (!busy) onDismiss() },
+        icon = {
+            SecureDialogWindow(blockScreenshots)
+            Icon(Icons.Rounded.Pin, contentDescription = null, modifier = Modifier.size(28.dp))
+        },
+        title = { Text(if (isChanging) "Change 6-digit PIN" else "Create 6-digit PIN", fontWeight = FontWeight.Bold) },
+        text = {
+            Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    "Unlocks CVV & PIN reveals only (never the whole vault). Hashed with Argon2id inside vault.enc.json.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                OutlinedTextField(
+                    value = first,
+                    onValueChange = { first = CardHelpers.digitsOnly(it).take(6); localError = null; onClearError() },
+                    enabled = !busy,
+                    label = { Text("New 6-digit PIN") },
+                    visualTransformation = PasswordVisualTransformation(),
+                    textStyle = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 18.sp, letterSpacing = 4.sp),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword, imeAction = ImeAction.Next),
+                    singleLine = true,
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = confirm,
+                    onValueChange = { confirm = CardHelpers.digitsOnly(it).take(6); localError = null; onClearError() },
+                    enabled = !busy,
+                    label = { Text("Confirm 6-digit PIN") },
+                    isError = confirm.isNotEmpty() && confirm != first,
+                    visualTransformation = PasswordVisualTransformation(),
+                    textStyle = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 18.sp, letterSpacing = 4.sp),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword, imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { if (!busy) submit() }),
+                    singleLine = true,
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                val shown = localError ?: errorMessage
+                if (!shown.isNullOrBlank()) {
+                    Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.errorContainer, modifier = Modifier.fillMaxWidth()) {
+                        Text(shown, color = MaterialTheme.colorScheme.onErrorContainer, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(10.dp))
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(enabled = !busy, shape = CircleShape, onClick = ::submit) {
+                if (busy) {
+                    CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(16.dp), color = MaterialTheme.colorScheme.onPrimary)
+                    Spacer(Modifier.size(8.dp))
+                    Text("Saving…")
+                } else {
+                    Text("Save PIN")
                 }
             }
         },

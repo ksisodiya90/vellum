@@ -33,11 +33,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import android.os.SystemClock
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CameraAlt
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Pin
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.Visibility
@@ -56,6 +60,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -73,6 +78,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import dev.localvault.secure.clipboard.ClipboardBannerState
 import dev.localvault.secure.crypto.VaultAuditReport
 import dev.localvault.secure.model.CardHelpers
@@ -102,6 +109,7 @@ fun HomeScreen(
     auditFilterIds: Set<String>?,
     sortOrder: VaultSortOrder,
     clipboardBanner: ClipboardBannerState,
+    revealedSecrets: Map<String, Long>,
     onSearchChange: (String) -> Unit,
     onFilterChange: (ItemType?) -> Unit,
     onToggleFavoritesOnly: () -> Unit,
@@ -110,6 +118,8 @@ fun HomeScreen(
     onLockNow: () -> Unit,
     onClearClipboard: () -> Unit,
     onCopy: (value: String, label: String) -> Unit,
+    onRequestReveal: (secretKey: String, label: String) -> Unit,
+    onHideSecret: (secretKey: String) -> Unit,
     onEdit: (VaultItem) -> Unit,
     onToggleFavorite: (String) -> Unit,
     onAddNew: () -> Unit,
@@ -414,13 +424,25 @@ fun HomeScreen(
                                         gradient = gradient,
                                         isExpired = isExpired,
                                         isExpiringSoon = isExpiring && !isExpired,
+                                        revealedSecrets = revealedSecrets,
                                         onCopy = onCopy,
+                                        onRequestReveal = onRequestReveal,
+                                        onHideSecret = onHideSecret,
                                         onEdit = { onEdit(item) },
                                     )
                                     ItemType.LOGIN -> LoginGradientCard(
                                         item = item,
                                         gradient = gradient,
                                         onCopy = onCopy,
+                                        onEdit = { onEdit(item) },
+                                    )
+                                    ItemType.PIN -> PinGradientCard(
+                                        item = item,
+                                        gradient = gradient,
+                                        revealedSecrets = revealedSecrets,
+                                        onCopy = onCopy,
+                                        onRequestReveal = onRequestReveal,
+                                        onHideSecret = onHideSecret,
                                         onEdit = { onEdit(item) },
                                     )
                                     ItemType.KEY -> KeyGradientCard(
@@ -452,6 +474,7 @@ fun HomeScreen(
 private fun typeHeaderColors(type: ItemType): Pair<Color, Color> = when (type) {
     ItemType.CARD -> Color(0xFF12429E) to Color(0xFF0E88A8)
     ItemType.LOGIN -> Color(0xFF4536B8) to Color(0xFFC23676)
+    ItemType.PIN -> Color(0xFF212D7D) to Color(0xFF0E88A8)
     ItemType.KEY -> Color(0xFFA84705) to Color(0xFFC96F0A)
     ItemType.NOTE -> Color(0xFF0A6048) to Color(0xFF2E8540)
 }
@@ -459,6 +482,7 @@ private fun typeHeaderColors(type: ItemType): Pair<Color, Color> = when (type) {
 private fun displayTitle(item: VaultItem): String = when (item.type) {
     ItemType.CARD -> item.nickname.ifBlank { item.network.ifBlank { "Untitled card" } }
     ItemType.LOGIN -> item.site.ifBlank { CardHelpers.displayHost(item.url).ifBlank { "Untitled login" } }
+    ItemType.PIN -> item.label.ifBlank { item.pinApp.ifBlank { "Untitled PIN" } }
     ItemType.KEY -> item.label.ifBlank { "Untitled key" }
     ItemType.NOTE -> CardHelpers.noteTitleAndBody(item.text).first
 }
@@ -518,7 +542,10 @@ private fun CreditCardGradientTile(
     gradient: ItemGradient,
     isExpired: Boolean,
     isExpiringSoon: Boolean,
+    revealedSecrets: Map<String, Long>,
     onCopy: (String, String) -> Unit,
+    onRequestReveal: (String, String) -> Unit,
+    onHideSecret: (String) -> Unit,
     onEdit: () -> Unit,
 ) {
     val sw = gradient.swatch()
@@ -657,8 +684,288 @@ private fun CreditCardGradientTile(
                     val exp = CardHelpers.normalizeExpiry(item.expiry).ifEmpty { item.expiry }
                     InlineCopyChip(exp, { onCopy(exp, "Expiry") }, "Exp", true, onGradient = true)
                 }
-                if (item.cvv.isNotBlank()) InlineCopyChip("•••", { onCopy(item.cvv, "CVV") }, "CVV", true, onGradient = true)
+                if (item.cvv.isNotBlank()) {
+                    val cvvKey = "${item.id}:cvv"
+                    ProtectedSecretChip(
+                        hint = "CVV",
+                        secret = item.cvv,
+                        deadlineElapsedMs = revealedSecrets[cvvKey],
+                        onUnlock = { onRequestReveal(cvvKey, "${displayTitle(item)} · CVV") },
+                        onHide = { onHideSecret(cvvKey) },
+                        onCopy = { onCopy(item.cvv, "CVV") },
+                    )
+                }
+                if (item.pin.isNotBlank()) {
+                    val pinKey = "${item.id}:pin"
+                    ProtectedSecretChip(
+                        hint = "PIN",
+                        secret = item.pin,
+                        deadlineElapsedMs = revealedSecrets[pinKey],
+                        onUnlock = { onRequestReveal(pinKey, "${displayTitle(item)} · Card PIN") },
+                        onHide = { onHideSecret(pinKey) },
+                        onCopy = { onCopy(item.pin, "Card PIN") },
+                    )
+                }
                 if (item.name.isNotBlank()) InlineCopyChip(item.name, { onCopy(item.name, "Name") }, onGradient = true)
+            }
+        }
+    }
+}
+
+/**
+ * Step-up protected inline chip for Card CVV & Card PIN.
+ * Locked: displays Lock icon + starred mask; tapping requests re-auth.
+ * Revealed: shows actual digits IN PLACE for 20s with live countdown, tap-to-copy, and instant hide.
+ */
+@Composable
+private fun ProtectedSecretChip(
+    hint: String,
+    secret: String,
+    deadlineElapsedMs: Long?,
+    onUnlock: () -> Unit,
+    onHide: () -> Unit,
+    onCopy: () -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    var nowMs by remember(deadlineElapsedMs) { mutableStateOf(SystemClock.elapsedRealtime()) }
+    var copied by remember { mutableStateOf(false) }
+
+    androidx.compose.runtime.LaunchedEffect(deadlineElapsedMs) {
+        if (deadlineElapsedMs == null) return@LaunchedEffect
+        while (true) {
+            val cur = SystemClock.elapsedRealtime()
+            nowMs = cur
+            if (cur >= deadlineElapsedMs) break
+            delay(400L)
+        }
+    }
+
+    val remSec = deadlineElapsedMs?.let { dl ->
+        val diff = dl - nowMs
+        if (diff > 0L) ((diff + 999L) / 1000L).toInt().coerceAtLeast(1) else null
+    }
+
+    if (remSec == null) {
+        val mask = "•".repeat(secret.length.coerceIn(3, 6))
+        Row(
+            modifier = Modifier
+                .heightIn(min = 36.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(Color.White.copy(alpha = 0.20f))
+                .clickable(onClick = onUnlock)
+                .padding(horizontal = 11.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            Icon(Icons.Rounded.Lock, contentDescription = "Locked $hint", tint = Color.White, modifier = Modifier.size(13.dp))
+            Text(hint, color = Color.White.copy(alpha = 0.85f), fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+            Text(mask, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+        }
+    } else {
+        Row(
+            modifier = Modifier
+                .heightIn(min = 36.dp)
+                .clip(RoundedCornerShape(18.dp))
+                .background(Color(0xFFD6FBE2))
+                .padding(start = 10.dp, end = 4.dp, top = 3.dp, bottom = 3.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable {
+                        onCopy()
+                        copied = true
+                        scope.launch { delay(1400L); copied = false }
+                    }
+                    .padding(horizontal = 4.dp, vertical = 3.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                Icon(
+                    if (copied) Icons.Rounded.Check else Icons.Rounded.ContentCopy,
+                    contentDescription = "Copy $hint",
+                    tint = Color(0xFF06391C),
+                    modifier = Modifier.size(13.dp),
+                )
+                Text(hint, color = Color(0xFF0A552A), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                Text(
+                    secret,
+                    color = Color(0xFF06391C),
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    fontFamily = FontFamily.Monospace,
+                    letterSpacing = 0.6.sp,
+                )
+                Text(
+                    "${remSec}s",
+                    color = Color(0xFF0A552A).copy(alpha = 0.82f),
+                    fontSize = 10.5.sp,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .size(28.dp)
+                    .clip(CircleShape)
+                    .background(Color(0xFF06391C).copy(alpha = 0.12f))
+                    .clickable(onClick = onHide),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Rounded.VisibilityOff, contentDescription = "Hide $hint", tint = Color(0xFF06391C), modifier = Modifier.size(14.dp))
+            }
+        }
+    }
+}
+
+/** Standalone gradient card for UPI, ATM, mPIN, locker & other 4–12 digit PINs with in-place step-up reveal. */
+@Composable
+private fun PinGradientCard(
+    item: VaultItem,
+    gradient: ItemGradient,
+    revealedSecrets: Map<String, Long>,
+    onCopy: (String, String) -> Unit,
+    onRequestReveal: (String, String) -> Unit,
+    onHideSecret: (String) -> Unit,
+    onEdit: () -> Unit,
+) {
+    val sw = gradient.swatch()
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(if (pressed) 0.97f else 1f, ExpressiveMotion.fastSpatial(), label = "pinS")
+
+    val pinKey = "${item.id}:pin"
+    val deadline = revealedSecrets[pinKey]
+    var nowMs by remember(deadline) { mutableStateOf(SystemClock.elapsedRealtime()) }
+
+    androidx.compose.runtime.LaunchedEffect(deadline) {
+        if (deadline == null) return@LaunchedEffect
+        while (true) {
+            val cur = SystemClock.elapsedRealtime()
+            nowMs = cur
+            if (cur >= deadline) break
+            delay(300L)
+        }
+    }
+
+    val remMs = deadline?.let { (it - nowMs).coerceAtLeast(0L) } ?: 0L
+    val isRevealed = deadline != null && remMs > 0L
+    val remSec = ((remMs + 999L) / 1000L).toInt().coerceAtLeast(1)
+    val fraction = (remMs / 20_000f).coerceIn(0f, 1f)
+    val title = displayTitle(item)
+    val maskedDigits = "•".repeat(item.pin.length.coerceIn(4, 12)).toCharArray().joinToString(" ")
+    val revealedDigits = item.pin.toCharArray().joinToString(" ")
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .scale(scale)
+            .clip(RoundedCornerShape(22.dp))
+            .background(Brush.linearGradient(listOf(sw.start, sw.end)))
+            .clickable(interactionSource = interaction, indication = ripple(color = Color.White), onClick = onEdit),
+    ) {
+        Canvas(modifier = Modifier.matchParentSize()) {
+            drawCircle(Color.White.copy(alpha = 0.11f), radius = size.height * 0.78f, center = Offset(size.width * 0.94f, size.height * 0.18f))
+        }
+        Column(modifier = Modifier.padding(start = 16.dp, end = 12.dp, top = 12.dp, bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
+                Box(
+                    modifier = Modifier.size(44.dp).clip(RoundedCornerShape(15.dp)).background(Color.White.copy(alpha = 0.24f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(Icons.Rounded.Pin, contentDescription = null, tint = Color.White, modifier = Modifier.size(22.dp))
+                }
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(title, style = MaterialTheme.typography.titleMedium, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                        if (item.isFavorite) Icon(Icons.Rounded.Star, contentDescription = "Pinned", tint = Color(0xFFFFE082), modifier = Modifier.size(15.dp))
+                    }
+                    if (item.pinApp.isNotBlank()) {
+                        Text(item.pinApp, style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.86f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+                if (isRevealed) {
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.22f))
+                            .clickable { onHideSecret(pinKey) },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(Icons.Rounded.VisibilityOff, contentDescription = "Hide PIN", tint = Color.White, modifier = Modifier.size(19.dp))
+                    }
+                    MorphCopyIconButton("Copy PIN", onCopy = { onCopy(item.pin, "PIN") }, onGradient = true)
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.22f))
+                            .clickable { onRequestReveal(pinKey, "$title · PIN") },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(Icons.Rounded.Lock, contentDescription = "Unlock PIN", tint = Color.White, modifier = Modifier.size(19.dp))
+                    }
+                }
+            }
+
+            if (isRevealed) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Color(0xFFD6FBE2))
+                        .clickable { onCopy(item.pin, "PIN") }
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = revealedDigits,
+                            color = Color(0xFF06391C),
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 20.sp,
+                            letterSpacing = 1.5.sp,
+                        )
+                        Text(
+                            text = "Tap to copy · ${remSec}s",
+                            color = Color(0xFF0A552A),
+                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                    Box(modifier = Modifier.fillMaxWidth().height(3.dp).clip(CircleShape).background(Color(0xFF06391C).copy(alpha = 0.14f))) {
+                        Box(modifier = Modifier.fillMaxWidth(fraction).height(3.dp).clip(CircleShape).background(Color(0xFF0A6048)))
+                    }
+                }
+            } else {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Color.White.copy(alpha = 0.20f))
+                        .clickable { onRequestReveal(pinKey, "$title · PIN") }
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = maskedDigits,
+                        color = Color.White,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 18.sp,
+                        letterSpacing = 1.2.sp,
+                    )
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Icon(Icons.Rounded.Visibility, contentDescription = null, tint = Color.White.copy(alpha = 0.90f), modifier = Modifier.size(15.dp))
+                        Text("Verify to reveal", color = Color.White.copy(alpha = 0.92f), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                    }
+                }
             }
         }
     }

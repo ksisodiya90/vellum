@@ -32,7 +32,9 @@ import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Fingerprint
 import androidx.compose.material.icons.rounded.Key
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Pin
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.VerifiedUser
@@ -88,12 +90,15 @@ import dev.localvault.secure.ui.theme.PlayfulColors
 fun SecurityScreen(
     prefs: AppPrefs,
     biometricEnrolled: Boolean,
+    hasStepUpPin: Boolean,
     audit: VaultAuditReport,
     posture: DevicePosture,
     clipboardBanner: ClipboardBannerState,
     onJumpToAuditItems: (Set<String>) -> Unit,
     onToggleBiometric: (Boolean) -> Unit,
     onChangePassphraseClick: () -> Unit,
+    onSetOrChangeStepUpPin: () -> Unit,
+    onRemoveStepUpPin: () -> Unit,
     onAutoLockChange: (AutoLockOption) -> Unit,
     onToggleBlockScreenshots: (Boolean) -> Unit,
     onToggleClipboardClear: (Boolean) -> Unit,
@@ -271,6 +276,53 @@ fun SecurityScreen(
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             for (opt in AutoLockOption.entries) {
                                 FilterChip(selected = prefs.autoLock == opt, onClick = { onAutoLockChange(opt) }, label = { Text(opt.label) })
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Segmented Group: Step-Up Reveal Lock for CVV & PINs
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                GroupLabel("REVEAL LOCK (CVV & PINS)")
+                Spacer(Modifier.height(4.dp))
+                Surface(shape = segmentedRowShape(0, 2), color = extras.cardSurface, modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        VibrantIconTile(Icons.Rounded.Lock, Color(0xFF212D7D), Color(0xFF0E88A8), size = 38.dp, corner = 12.dp)
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Step-up re-authentication", style = MaterialTheme.typography.titleMedium)
+                            Text("Always required to reveal or copy CVVs, card PINs & standalone PINs. Auto-hides after 20s.", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                        }
+                    }
+                }
+                Surface(shape = segmentedRowShape(1, 2), color = extras.cardSurface, modifier = Modifier.fillMaxWidth()) {
+                    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            VibrantIconTile(Icons.Rounded.Pin, Color(0xFF4536B8), Color(0xFF0E88A8), size = 38.dp, corner = 12.dp)
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("6-digit security PIN", style = MaterialTheme.typography.titleMedium)
+                                Text(
+                                    if (hasStepUpPin) "Configured · Argon2id hash inside encrypted vault."
+                                    else "Not set · Optional fallback alongside biometrics & passphrase.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = cs.onSurfaceVariant,
+                                )
+                            }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilledTonalButton(onClick = onSetOrChangeStepUpPin, shape = CircleShape) {
+                                Text(if (hasStepUpPin) "Change PIN" else "Set 6-digit PIN")
+                            }
+                            if (hasStepUpPin) {
+                                OutlinedButton(onClick = onRemoveStepUpPin, shape = CircleShape) {
+                                    Text("Remove", color = cs.error)
+                                }
                             }
                         }
                     }

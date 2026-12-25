@@ -263,4 +263,70 @@ class SecureVaultCryptoTest {
         assertEquals("coral", decoded.first { it.id == "override" }.colorKey)
         assertEquals("", decoded.first { it.id == "login-1" }.colorKey)
     }
+
+    @Test
+    fun stepUpPinHashingCardPinStandalonePinAndSearchExclusionWork() {
+        // 1. Step-Up 6-digit PIN rejects non-6-digit / non-ASCII input
+        try {
+            VaultCrypto.createStepUpPinConfig("1234".toCharArray())
+            fail("Expected IllegalArgumentException for 4-digit security PIN")
+        } catch (_: IllegalArgumentException) {
+            // expected
+        }
+        try {
+            VaultCrypto.createStepUpPinConfig("12345a".toCharArray())
+            fail("Expected IllegalArgumentException for non-digit security PIN")
+        } catch (_: IllegalArgumentException) {
+            // expected
+        }
+
+        // 2. Argon2id Step-Up PIN verifies matching 6-digit PIN and rejects wrong PIN
+        val pinCfg = VaultCrypto.createStepUpPinConfig("492817".toCharArray())
+        assertTrue(VaultCrypto.verifyStepUpPin("492817".toCharArray(), pinCfg))
+        assertFalse(VaultCrypto.verifyStepUpPin("492818".toCharArray(), pinCfg))
+        assertFalse(VaultCrypto.verifyStepUpPin("49281".toCharArray(), pinCfg))
+
+        // 3. VaultStorage round-trips stepUpPinConfig, CARD.pin, and ItemType.PIN
+        val cardWithPin = VaultItem(
+            id = "card-pin-1",
+            type = ItemType.CARD,
+            nickname = "Sapphire Debit",
+            network = "Visa",
+            last4 = "1234",
+            cvv = "852",
+            pin = "7391",
+        )
+        val upiPin = VaultItem(
+            id = "upi-pin-1",
+            type = ItemType.PIN,
+            colorKey = "indigo",
+            label = "Primary UPI PIN",
+            pinApp = "Example Bank · 6-digit",
+            pin = "604921",
+            notes = "Monthly transfer limit check",
+        )
+        val storage = VaultStorage(tempDir.newFile("pin_v.json"), tempDir.newFile("pin_p.json"))
+        val encodedBytes = storage.encodePayloadBytes(listOf(cardWithPin, upiPin), pinCfg)
+        val decodedPayload = storage.decodePayloadBytes(encodedBytes)
+        assertNotNull(decodedPayload.stepUpPin)
+        assertTrue(VaultCrypto.verifyStepUpPin("492817".toCharArray(), decodedPayload.stepUpPin!!))
+        assertEquals("7391", decodedPayload.items.first { it.id == "card-pin-1" }.pin)
+        val roundTrippedPin = decodedPayload.items.first { it.id == "upi-pin-1" }
+        assertEquals(ItemType.PIN, roundTrippedPin.type)
+        assertEquals("Example Bank · 6-digit", roundTrippedPin.pinApp)
+        assertEquals("604921", roundTrippedPin.pin)
+
+        // 4. Search matches PIN label/app/notes, NEVER secret PIN or card CVV/PIN digits
+        assertTrue(CardHelpers.matchesSearch(upiPin, "upi bank"))
+        assertTrue(CardHelpers.matchesSearch(upiPin, "transfer"))
+        assertFalse(CardHelpers.matchesSearch(upiPin, "604921"))
+        assertFalse(CardHelpers.matchesSearch(cardWithPin, "852"))
+        assertFalse(CardHelpers.matchesSearch(cardWithPin, "7391"))
+
+        // 5. Bitwarden JSON export includes Card PIN note and standalone PIN Secure Note
+        val bwJson = InteropCodecs.exportBitwardenJson(listOf(cardWithPin, upiPin))
+        assertTrue(bwJson.contains("Card PIN: 7391"))
+        assertTrue(bwJson.contains("Primary UPI PIN"))
+        assertTrue(bwJson.contains("PIN: 604921"))
+    }
 }
