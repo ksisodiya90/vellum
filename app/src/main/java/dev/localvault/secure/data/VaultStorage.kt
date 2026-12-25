@@ -342,13 +342,15 @@ class VaultStorage(
                 updatedAt = now,
                 isFavorite = true,
                 colorKey = "cobalt",
-                nickname = "Travel Sapphire (Sample)",
+                nickname = "Regalia Gold (Sample)",
                 network = "Visa",
                 number = "4532 0151 1283 0366", // Luhn-valid Visa
                 last4 = "0366",
                 expiry = "08/29",
                 cvv = "412",
                 pin = "7391",
+                bankKey = "hdfc",
+                cardTier = "signature",
                 name = "Aarav Mehta",
                 billDate = "5",
                 dueDate = "25",
@@ -359,13 +361,15 @@ class VaultStorage(
                 type = ItemType.CARD,
                 createdAt = now,
                 updatedAt = now,
-                colorKey = "coral",
-                nickname = "UPI Everyday (Sample)",
+                colorKey = "lagoon",
+                nickname = "SBI RuPay Select (Sample)",
                 network = "RuPay",
                 number = "6070 9311 4520 8847", // Luhn-valid RuPay test number
                 last4 = "8847",
                 expiry = soonExp,
                 cvv = "789",
+                bankKey = "sbi",
+                cardTier = "select",
                 name = "Aarav Mehta",
                 billDate = "12",
                 dueDate = "2",
@@ -391,10 +395,11 @@ class VaultStorage(
                 createdAt = now,
                 updatedAt = now,
                 isFavorite = true,
-                colorKey = "indigo",
+                colorKey = "sunset",
                 label = "UPI PIN (Sample)",
-                pinApp = "Example Bank · 6-digit",
+                pinApp = "ICICI Bank · 6-digit UPI",
                 pin = "482916",
+                bankKey = "icici",
                 notes = "Dummy PIN · Requires re-auth to reveal or copy",
             ),
             VaultItem(
@@ -456,6 +461,8 @@ class VaultStorage(
                 obj.put("expiry", item.expiry)
                 obj.put("cvv", item.cvv)
                 obj.put("pin", item.pin)
+                if (item.bankKey.isNotBlank()) obj.put("bankKey", item.bankKey)
+                if (item.cardTier.isNotBlank()) obj.put("cardTier", item.cardTier)
                 obj.put("name", item.name)
                 obj.put("billDate", item.billDate)
                 obj.put("dueDate", item.dueDate)
@@ -478,6 +485,7 @@ class VaultStorage(
                 obj.put("label", item.label)
                 obj.put("pinApp", item.pinApp)
                 obj.put("pin", item.pin)
+                if (item.bankKey.isNotBlank()) obj.put("bankKey", item.bankKey)
                 obj.put("notes", item.notes)
             }
             ItemType.KEY -> {
@@ -513,6 +521,8 @@ class VaultStorage(
                     expiry = CardHelpers.normalizeExpiry(rawExpiry).ifEmpty { rawExpiry },
                     cvv = CardHelpers.digitsOnly(obj.optClean("cvv")).take(4),
                     pin = CardHelpers.digitsOnly(obj.optClean("pin")).take(6),
+                    bankKey = obj.optClean("bankKey").trim(),
+                    cardTier = obj.optClean("cardTier").trim(),
                     name = obj.optClean("name").trim(),
                     billDate = obj.optClean("billDate").trim(),
                     dueDate = obj.optClean("dueDate").trim(),
@@ -543,6 +553,7 @@ class VaultStorage(
                 label = obj.optClean("label").trim(),
                 pinApp = obj.optClean("pinApp").trim(),
                 pin = CardHelpers.digitsOnly(obj.optClean("pin")).take(12),
+                bankKey = obj.optClean("bankKey").trim(),
                 notes = obj.optClean("notes").trim(),
             )
             ItemType.KEY -> VaultItem(

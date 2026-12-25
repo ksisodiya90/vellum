@@ -188,6 +188,8 @@ data class VaultItem(
     val label: String = "",
     val value: String = "",
     val pinApp: String = "", // Optional bank/app subtitle for standalone PIN items
+    val bankKey: String = "", // Optional CardBranding bank key for cards & UPI/bank PINs
+    val cardTier: String = "", // Optional CardTier key (infinite, signature, world_elite, select, etc.)
     // Note free text
     val text: String = "",
     // Shared optional notes (card, login, pin, key)
@@ -532,10 +534,19 @@ object CardHelpers {
         if (q.isEmpty()) return true
         val tokens = q.split(Regex("\\s+")).filter { it.isNotEmpty() }
 
+        val bank = CardBranding.findBank(item.bankKey)
+        val tierLabel = CardTier.fromKey(item.cardTier)?.label.orEmpty()
         val textFields = when (item.type) {
-            ItemType.CARD -> listOf(item.nickname, item.network, item.last4, item.name, item.expiry, item.billDate, item.dueDate, item.notes)
+            ItemType.CARD -> listOf(
+                item.nickname, item.network, item.last4, item.name, item.expiry,
+                item.billDate, item.dueDate, item.notes,
+                bank?.fullName.orEmpty(), bank?.shortName.orEmpty(), tierLabel,
+            )
             ItemType.LOGIN -> listOf(item.site, item.url, item.username, item.notes)
-            ItemType.PIN -> listOf(item.label, item.pinApp, item.notes)
+            ItemType.PIN -> listOf(
+                item.label, item.pinApp, item.notes,
+                bank?.fullName.orEmpty(), bank?.shortName.orEmpty(),
+            )
             ItemType.KEY -> listOf(item.label, item.notes, item.value.take(6), item.value.takeLast(4))
             ItemType.NOTE -> listOf(item.text)
         }.map { it.lowercase() }

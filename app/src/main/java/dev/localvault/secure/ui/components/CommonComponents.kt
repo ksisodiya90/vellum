@@ -522,10 +522,18 @@ fun CardMiniPreview(
     holderName: String,
     revealed: Boolean,
     gradient: ItemGradient? = null,
+    bankKey: String = "",
+    cardTier: String = "",
     onToggleReveal: () -> Unit,
 ) {
+    val bank = remember(bankKey, nickname) {
+        dev.localvault.secure.model.CardBranding.findBank(bankKey)
+    }
     val (rawC1, rawC2) = if (gradient != null) {
         val sw = gradient.swatch()
+        sw.start to sw.end
+    } else if (bank != null) {
+        val sw = bank.suggestedGradient.swatch()
         sw.start to sw.end
     } else {
         when (network) {
@@ -556,7 +564,7 @@ fun CardMiniPreview(
         modifier = Modifier
             .fillMaxWidth()
             .scale(scale)
-            .aspectRatio(1.68f)
+            .aspectRatio(1.64f)
             .clip(RoundedCornerShape(24.dp))
             .background(Brush.linearGradient(listOf(c1, c2)))
             .clickable(interactionSource = interaction, indication = ripple(color = Color.White), onClick = onToggleReveal),
@@ -565,31 +573,59 @@ fun CardMiniPreview(
             drawCircle(Color.White.copy(alpha = 0.11f), radius = size.height * 0.56f, center = Offset(size.width * 0.92f, size.height * 0.12f))
             drawCircle(Color.White.copy(alpha = 0.07f), radius = size.height * 0.42f, center = Offset(size.width * 0.12f, size.height * 0.96f))
         }
-        Column(modifier = Modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.SpaceBetween) {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = nickname.ifBlank { "New card" },
-                    color = Color.White,
-                    style = MaterialTheme.typography.titleMedium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+        Column(modifier = Modifier.fillMaxSize().padding(18.dp), verticalArrangement = Arrangement.SpaceBetween) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Top) {
+                Row(
                     modifier = Modifier.weight(1f),
-                )
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    if (bank != null) {
+                        BankLogoBadge(bank = bank, size = 36.dp, corner = 10.dp)
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = nickname.ifBlank { bank?.fullName ?: "New card" },
+                            color = Color.White,
+                            style = MaterialTheme.typography.titleMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        if (bank != null) {
+                            Text(
+                                text = bank.fullName,
+                                color = Color.White.copy(alpha = 0.80f),
+                                style = MaterialTheme.typography.labelSmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
                 Spacer(Modifier.width(8.dp))
-                Box(modifier = Modifier.clip(CircleShape).background(Color.White.copy(alpha = 0.24f)).padding(horizontal = 10.dp, vertical = 4.dp)) {
-                    Text(network.ifBlank { "CARD" }.uppercase(), color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold)
+                Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    CardNetworkLogoBadge(network = network, compact = false)
+                    CardTierPill(tierKey = cardTier)
                 }
             }
 
-            // EMV chip accent with subtle contact lines
+            // EMV chip accent with crisp contact lines
             Box(
                 modifier = Modifier
                     .size(width = 40.dp, height = 28.dp)
                     .clip(RoundedCornerShape(6.dp))
                     .background(Brush.linearGradient(listOf(Color(0xFFFAD97B), Color(0xFFD9A33A)))),
-            )
+            ) {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val lineCol = Color(0xFF9C6D16).copy(alpha = 0.45f)
+                    drawLine(lineCol, Offset(0f, size.height * 0.36f), Offset(size.width, size.height * 0.36f), strokeWidth = 1.dp.toPx())
+                    drawLine(lineCol, Offset(0f, size.height * 0.64f), Offset(size.width, size.height * 0.64f), strokeWidth = 1.dp.toPx())
+                    drawLine(lineCol, Offset(size.width * 0.34f, 0f), Offset(size.width * 0.34f, size.height), strokeWidth = 1.dp.toPx())
+                    drawLine(lineCol, Offset(size.width * 0.66f, 0f), Offset(size.width * 0.66f, size.height), strokeWidth = 1.dp.toPx())
+                }
+            }
 
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
                     text = displayNumber,
                     color = Color.White,

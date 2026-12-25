@@ -12,6 +12,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -19,6 +20,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -83,12 +86,19 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.localvault.secure.crypto.PasswordGenerator
 import dev.localvault.secure.crypto.TotpGenerator
+import dev.localvault.secure.model.CardBranding
 import dev.localvault.secure.model.CardHelpers
+import dev.localvault.secure.model.CardTier
 import dev.localvault.secure.model.ItemGradient
 import dev.localvault.secure.model.ItemType
 import dev.localvault.secure.model.ParsedCardPaste
 import dev.localvault.secure.model.VaultItem
+import dev.localvault.secure.ui.components.BankLogoBadge
+import dev.localvault.secure.ui.components.BankPickerDialog
+import dev.localvault.secure.ui.components.BankSelectorRow
 import dev.localvault.secure.ui.components.CardMiniPreview
+import dev.localvault.secure.ui.components.CardNetworkLogoBadge
+import dev.localvault.secure.ui.components.CardTierPill
 import dev.localvault.secure.ui.components.ExpressiveSegmentedControl
 import dev.localvault.secure.ui.components.GradientSwatchPicker
 import dev.localvault.secure.ui.components.ItemGradientPreviewBanner
@@ -186,6 +196,8 @@ fun EditorSheet(
         mutableStateOf(prefillScan?.cvv?.ifEmpty { null } ?: existingItem?.cvv.orEmpty())
     }
     var cardPin by remember(existingItem) { mutableStateOf(existingItem?.pin.orEmpty()) }
+    var cardBankKey by remember(existingItem) { mutableStateOf(existingItem?.bankKey.orEmpty()) }
+    var cardTier by remember(existingItem) { mutableStateOf(existingItem?.cardTier.orEmpty()) }
     var cardName by remember(existingItem, prefillScan) {
         mutableStateOf(prefillScan?.cardholderName?.ifEmpty { null } ?: existingItem?.name.orEmpty())
     }
@@ -197,6 +209,7 @@ fun EditorSheet(
     var showNewCvv by remember { mutableStateOf(false) }
     var showNewCardPin by remember { mutableStateOf(false) }
     var networkExpanded by remember { mutableStateOf(false) }
+    var showBankPickerForCard by remember { mutableStateOf(false) }
 
     // Login fields
     var loginSite by remember(existingItem) { mutableStateOf(existingItem?.site.orEmpty()) }
@@ -213,6 +226,8 @@ fun EditorSheet(
     var pinApp by remember(existingItem) { mutableStateOf(existingItem?.pinApp.orEmpty()) }
     var pinValue by remember(existingItem) { mutableStateOf(existingItem?.pin.orEmpty()) }
     var pinNotes by remember(existingItem) { mutableStateOf(existingItem?.notes.orEmpty()) }
+    var pinBankKey by remember(existingItem) { mutableStateOf(existingItem?.bankKey.orEmpty()) }
+    var showBankPickerForPin by remember { mutableStateOf(false) }
     var showNewPinValue by remember { mutableStateOf(false) }
 
     // Key fields
@@ -289,6 +304,30 @@ fun EditorSheet(
             dismissButton = {
                 TextButton(onClick = { showReplacePassConfirm = false }) { Text("Cancel") }
             },
+        )
+    }
+
+    if (showBankPickerForCard) {
+        BankPickerDialog(
+            selectedBankKey = cardBankKey,
+            blockScreenshots = blockScreenshots,
+            onSelectBank = { bank ->
+                cardBankKey = bank?.key.orEmpty()
+                dirty = true
+            },
+            onDismiss = { showBankPickerForCard = false },
+        )
+    }
+
+    if (showBankPickerForPin) {
+        BankPickerDialog(
+            selectedBankKey = pinBankKey,
+            blockScreenshots = blockScreenshots,
+            onSelectBank = { bank ->
+                pinBankKey = bank?.key.orEmpty()
+                dirty = true
+            },
+            onDismiss = { showBankPickerForPin = false },
         )
     }
 
@@ -384,6 +423,10 @@ fun EditorSheet(
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         when (activeType) {
                             ItemType.CARD -> {
+                                val selectedBank = remember(cardBankKey) { CardBranding.findBank(cardBankKey) }
+                                val suggestedBank = remember(cardBankKey, cardNickname) {
+                                    if (cardBankKey.isBlank()) CardBranding.detectBankFromText(cardNickname) else null
+                                }
                                 CardMiniPreview(
                                     nickname = cardNickname,
                                     network = cardNetwork,
@@ -392,8 +435,45 @@ fun EditorSheet(
                                     holderName = cardName,
                                     revealed = previewRevealed,
                                     gradient = activeGradient,
+                                    bankKey = cardBankKey,
+                                    cardTier = cardTier,
                                     onToggleReveal = { previewRevealed = !previewRevealed },
                                 )
+                                BankSelectorRow(
+                                    selectedBank = selectedBank,
+                                    onClick = { showBankPickerForCard = true },
+                                    onMatchColor = selectedBank?.let { b ->
+                                        {
+                                            colorKey = b.suggestedGradient.key
+                                            dirty = true
+                                        }
+                                    },
+                                )
+                                AnimatedVisibility(visible = suggestedBank != null) {
+                                    suggestedBank?.let { sBank ->
+                                        Row(
+                                            modifier = Modifier
+                                                .clip(CircleShape)
+                                                .background(cs.primaryContainer)
+                                                .clickable {
+                                                    cardBankKey = sBank.key
+                                                    if (colorKey.isBlank()) colorKey = sBank.suggestedGradient.key
+                                                    dirty = true
+                                                }
+                                                .padding(start = 8.dp, end = 12.dp, top = 5.dp, bottom = 5.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        ) {
+                                            BankLogoBadge(bank = sBank, size = 24.dp, corner = 7.dp)
+                                            Text(
+                                                "Detected ${sBank.fullName} · Tap to apply",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = cs.onPrimaryContainer,
+                                            )
+                                        }
+                                    }
+                                }
                                 GradientSwatchPicker(
                                     selectedKey = colorKey,
                                     resolvedAuto = resolvedAutoGradient,
@@ -571,7 +651,10 @@ fun EditorSheet(
                                         value = cardNetwork.ifEmpty { "Auto / Other" },
                                         onValueChange = {},
                                         readOnly = true,
-                                        label = { Text("Network") },
+                                        label = { Text("Card network") },
+                                        leadingIcon = {
+                                            CardNetworkLogoBadge(network = cardNetwork, compact = true, modifier = Modifier.padding(start = 8.dp, end = 4.dp))
+                                        },
                                         trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(networkExpanded) },
                                         shape = fieldShape,
                                         singleLine = true,
@@ -579,7 +662,55 @@ fun EditorSheet(
                                     )
                                     ExposedDropdownMenu(expanded = networkExpanded, onDismissRequest = { networkExpanded = false }) {
                                         CardHelpers.NETWORKS.forEach { net ->
-                                            DropdownMenuItem(text = { Text(net.ifEmpty { "Auto / Other" }) }, onClick = { cardNetwork = net; networkExpanded = false; dirty = true })
+                                            DropdownMenuItem(
+                                                leadingIcon = { CardNetworkLogoBadge(network = net, compact = true) },
+                                                text = { Text(net.ifEmpty { "Auto / Other" }, fontWeight = if (cardNetwork == net) FontWeight.Bold else FontWeight.Normal) },
+                                                onClick = { cardNetwork = net; networkExpanded = false; dirty = true },
+                                            )
+                                        }
+                                    }
+                                }
+
+                                // Dynamic Card Tier / Type selector (Visa Infinite/Signature, Mastercard World Elite, RuPay Select, etc.)
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                        Text("Card variant / tier", style = MaterialTheme.typography.labelLarge, color = cs.onSurface)
+                                        CardTier.fromKey(cardTier)?.let { activeTier ->
+                                            Text(activeTier.label, style = MaterialTheme.typography.labelMedium, color = cs.primary)
+                                        }
+                                    }
+                                    val tierOptions = remember(cardNetwork) { CardBranding.tiersForNetwork(cardNetwork) }
+                                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        item(key = "tier_none") {
+                                            val sel = cardTier.isBlank()
+                                            Box(
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(10.dp))
+                                                    .background(if (sel) cs.primary else cs.surfaceContainerHigh)
+                                                    .clickable { cardTier = ""; dirty = true }
+                                                    .padding(horizontal = 12.dp, vertical = 7.dp),
+                                                contentAlignment = Alignment.Center,
+                                            ) {
+                                                Text(
+                                                    "None",
+                                                    color = if (sel) cs.onPrimary else cs.onSurfaceVariant,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontWeight = FontWeight.Bold,
+                                                )
+                                            }
+                                        }
+                                        items(tierOptions, key = { it.key }) { tierOpt ->
+                                            val sel = cardTier.equals(tierOpt.key, ignoreCase = true)
+                                            Box(
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(10.dp))
+                                                    .background(if (sel) cs.primaryContainer else cs.surfaceContainerHigh)
+                                                    .clickable { cardTier = if (sel) "" else tierOpt.key; dirty = true }
+                                                    .padding(horizontal = 6.dp, vertical = 5.dp),
+                                                contentAlignment = Alignment.Center,
+                                            ) {
+                                                CardTierPill(tierKey = tierOpt.key)
+                                            }
                                         }
                                     }
                                 }
@@ -704,12 +835,23 @@ fun EditorSheet(
 
                             ItemType.PIN -> {
                                 val pinLen = CardHelpers.digitsOnly(pinValue).length
+                                val selectedPinBank = remember(pinBankKey) { CardBranding.findBank(pinBankKey) }
                                 val previewMask = if (pinLen > 0) "•".repeat(pinLen.coerceAtMost(12)) else "4 or 6-digit PIN"
                                 ItemGradientPreviewBanner(
                                     title = pinLabel.ifBlank { pinApp.ifBlank { "New PIN" } },
-                                    subtitle = listOfNotNull(pinApp.takeIf { it.isNotBlank() }, previewMask).joinToString(" · "),
+                                    subtitle = listOfNotNull(selectedPinBank?.shortName, pinApp.takeIf { it.isNotBlank() }, previewMask).joinToString(" · "),
                                     icon = itemTypeIcon(ItemType.PIN),
                                     gradient = activeGradient,
+                                )
+                                BankSelectorRow(
+                                    selectedBank = selectedPinBank,
+                                    onClick = { showBankPickerForPin = true },
+                                    onMatchColor = selectedPinBank?.let { b ->
+                                        {
+                                            colorKey = b.suggestedGradient.key
+                                            dirty = true
+                                        }
+                                    },
                                 )
                                 GradientSwatchPicker(
                                     selectedKey = colorKey,
@@ -866,6 +1008,8 @@ fun EditorSheet(
                                         expiry = CardHelpers.normalizeExpiry(cardExpiry).ifEmpty { cardExpiry.trim() },
                                         cvv = CardHelpers.digitsOnly(cardCvv).take(4),
                                         pin = pinDigits,
+                                        bankKey = cardBankKey,
+                                        cardTier = cardTier,
                                         name = cardName.trim(),
                                         billDate = cardBillDate.trim(),
                                         dueDate = cardDueDate.trim(),
@@ -890,7 +1034,7 @@ fun EditorSheet(
                                 if (pinDigits.length !in 4..12) {
                                     errorMsg = "Enter a 4 to 12 digit PIN."; return@Button
                                 }
-                                onSave(VaultItem(id, ItemType.PIN, createdAt, now, isFavorite, colorKey, label = pinLabel.trim(), pinApp = pinApp.trim(), pin = pinDigits, notes = pinNotes.trim()))
+                                onSave(VaultItem(id, ItemType.PIN, createdAt, now, isFavorite, colorKey, label = pinLabel.trim(), pinApp = pinApp.trim(), pin = pinDigits, bankKey = pinBankKey, notes = pinNotes.trim()))
                             }
                             ItemType.KEY -> {
                                 if (keyLabel.isBlank() && keyValue.isBlank()) {

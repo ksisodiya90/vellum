@@ -82,11 +82,15 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import dev.localvault.secure.clipboard.ClipboardBannerState
 import dev.localvault.secure.crypto.VaultAuditReport
+import dev.localvault.secure.model.CardBranding
 import dev.localvault.secure.model.CardHelpers
 import dev.localvault.secure.model.ItemGradient
 import dev.localvault.secure.model.ItemType
 import dev.localvault.secure.model.VaultItem
 import dev.localvault.secure.model.VaultSortOrder
+import dev.localvault.secure.ui.components.BankLogoBadge
+import dev.localvault.secure.ui.components.CardNetworkLogoBadge
+import dev.localvault.secure.ui.components.CardTierPill
 import dev.localvault.secure.ui.components.ClipboardCountdownPill
 import dev.localvault.secure.ui.components.InlineCopyChip
 import dev.localvault.secure.ui.components.MorphCopyIconButton
@@ -554,6 +558,12 @@ private fun CreditCardGradientTile(
     val scale by animateFloatAsState(if (pressed) 0.97f else 1f, ExpressiveMotion.fastSpatial(), label = "cardS")
     var peekNumber by remember(item.id) { mutableStateOf(false) }
 
+    val bank = remember(item.bankKey, item.nickname) {
+        CardBranding.findBank(item.bankKey) ?: CardBranding.detectBankFromText(item.nickname)
+    }
+    val resolvedTierKey = remember(item.cardTier, item.nickname) {
+        item.cardTier.ifBlank { CardBranding.detectTierFromText(item.nickname)?.key.orEmpty() }
+    }
     val digits = CardHelpers.digitsOnly(item.number)
     val last4 = item.last4.ifBlank { digits.takeLast(4) }
     val displayNumber = when {
@@ -576,17 +586,29 @@ private fun CreditCardGradientTile(
             drawCircle(Color.White.copy(alpha = 0.11f), radius = size.height * 0.65f, center = Offset(size.width * 0.94f, size.height * 0.10f))
             drawCircle(Color.White.copy(alpha = 0.06f), radius = size.height * 0.48f, center = Offset(size.width * 0.08f, size.height * 0.94f))
         }
-        Column(modifier = Modifier.padding(start = 18.dp, end = 10.dp, top = 16.dp, bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                // EMV gold chip
-                Box(
-                    modifier = Modifier
-                        .size(width = 34.dp, height = 24.dp)
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(Brush.linearGradient(listOf(Color(0xFFFAD97B), Color(0xFFD9A33A)))),
-                )
+        Column(modifier = Modifier.padding(start = 16.dp, end = 10.dp, top = 14.dp, bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (bank != null) {
+                    BankLogoBadge(bank = bank, size = 38.dp, corner = 11.dp)
+                } else {
+                    // EMV gold chip when no bank selected
+                    Box(
+                        modifier = Modifier
+                            .size(width = 36.dp, height = 26.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(Brush.linearGradient(listOf(Color(0xFFFAD97B), Color(0xFFD9A33A)))),
+                    ) {
+                        Canvas(modifier = Modifier.fillMaxSize()) {
+                            val lc = Color(0xFF9C6D16).copy(alpha = 0.45f)
+                            drawLine(lc, Offset(0f, size.height * 0.36f), Offset(size.width, size.height * 0.36f), 1.dp.toPx())
+                            drawLine(lc, Offset(0f, size.height * 0.64f), Offset(size.width, size.height * 0.64f), 1.dp.toPx())
+                            drawLine(lc, Offset(size.width * 0.34f, 0f), Offset(size.width * 0.34f, size.height), 1.dp.toPx())
+                            drawLine(lc, Offset(size.width * 0.66f, 0f), Offset(size.width * 0.66f, size.height), 1.dp.toPx())
+                        }
+                    }
+                }
                 Column(modifier = Modifier.weight(1f)) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                         Text(
                             displayTitle(item),
                             color = Color.White,
@@ -596,42 +618,54 @@ private fun CreditCardGradientTile(
                             modifier = Modifier.weight(1f, fill = false),
                         )
                         if (item.isFavorite) {
-                            Icon(Icons.Rounded.Star, contentDescription = "Pinned", tint = Color(0xFFFFE082), modifier = Modifier.size(16.dp))
+                            Icon(Icons.Rounded.Star, contentDescription = "Pinned", tint = Color(0xFFFFE082), modifier = Modifier.size(15.dp))
                         }
                     }
                     val sub = buildList {
+                        bank?.let { add(it.shortName) }
                         if (item.billDate.isNotBlank()) add("Bill ${item.billDate}")
                         if (item.dueDate.isNotBlank()) add("Due ${item.dueDate}")
                     }.joinToString(" · ")
                     if (sub.isNotEmpty()) {
-                        Text(sub, color = Color.White.copy(alpha = 0.84f), style = MaterialTheme.typography.bodySmall, maxLines = 1)
+                        Text(sub, color = Color.White.copy(alpha = 0.86f), style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
-                Box(
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.24f))
-                        .padding(horizontal = 10.dp, vertical = 4.dp),
-                ) {
-                    Text(
-                        CardHelpers.networkBadgeText(item.network),
-                        color = Color.White,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                    )
+                Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    CardNetworkLogoBadge(network = item.network, compact = true)
+                    CardTierPill(tierKey = resolvedTierKey)
                 }
                 MorphCopyIconButton("Copy $primaryLabel", onCopy = { onCopy(primaryVal, primaryLabel) }, onGradient = true)
             }
 
-            // Card number row with interactive Peek Eye toggle right on the face!
-            Row(modifier = Modifier.fillMaxWidth().padding(end = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+            // Card number row with EMV chip (when bank logo is in header) + interactive Peek Eye toggle!
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(end = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                if (bank != null) {
+                    Box(
+                        modifier = Modifier
+                            .size(width = 30.dp, height = 21.dp)
+                            .clip(RoundedCornerShape(5.dp))
+                            .background(Brush.linearGradient(listOf(Color(0xFFFAD97B), Color(0xFFD9A33A)))),
+                    ) {
+                        Canvas(modifier = Modifier.fillMaxSize()) {
+                            val lc = Color(0xFF9C6D16).copy(alpha = 0.45f)
+                            drawLine(lc, Offset(0f, size.height * 0.36f), Offset(size.width, size.height * 0.36f), 0.9.dp.toPx())
+                            drawLine(lc, Offset(0f, size.height * 0.64f), Offset(size.width, size.height * 0.64f), 0.9.dp.toPx())
+                            drawLine(lc, Offset(size.width * 0.34f, 0f), Offset(size.width * 0.34f, size.height), 0.9.dp.toPx())
+                            drawLine(lc, Offset(size.width * 0.66f, 0f), Offset(size.width * 0.66f, size.height), 0.9.dp.toPx())
+                        }
+                    }
+                }
                 Text(
                     text = displayNumber,
                     color = Color.White,
                     fontFamily = FontFamily.Monospace,
                     fontWeight = FontWeight.Bold,
-                    fontSize = 16.sp,
-                    letterSpacing = 0.8.sp,
+                    fontSize = 15.5.sp,
+                    letterSpacing = 0.7.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
@@ -855,6 +889,11 @@ private fun PinGradientCard(
     val remSec = ((remMs + 999L) / 1000L).toInt().coerceAtLeast(1)
     val fraction = (remMs / 20_000f).coerceIn(0f, 1f)
     val title = displayTitle(item)
+    val bank = remember(item.bankKey, item.pinApp, item.label) {
+        CardBranding.findBank(item.bankKey)
+            ?: CardBranding.detectBankFromText(item.pinApp)
+            ?: CardBranding.detectBankFromText(item.label)
+    }
     val maskedDigits = "•".repeat(item.pin.length.coerceIn(4, 12)).toCharArray().joinToString(" ")
     val revealedDigits = item.pin.toCharArray().joinToString(" ")
 
@@ -871,11 +910,15 @@ private fun PinGradientCard(
         }
         Column(modifier = Modifier.padding(start = 16.dp, end = 12.dp, top = 12.dp, bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
-                Box(
-                    modifier = Modifier.size(44.dp).clip(RoundedCornerShape(15.dp)).background(Color.White.copy(alpha = 0.24f)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(Icons.Rounded.Pin, contentDescription = null, tint = Color.White, modifier = Modifier.size(22.dp))
+                if (bank != null) {
+                    BankLogoBadge(bank = bank, size = 44.dp, corner = 13.dp)
+                } else {
+                    Box(
+                        modifier = Modifier.size(44.dp).clip(RoundedCornerShape(15.dp)).background(Color.White.copy(alpha = 0.24f)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(Icons.Rounded.Pin, contentDescription = null, tint = Color.White, modifier = Modifier.size(22.dp))
+                    }
                 }
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {

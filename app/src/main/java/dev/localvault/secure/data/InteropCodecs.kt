@@ -304,7 +304,11 @@ object InteropCodecs {
                 ItemType.CARD -> {
                     o.put("type", 3)
                     o.put("name", item.nickname.ifBlank { "${item.network} ${item.last4}".trim() })
+                    val bankName = dev.localvault.secure.model.CardBranding.findBank(item.bankKey)?.fullName
+                    val tierLabel = dev.localvault.secure.model.CardTier.fromKey(item.cardTier)?.label
                     val extraSchedule = listOfNotNull(
+                        bankName?.let { "Bank: $it" },
+                        tierLabel?.let { "Tier: $it" },
                         item.billDate.takeIf { it.isNotBlank() }?.let { "Bill date: $it" },
                         item.dueDate.takeIf { it.isNotBlank() }?.let { "Due date: $it" },
                         item.pin.takeIf { it.isNotBlank() }?.let { "Card PIN: $it" },
@@ -325,7 +329,9 @@ object InteropCodecs {
                 ItemType.PIN -> {
                     o.put("type", 2)
                     o.put("name", item.label.ifBlank { "PIN" })
+                    val bankName = dev.localvault.secure.model.CardBranding.findBank(item.bankKey)?.fullName
                     val pinBody = listOfNotNull(
+                        bankName?.let { "Bank: $it" },
                         item.pinApp.takeIf { it.isNotBlank() },
                         item.pin.takeIf { it.isNotBlank() }?.let { "PIN: $it" },
                         item.notes.takeIf { it.isNotBlank() },

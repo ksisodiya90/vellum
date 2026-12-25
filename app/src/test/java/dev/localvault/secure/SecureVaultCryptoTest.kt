@@ -329,4 +329,68 @@ class SecureVaultCryptoTest {
         assertTrue(bwJson.contains("Primary UPI PIN"))
         assertTrue(bwJson.contains("PIN: 604921"))
     }
+
+    @Test
+    fun indianBanksCardTiersAndLogoRegistryWork() {
+        // 1. Registry contains 35 distinct Indian & India-active banks/issuers
+        assertEquals(35, dev.localvault.secure.model.CardBranding.BANKS.size)
+        assertEquals(35, dev.localvault.secure.model.CardBranding.BANKS.map { it.key }.toSet().size)
+
+        // 2. Smart auto-detection resolves flagship Indian banks & card tiers
+        assertEquals("hdfc", dev.localvault.secure.model.CardBranding.detectBankFromText("HDFC Regalia Gold")?.key)
+        assertEquals("sbi", dev.localvault.secure.model.CardBranding.detectBankFromText("SimplyCLICK Card")?.key)
+        assertEquals("icici", dev.localvault.secure.model.CardBranding.detectBankFromText("Amazon Pay ICICI")?.key)
+        assertEquals("axis", dev.localvault.secure.model.CardBranding.detectBankFromText("Axis Atlas")?.key)
+        assertEquals("bob", dev.localvault.secure.model.CardBranding.detectBankFromText("Bank of Baroda Eterna")?.key)
+        assertEquals("sc", dev.localvault.secure.model.CardBranding.detectBankFromText("Standard Chartered Ultimate")?.key)
+        assertEquals(
+            dev.localvault.secure.model.CardTier.WORLD_ELITE,
+            dev.localvault.secure.model.CardBranding.detectTierFromText("Mastercard World Elite"),
+        )
+        assertEquals(
+            dev.localvault.secure.model.CardTier.INFINITE,
+            dev.localvault.secure.model.CardBranding.detectTierFromText("Visa Infinite"),
+        )
+
+        // 3. Network-specific tiers prioritize matching variants
+        assertTrue(dev.localvault.secure.model.CardBranding.tiersForNetwork("Visa").contains(dev.localvault.secure.model.CardTier.SIGNATURE))
+        assertTrue(dev.localvault.secure.model.CardBranding.tiersForNetwork("Mastercard").contains(dev.localvault.secure.model.CardTier.WORLD_ELITE))
+        assertTrue(dev.localvault.secure.model.CardBranding.tiersForNetwork("RuPay").contains(dev.localvault.secure.model.CardTier.SELECT))
+
+        // 4. Encrypted payload round-trip preserves bankKey & cardTier on Card and bankKey on PIN
+        val hdfcCard = VaultItem(
+            id = "c-hdfc",
+            type = ItemType.CARD,
+            nickname = "Infinia Metal",
+            network = "Visa",
+            bankKey = "hdfc",
+            cardTier = "infinite",
+            last4 = "9012",
+        )
+        val axisPin = VaultItem(
+            id = "p-axis",
+            type = ItemType.PIN,
+            label = "UPI PIN",
+            pinApp = "Axis Mobile",
+            pin = "112233",
+            bankKey = "axis",
+        )
+        val storage = VaultStorage(tempDir.newFile("bank_v.json"), tempDir.newFile("bank_p.json"))
+        val decoded = storage.decodePayloadBytes(storage.encodePayloadBytes(listOf(hdfcCard, axisPin))).items
+        val dCard = decoded.first { it.id == "c-hdfc" }
+        assertEquals("hdfc", dCard.bankKey)
+        assertEquals("infinite", dCard.cardTier)
+        assertEquals("axis", decoded.first { it.id == "p-axis" }.bankKey)
+
+        // 5. Search matches bank full name, short name, and tier label
+        assertTrue(CardHelpers.matchesSearch(hdfcCard, "hdfc infinite"))
+        assertTrue(CardHelpers.matchesSearch(axisPin, "axis"))
+        assertFalse(CardHelpers.matchesSearch(axisPin, "112233"))
+
+        // 6. Bitwarden export preserves Bank & Tier labels inside notes
+        val bw = InteropCodecs.exportBitwardenJson(listOf(hdfcCard, axisPin))
+        assertTrue(bw.contains("Bank: HDFC Bank"))
+        assertTrue(bw.contains("Tier: Infinite"))
+        assertTrue(bw.contains("Bank: Axis Bank"))
+    }
 }
