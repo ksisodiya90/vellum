@@ -1,0 +1,721 @@
+package dev.localvault.secure.ui.screens
+
+import android.content.ClipboardManager
+import android.content.Context
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.CameraAlt
+import androidx.compose.material.icons.rounded.Casino
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ContentPaste
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.StarOutline
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MenuAnchorType
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import dev.localvault.secure.crypto.PasswordGenerator
+import dev.localvault.secure.crypto.TotpGenerator
+import dev.localvault.secure.model.CardHelpers
+import dev.localvault.secure.model.ItemGradient
+import dev.localvault.secure.model.ItemType
+import dev.localvault.secure.model.ParsedCardPaste
+import dev.localvault.secure.model.VaultItem
+import dev.localvault.secure.ui.components.CardMiniPreview
+import dev.localvault.secure.ui.components.ExpressiveSegmentedControl
+import dev.localvault.secure.ui.components.GradientSwatchPicker
+import dev.localvault.secure.ui.components.ItemGradientPreviewBanner
+import dev.localvault.secure.ui.components.SecureDialogWindow
+import dev.localvault.secure.ui.components.StrengthMeterBar
+import dev.localvault.secure.ui.components.TotpLiveChip
+import dev.localvault.secure.ui.components.TypeBadge
+import dev.localvault.secure.ui.components.itemTypeIcon
+import dev.localvault.secure.ui.theme.ExpressiveMotion
+import dev.localvault.secure.ui.theme.LocalVaultExtraColors
+import java.time.Instant
+import java.util.UUID
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun EditorSheet(
+    existingItem: VaultItem?,
+    defaultType: ItemType,
+    blockScreenshots: Boolean = true,
+    prefillScan: ParsedCardPaste? = null,
+    prefillPassword: String? = null,
+    onRequestScanCard: () -> Unit,
+    onCopyTotp: (String) -> Unit,
+    onCopyHistoryItem: (String) -> Unit,
+    onDismiss: () -> Unit,
+    onSave: (VaultItem) -> Unit,
+    onDelete: (VaultItem) -> Unit,
+) {
+    val context = LocalContext.current
+    val cs = MaterialTheme.colorScheme
+    val extras = LocalVaultExtraColors.current
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val isEditing = existingItem != null
+
+    var type by remember(existingItem, prefillScan, prefillPassword) {
+        mutableStateOf(
+            when {
+                existingItem != null -> existingItem.type
+                prefillScan != null -> ItemType.CARD
+                prefillPassword != null -> ItemType.LOGIN
+                else -> defaultType
+            }
+        )
+    }
+    var isFavorite by remember(existingItem) { mutableStateOf(existingItem?.isFavorite ?: false) }
+    var colorKey by remember(existingItem) { mutableStateOf(existingItem?.colorKey.orEmpty()) }
+    val previewId = remember(existingItem) { existingItem?.id ?: UUID.randomUUID().toString() }
+    val resolvedAutoGradient = remember(previewId) { ItemGradient.pickForItem("", previewId) }
+    val activeGradient = remember(colorKey, resolvedAutoGradient) { ItemGradient.fromKey(colorKey) ?: resolvedAutoGradient }
+    var errorMsg by remember { mutableStateOf<String?>(null) }
+    var showDiscardConfirm by remember { mutableStateOf(false) }
+    var showDeleteConfirm by remember { mutableStateOf(false) }
+    var showReplacePassConfirm by remember { mutableStateOf(false) }
+
+    // Card fields
+    var cardNumber by remember(existingItem, prefillScan) {
+        mutableStateOf(CardHelpers.digitsOnly(prefillScan?.digits ?: existingItem?.number.orEmpty()))
+    }
+    var cardNickname by remember(existingItem) { mutableStateOf(existingItem?.nickname.orEmpty()) }
+    var cardNetwork by remember(existingItem, prefillScan) {
+        mutableStateOf(prefillScan?.network?.ifEmpty { null } ?: existingItem?.network.orEmpty())
+    }
+    var cardLast4 by remember(existingItem, prefillScan) {
+        mutableStateOf(prefillScan?.last4?.ifEmpty { null } ?: existingItem?.last4.orEmpty())
+    }
+    var cardExpiry by remember(existingItem, prefillScan) {
+        mutableStateOf(prefillScan?.expiry?.ifEmpty { null } ?: existingItem?.expiry.orEmpty())
+    }
+    var cardCvv by remember(existingItem, prefillScan) {
+        mutableStateOf(prefillScan?.cvv?.ifEmpty { null } ?: existingItem?.cvv.orEmpty())
+    }
+    var cardName by remember(existingItem, prefillScan) {
+        mutableStateOf(prefillScan?.cardholderName?.ifEmpty { null } ?: existingItem?.name.orEmpty())
+    }
+    var cardBillDate by remember(existingItem) { mutableStateOf(existingItem?.billDate.orEmpty()) }
+    var cardDueDate by remember(existingItem) { mutableStateOf(existingItem?.dueDate.orEmpty()) }
+    var cardNotes by remember(existingItem) { mutableStateOf(existingItem?.notes.orEmpty()) }
+    var autofillLabel by remember(prefillScan) { mutableStateOf(if (prefillScan != null) "Scanned offline from card" else null) }
+    var previewRevealed by remember { mutableStateOf(false) }
+    var showCvv by remember { mutableStateOf(false) }
+    var networkExpanded by remember { mutableStateOf(false) }
+
+    // Login fields
+    var loginSite by remember(existingItem) { mutableStateOf(existingItem?.site.orEmpty()) }
+    var loginUrl by remember(existingItem) { mutableStateOf(existingItem?.url.orEmpty()) }
+    var loginUsername by remember(existingItem) { mutableStateOf(existingItem?.username.orEmpty()) }
+    var loginPassword by remember(existingItem, prefillPassword) { mutableStateOf(prefillPassword ?: existingItem?.password.orEmpty()) }
+    var loginTotp by remember(existingItem) { mutableStateOf(existingItem?.totpSecret.orEmpty()) }
+    var loginNotes by remember(existingItem) { mutableStateOf(existingItem?.notes.orEmpty()) }
+    var showPassword by remember { mutableStateOf(prefillPassword != null) }
+    var showHistory by remember { mutableStateOf(false) }
+
+    // Key fields
+    var keyLabel by remember(existingItem) { mutableStateOf(existingItem?.label.orEmpty()) }
+    var keyValue by remember(existingItem) { mutableStateOf(existingItem?.value.orEmpty()) }
+    var keyNotes by remember(existingItem) { mutableStateOf(existingItem?.notes.orEmpty()) }
+    var showKeyValue by remember { mutableStateOf(existingItem == null) }
+
+    // Note field
+    var noteText by remember(existingItem) { mutableStateOf(existingItem?.text.orEmpty()) }
+
+    var dirty by remember { mutableStateOf(prefillScan != null || prefillPassword != null) }
+    val fieldShape = RoundedCornerShape(16.dp)
+
+    fun applySmartPaste(raw: String) {
+        val parsed = CardHelpers.parseCardPaste(raw) ?: return
+        dirty = true
+        cardNumber = parsed.digits
+        val filled = mutableListOf<String>()
+        if (parsed.last4.isNotEmpty()) { cardLast4 = parsed.last4; filled.add("last4") }
+        if (parsed.network.isNotEmpty()) { cardNetwork = parsed.network; filled.add(parsed.network) }
+        if (parsed.expiry.isNotEmpty()) { cardExpiry = parsed.expiry; filled.add("expiry") }
+        if (parsed.cvv.isNotEmpty() && cardCvv.isBlank()) { cardCvv = parsed.cvv; filled.add("CVV") }
+        if (parsed.cardholderName.isNotEmpty() && cardName.isBlank()) { cardName = parsed.cardholderName; filled.add("name") }
+        autofillLabel = if (filled.isNotEmpty()) "Filled ${filled.joinToString(", ")}" else "Auto-filled"
+    }
+
+    fun pasteFromClipboard() {
+        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        val txt = cm.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
+        if (txt.isNotBlank()) applySmartPaste(txt)
+    }
+
+    fun requestClose() {
+        if (dirty) showDiscardConfirm = true else onDismiss()
+    }
+
+    if (showDiscardConfirm) {
+        AlertDialog(
+            onDismissRequest = { showDiscardConfirm = false },
+            title = {
+                SecureDialogWindow(blockScreenshots)
+                Text("Discard changes?")
+            },
+            text = { Text("Unsaved edits will be lost.") },
+            confirmButton = {
+                Button(onClick = { showDiscardConfirm = false; onDismiss() }, shape = CircleShape) { Text("Discard") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDiscardConfirm = false }) { Text("Keep editing") }
+            },
+        )
+    }
+
+    if (showReplacePassConfirm) {
+        AlertDialog(
+            onDismissRequest = { showReplacePassConfirm = false },
+            title = {
+                SecureDialogWindow(blockScreenshots)
+                Text("Replace password?")
+            },
+            text = { Text("Your current password will be saved in Password History when you tap Save.") },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showReplacePassConfirm = false
+                        loginPassword = PasswordGenerator.generateRandom(20, true, true, true, true)
+                        showPassword = true
+                        dirty = true
+                    },
+                    shape = CircleShape,
+                ) { Text("Generate") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showReplacePassConfirm = false }) { Text("Cancel") }
+            },
+        )
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = ::requestClose,
+        sheetState = sheetState,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        containerColor = cs.surfaceContainerLow,
+    ) {
+        SecureDialogWindow(blockScreenshots)
+        Column(modifier = Modifier.fillMaxWidth()) {
+            // Header
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, bottom = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = ::requestClose) { Icon(Icons.Rounded.Close, contentDescription = "Close") }
+                    Text(if (isEditing) "Edit ${type.singular.lowercase()}" else "Add item", style = MaterialTheme.typography.titleLarge)
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = { isFavorite = !isFavorite; dirty = true }) {
+                        Icon(
+                            if (isFavorite) Icons.Rounded.Star else Icons.Rounded.StarOutline,
+                            contentDescription = "Pin item",
+                            tint = if (isFavorite) extras.warning else cs.onSurfaceVariant,
+                        )
+                    }
+                    if (isEditing) {
+                        IconButton(onClick = { showDeleteConfirm = true }) {
+                            Icon(Icons.Rounded.Delete, contentDescription = "Delete", tint = cs.error)
+                        }
+                    }
+                }
+            }
+            HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.4f))
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp, vertical = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                // Delete confirmation
+                AnimatedVisibility(visible = showDeleteConfirm) {
+                    Surface(shape = RoundedCornerShape(16.dp), color = cs.errorContainer, contentColor = cs.onErrorContainer, modifier = Modifier.fillMaxWidth()) {
+                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text("Delete this item? You'll have 5 seconds to undo.", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                                TextButton(
+                                    onClick = { showDeleteConfirm = false },
+                                    colors = ButtonDefaults.textButtonColors(contentColor = cs.onErrorContainer),
+                                ) { Text("Cancel") }
+                                Spacer(Modifier.size(8.dp))
+                                Button(
+                                    onClick = { existingItem?.let(onDelete) },
+                                    shape = CircleShape,
+                                    colors = ButtonDefaults.buttonColors(containerColor = extras.exportDanger, contentColor = Color.White),
+                                ) { Text("Delete") }
+                            }
+                        }
+                    }
+                }
+
+                // Type chooser when adding, clean badge when editing (fixes 1.74:1 disabled contrast!)
+                if (!isEditing) {
+                    ExpressiveSegmentedControl(
+                        options = ItemType.entries.map { it to it.singular },
+                        selected = type,
+                        onSelect = { type = it; errorMsg = null },
+                    )
+                } else {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        TypeBadge(type, cardNetwork)
+                        Text(type.singular, style = MaterialTheme.typography.titleMedium, color = cs.onSurfaceVariant)
+                    }
+                }
+
+                errorMsg?.let { msg ->
+                    Surface(shape = RoundedCornerShape(12.dp), color = cs.errorContainer, modifier = Modifier.fillMaxWidth()) {
+                        Text(msg, color = cs.onErrorContainer, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(12.dp))
+                    }
+                }
+
+                AnimatedContent(
+                    targetState = type,
+                    transitionSpec = { fadeIn(ExpressiveMotion.fastEffects()) togetherWith fadeOut(ExpressiveMotion.fastEffects()) },
+                    label = "editorTypeBody",
+                ) { activeType ->
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        when (activeType) {
+                            ItemType.CARD -> {
+                                CardMiniPreview(
+                                    nickname = cardNickname,
+                                    network = cardNetwork,
+                                    number = cardNumber,
+                                    expiry = cardExpiry,
+                                    holderName = cardName,
+                                    revealed = previewRevealed,
+                                    gradient = activeGradient,
+                                    onToggleReveal = { previewRevealed = !previewRevealed },
+                                )
+                                GradientSwatchPicker(
+                                    selectedKey = colorKey,
+                                    resolvedAuto = resolvedAutoGradient,
+                                    onSelectKey = { colorKey = it; dirty = true },
+                                )
+
+                                // Quick actions: Scan offline + Smart paste
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                    FilledTonalButton(onClick = onRequestScanCard, shape = CircleShape, modifier = Modifier.weight(1f)) {
+                                        Icon(Icons.Rounded.CameraAlt, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Spacer(Modifier.size(6.dp))
+                                        Text("Scan card")
+                                    }
+                                    OutlinedButton(onClick = ::pasteFromClipboard, shape = CircleShape, modifier = Modifier.weight(1f)) {
+                                        Icon(Icons.Rounded.ContentPaste, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Spacer(Modifier.size(6.dp))
+                                        Text("Smart paste")
+                                    }
+                                }
+
+                                AnimatedVisibility(visible = autofillLabel != null) {
+                                    Row(
+                                        modifier = Modifier.clip(CircleShape).background(extras.successContainer).padding(horizontal = 12.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = extras.onSuccessContainer, modifier = Modifier.size(14.dp))
+                                        Text(autofillLabel.orEmpty(), style = MaterialTheme.typography.labelMedium, color = extras.onSuccessContainer)
+                                    }
+                                }
+
+                                val luhn = CardHelpers.luhnValid(cardNumber)
+                                OutlinedTextField(
+                                    value = CardHelpers.formatCardFours(cardNumber),
+                                    onValueChange = { raw ->
+                                        dirty = true
+                                        val delta = raw.length - CardHelpers.formatCardFours(cardNumber).length
+                                        if (delta >= 6 || raw.contains("/") || raw.contains("|") || raw.contains("\n")) {
+                                            applySmartPaste(raw)
+                                        } else {
+                                            val d = CardHelpers.digitsOnly(raw).take(19)
+                                            cardNumber = d
+                                            if (d.length >= 4) cardLast4 = d.takeLast(4)
+                                            CardHelpers.detectCardNetwork(d).takeIf { it.isNotEmpty() }?.let { cardNetwork = it }
+                                        }
+                                    },
+                                    label = { Text("Card number") },
+                                    supportingText = {
+                                        val (txt, col) = when {
+                                            cardNumber.isEmpty() -> "Tap preview above to reveal or mask digits." to cs.onSurfaceVariant
+                                            luhn == true -> "${cardNumber.length} digits · Luhn check OK" to extras.success
+                                            luhn == false -> "${cardNumber.length} digits · Check digit mismatch (still allowed)" to cs.error
+                                            else -> "${cardNumber.length} digits" to cs.onSurfaceVariant
+                                        }
+                                        Text(txt, color = col, style = MaterialTheme.typography.bodySmall)
+                                    },
+                                    textStyle = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 15.sp),
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Next),
+                                    shape = fieldShape,
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+
+                                OutlinedTextField(
+                                    value = cardNickname,
+                                    onValueChange = { cardNickname = it; dirty = true },
+                                    label = { Text("Nickname") },
+                                    placeholder = { Text("e.g. Travel Sapphire") },
+                                    shape = fieldShape,
+                                    singleLine = true,
+                                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+
+                                // Spacious 2-column row (fixes cramped 3-column CVV squeeze!)
+                                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    OutlinedTextField(
+                                        value = cardExpiry,
+                                        onValueChange = { raw ->
+                                            dirty = true
+                                            val norm = CardHelpers.normalizeExpiry(raw)
+                                            cardExpiry = when {
+                                                raw.length > cardExpiry.length + 2 && norm.isNotEmpty() -> norm
+                                                raw.length > cardExpiry.length && !raw.contains("/") -> CardHelpers.formatExpiryTyping(raw)
+                                                else -> raw.take(7)
+                                            }
+                                        },
+                                        label = { Text("Expiry (MM/YY)") },
+                                        placeholder = { Text("08/29") },
+                                        textStyle = TextStyle(fontFamily = FontFamily.Monospace),
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Next),
+                                        shape = fieldShape,
+                                        singleLine = true,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    OutlinedTextField(
+                                        value = cardCvv,
+                                        onValueChange = { cardCvv = CardHelpers.digitsOnly(it).take(4); dirty = true },
+                                        label = { Text("CVV") },
+                                        visualTransformation = if (showCvv) VisualTransformation.None else PasswordVisualTransformation(),
+                                        trailingIcon = {
+                                            IconButton(onClick = { showCvv = !showCvv }) {
+                                                Icon(if (showCvv) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility, contentDescription = "Toggle CVV")
+                                            }
+                                        },
+                                        textStyle = TextStyle(fontFamily = FontFamily.Monospace),
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword, imeAction = ImeAction.Next),
+                                        shape = fieldShape,
+                                        singleLine = true,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                }
+
+                                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    ExposedDropdownMenuBox(expanded = networkExpanded, onExpandedChange = { networkExpanded = it }, modifier = Modifier.weight(1.2f)) {
+                                        OutlinedTextField(
+                                            value = cardNetwork.ifEmpty { "Auto / Other" },
+                                            onValueChange = {},
+                                            readOnly = true,
+                                            label = { Text("Network") },
+                                            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(networkExpanded) },
+                                            shape = fieldShape,
+                                            singleLine = true,
+                                            modifier = Modifier.fillMaxWidth().menuAnchor(MenuAnchorType.PrimaryNotEditable),
+                                        )
+                                        ExposedDropdownMenu(expanded = networkExpanded, onDismissRequest = { networkExpanded = false }) {
+                                            CardHelpers.NETWORKS.forEach { net ->
+                                                DropdownMenuItem(text = { Text(net.ifEmpty { "Auto / Other" }) }, onClick = { cardNetwork = net; networkExpanded = false; dirty = true })
+                                            }
+                                        }
+                                    }
+                                    OutlinedTextField(
+                                        value = cardLast4,
+                                        onValueChange = { cardLast4 = CardHelpers.digitsOnly(it).take(4); dirty = true },
+                                        label = { Text("Last 4") },
+                                        textStyle = TextStyle(fontFamily = FontFamily.Monospace),
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Next),
+                                        shape = fieldShape,
+                                        singleLine = true,
+                                        modifier = Modifier.weight(0.8f),
+                                    )
+                                }
+
+                                OutlinedTextField(cardName, { cardName = it; dirty = true }, label = { Text("Name on card") }, shape = fieldShape, singleLine = true, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next), modifier = Modifier.fillMaxWidth())
+
+                                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    OutlinedTextField(cardBillDate, { cardBillDate = it; dirty = true }, label = { Text("Bill day") }, placeholder = { Text("1–31") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), shape = fieldShape, singleLine = true, modifier = Modifier.weight(1f))
+                                    OutlinedTextField(cardDueDate, { cardDueDate = it; dirty = true }, label = { Text("Due day") }, placeholder = { Text("1–31") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), shape = fieldShape, singleLine = true, modifier = Modifier.weight(1f))
+                                }
+
+                                OutlinedTextField(cardNotes, { cardNotes = it; dirty = true }, label = { Text("Notes") }, shape = fieldShape, minLines = 2, maxLines = 4, modifier = Modifier.fillMaxWidth())
+                            }
+
+                            ItemType.LOGIN -> {
+                                val pwStrength = remember(loginPassword) { PasswordGenerator.estimateStrength(loginPassword) }
+                                ItemGradientPreviewBanner(
+                                    title = loginSite.ifBlank { CardHelpers.displayHost(loginUrl).ifBlank { "New password" } },
+                                    subtitle = loginUsername.ifBlank { CardHelpers.displayHost(loginUrl) },
+                                    icon = itemTypeIcon(ItemType.LOGIN),
+                                    gradient = activeGradient,
+                                )
+                                GradientSwatchPicker(
+                                    selectedKey = colorKey,
+                                    resolvedAuto = resolvedAutoGradient,
+                                    onSelectKey = { colorKey = it; dirty = true },
+                                )
+                                OutlinedTextField(loginSite, { loginSite = it; dirty = true }, label = { Text("Site") }, shape = fieldShape, singleLine = true, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next), modifier = Modifier.fillMaxWidth())
+                                OutlinedTextField(loginUrl, { loginUrl = it; dirty = true }, label = { Text("URL") }, placeholder = { Text("https://example.com") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next), shape = fieldShape, singleLine = true, modifier = Modifier.fillMaxWidth())
+                                OutlinedTextField(loginUsername, { loginUsername = it; dirty = true }, label = { Text("Username") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, autoCorrectEnabled = false, imeAction = ImeAction.Next), shape = fieldShape, singleLine = true, modifier = Modifier.fillMaxWidth())
+                                OutlinedTextField(
+                                    value = loginPassword,
+                                    onValueChange = { loginPassword = it; dirty = true },
+                                    label = { Text("Password") },
+                                    visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
+                                    trailingIcon = {
+                                        IconButton(onClick = { showPassword = !showPassword }) {
+                                            Icon(if (showPassword) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility, contentDescription = "Toggle password")
+                                        }
+                                    },
+                                    textStyle = TextStyle(fontFamily = FontFamily.Monospace),
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false, imeAction = ImeAction.Next),
+                                    shape = fieldShape,
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                                StrengthMeterBar(pwStrength)
+                                FilledTonalButton(
+                                    onClick = {
+                                        if (loginPassword.isNotEmpty()) showReplacePassConfirm = true
+                                        else {
+                                            loginPassword = PasswordGenerator.generateRandom(20, true, true, true, true)
+                                            showPassword = true
+                                            dirty = true
+                                        }
+                                    },
+                                    shape = CircleShape,
+                                ) {
+                                    Icon(Icons.Rounded.Casino, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.size(8.dp))
+                                    Text("Generate strong password")
+                                }
+
+                                OutlinedTextField(
+                                    value = loginTotp,
+                                    onValueChange = { loginTotp = it; dirty = true },
+                                    label = { Text("2FA / TOTP secret (optional)") },
+                                    placeholder = { Text("Base32 key or otpauth:// URI") },
+                                    supportingText = {
+                                        if (loginTotp.isNotBlank() && TotpGenerator.parse(loginTotp) == null) {
+                                            Text("Invalid Base32 secret or otpauth:// URI", color = cs.error)
+                                        } else {
+                                            Text("Generates offline 30s authenticator codes on the Home row.")
+                                        }
+                                    },
+                                    textStyle = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 13.5.sp),
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
+                                    shape = fieldShape,
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                                if (TotpGenerator.parse(loginTotp) != null) {
+                                    TotpLiveChip(loginTotp) { onCopyTotp(it) }
+                                }
+
+                                // Password History Accordion
+                                val hist = existingItem?.passwordHistory.orEmpty()
+                                if (hist.isNotEmpty()) {
+                                    Surface(shape = RoundedCornerShape(16.dp), color = cs.surfaceContainerHigh, modifier = Modifier.fillMaxWidth()) {
+                                        Column {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth().clickable { showHistory = !showHistory }.padding(horizontal = 14.dp, vertical = 12.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                            ) {
+                                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                    Icon(Icons.Rounded.History, contentDescription = null, modifier = Modifier.size(18.dp))
+                                                    Text("Password history (${hist.size})", style = MaterialTheme.typography.labelLarge)
+                                                }
+                                                Icon(if (showHistory) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, contentDescription = null)
+                                            }
+                                            AnimatedVisibility(visible = showHistory) {
+                                                Column(modifier = Modifier.padding(start = 14.dp, end = 14.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                    hist.forEach { oldPw ->
+                                                        Row(
+                                                            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(cs.surface).clickable { onCopyHistoryItem(oldPw) }.padding(horizontal = 12.dp, vertical = 8.dp),
+                                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                                            verticalAlignment = Alignment.CenterVertically,
+                                                        ) {
+                                                            Text(oldPw, fontFamily = FontFamily.Monospace, fontSize = 12.5.sp, modifier = Modifier.weight(1f), maxLines = 1)
+                                                            Text("Copy", style = MaterialTheme.typography.labelSmall, color = cs.primary)
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                OutlinedTextField(loginNotes, { loginNotes = it; dirty = true }, label = { Text("Notes") }, shape = fieldShape, minLines = 2, maxLines = 4, modifier = Modifier.fillMaxWidth())
+                            }
+
+                            ItemType.KEY -> {
+                                ItemGradientPreviewBanner(
+                                    title = keyLabel.ifBlank { "New key" },
+                                    subtitle = CardHelpers.maskKeyPreview(keyValue),
+                                    icon = itemTypeIcon(ItemType.KEY),
+                                    gradient = activeGradient,
+                                )
+                                GradientSwatchPicker(
+                                    selectedKey = colorKey,
+                                    resolvedAuto = resolvedAutoGradient,
+                                    onSelectKey = { colorKey = it; dirty = true },
+                                )
+                                OutlinedTextField(keyLabel, { keyLabel = it; dirty = true }, label = { Text("Label") }, shape = fieldShape, singleLine = true, modifier = Modifier.fillMaxWidth())
+                                OutlinedTextField(
+                                    value = keyValue,
+                                    onValueChange = { keyValue = it; dirty = true },
+                                    label = { Text("Value") },
+                                    visualTransformation = if (showKeyValue) VisualTransformation.None else PasswordVisualTransformation(),
+                                    trailingIcon = {
+                                        IconButton(onClick = { showKeyValue = !showKeyValue }) {
+                                            Icon(if (showKeyValue) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility, contentDescription = "Toggle key visibility")
+                                        }
+                                    },
+                                    textStyle = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 14.sp),
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
+                                    shape = fieldShape,
+                                    minLines = if (showKeyValue) 3 else 1,
+                                    maxLines = 8,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                                OutlinedTextField(keyNotes, { keyNotes = it; dirty = true }, label = { Text("Notes") }, shape = fieldShape, minLines = 2, maxLines = 4, modifier = Modifier.fillMaxWidth())
+                            }
+
+                            ItemType.NOTE -> {
+                                val (nTitle, _) = CardHelpers.noteTitleAndBody(noteText)
+                                ItemGradientPreviewBanner(
+                                    title = nTitle.ifBlank { "New note" },
+                                    subtitle = "Colored private note",
+                                    icon = itemTypeIcon(ItemType.NOTE),
+                                    gradient = activeGradient,
+                                )
+                                GradientSwatchPicker(
+                                    selectedKey = colorKey,
+                                    resolvedAuto = resolvedAutoGradient,
+                                    onSelectKey = { colorKey = it; dirty = true },
+                                )
+                                OutlinedTextField(noteText, { noteText = it; dirty = true }, label = { Text("Free text") }, placeholder = { Text("First line becomes row title") }, shape = fieldShape, minLines = 6, maxLines = 12, modifier = Modifier.fillMaxWidth())
+                            }
+                        }
+                    }
+                }
+            }
+
+            HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.4f))
+            Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = ::requestClose) { Text("Cancel") }
+                Spacer(Modifier.size(8.dp))
+                Button(
+                    shape = CircleShape,
+                    modifier = Modifier.height(48.dp),
+                    onClick = {
+                        val now = Instant.now().toString()
+                        val id = existingItem?.id ?: previewId
+                        val createdAt = existingItem?.createdAt ?: now
+                        when (type) {
+                            ItemType.CARD -> {
+                                val digits = CardHelpers.digitsOnly(cardNumber)
+                                val l4 = CardHelpers.digitsOnly(cardLast4).takeLast(4).ifEmpty { digits.takeLast(4) }
+                                if (cardNickname.isBlank() && digits.isEmpty() && l4.isEmpty()) {
+                                    errorMsg = "Enter a nickname, card number, or last 4 digits."; return@Button
+                                }
+                                onSave(VaultItem(id, ItemType.CARD, createdAt, now, isFavorite, colorKey, cardNickname.trim(), cardNetwork.ifBlank { CardHelpers.detectCardNetwork(digits) }, l4, if (digits.isNotEmpty()) CardHelpers.formatCardFours(digits) else "", CardHelpers.normalizeExpiry(cardExpiry).ifEmpty { cardExpiry.trim() }, CardHelpers.digitsOnly(cardCvv).take(4), cardName.trim(), cardBillDate.trim(), cardDueDate.trim(), notes = cardNotes.trim()))
+                            }
+                            ItemType.LOGIN -> {
+                                if (loginSite.isBlank() && loginUrl.isBlank() && loginUsername.isBlank()) {
+                                    errorMsg = "Enter a site, URL, or username."; return@Button
+                                }
+                                if (loginTotp.isNotBlank() && TotpGenerator.parse(loginTotp) == null) {
+                                    errorMsg = "Invalid TOTP secret or otpauth:// URI."; return@Button
+                                }
+                                onSave(VaultItem(id, ItemType.LOGIN, createdAt, now, isFavorite, colorKey, site = loginSite.trim(), url = loginUrl.trim(), username = loginUsername.trim(), password = loginPassword, totpSecret = loginTotp.trim(), notes = loginNotes.trim()))
+                            }
+                            ItemType.KEY -> {
+                                if (keyLabel.isBlank() && keyValue.isBlank()) {
+                                    errorMsg = "Enter a label or key value."; return@Button
+                                }
+                                onSave(VaultItem(id, ItemType.KEY, createdAt, now, isFavorite, colorKey, label = keyLabel.trim(), value = keyValue, notes = keyNotes.trim()))
+                            }
+                            ItemType.NOTE -> {
+                                if (noteText.isBlank()) {
+                                    errorMsg = "Enter some text for the note."; return@Button
+                                }
+                                onSave(VaultItem(id, ItemType.NOTE, createdAt, now, isFavorite, colorKey, text = noteText))
+                            }
+                        }
+                    },
+                ) { Text("Save", fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 8.dp)) }
+            }
+        }
+    }
+}

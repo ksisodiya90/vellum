@@ -1,0 +1,22 @@
+# Gradle & Kotlin
+.gradle/
+.kotlin/
+build/
+app/build/
+
+# Local SDK & IDE
+local.properties
+.idea/
+*.iml
+.DS_Store
+
+# Signing & Release Artifacts (keep APKs in Releases, not git history)
+*.apk
+*.aab
+*.jks
+*.keystore
+keystore.properties
+
+# Misc
+captures/
+*.log

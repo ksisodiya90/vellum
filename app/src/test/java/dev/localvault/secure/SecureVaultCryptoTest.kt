@@ -1,0 +1,266 @@
+package dev.localvault.secure
+
+import dev.localvault.secure.crypto.KdfParams
+import dev.localvault.secure.crypto.PasswordGenerator
+import dev.localvault.secure.crypto.SecurityAudit
+import dev.localvault.secure.crypto.TotpGenerator
+import dev.localvault.secure.crypto.VaultCrypto
+import dev.localvault.secure.data.EnvelopeLoadResult
+import dev.localvault.secure.data.InteropCodecs
+import dev.localvault.secure.data.VaultStorage
+import dev.localvault.secure.model.CardHelpers
+import dev.localvault.secure.model.ConflictMode
+import dev.localvault.secure.model.ItemType
+import dev.localvault.secure.model.VaultItem
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.nio.charset.StandardCharsets
+import java.time.YearMonth
+import java.util.Arrays
+import javax.crypto.AEADBadTagException
+
+class SecureVaultCryptoTest {
+
+    @get:Rule
+    val tempDir = TemporaryFolder()
+
+    private fun testArgon2Kdf() = KdfParams(
+        algorithm = "argon2id",
+        saltB64 = VaultCrypto.encodeB64(VaultCrypto.randomBytes(32)),
+        memoryKiB = 8192,
+        iterations = 1,
+        parallelism = 1,
+    )
+
+    @Test
+    fun argon2idEnvelopeRoundTripAndTamperRejection() {
+        val secret = """{"items":[{"id":"1","type":"note","text":"secret-value"}]}""".toByteArray(StandardCharsets.UTF_8)
+        val pass = "correct horse battery staple".toCharArray()
+        val (env, dek) = VaultCrypto.createEnvelope(pass, secret)
+        val json = VaultCrypto.encodeEnvelope(env).toString()
+        assertFalse(json.contains("secret-value"))
+
+        val decodedEnv = VaultCrypto.decodeEnvelope(json)
+        val (unlockedDek, plain) = VaultCrypto.unlockWithPassphrase(decodedEnv, pass)
+        assertTrue(dek.contentEquals(unlockedDek))
+        assertEquals(String(secret, StandardCharsets.UTF_8), String(plain, StandardCharsets.UTF_8))
+
+        // Wrong passphrase & header downgrade fail GCM authentication
+        assertFalse(VaultCrypto.verifyPassphrase(decodedEnv, "wrong-pass".toCharArray()))
+        val downgraded = decodedEnv.copy(kdf = decodedEnv.kdf.copy(iterations = 10))
+        try {
+            VaultCrypto.unlockWithPassphrase(downgraded, pass)
+            fail("Expected AEADBadTagException on tampered KDF AAD")
+        } catch (_: AEADBadTagException) {
+            // expected
+        }
+
+        Arrays.fill(dek, 0.toByte())
+        Arrays.fill(unlockedDek, 0.toByte())
+        Arrays.fill(plain, 0.toByte())
+    }
+
+    @Test
+    fun decodeEnvelopeRejectsUnsafeKdfParametersAndCorruptFileIsReported() {
+        val badKdf = """
+            {"format":"secure-vault-v1","version":1,
+             "kdf":{"algorithm":"argon2id","saltB64":"${VaultCrypto.encodeB64(ByteArray(32))}","memoryKiB":2000000,"iterations":2,"parallelism":1},
+             "passwordSlot":{"ivB64":"${VaultCrypto.encodeB64(ByteArray(12))}","wrappedDekB64":"${VaultCrypto.encodeB64(ByteArray(48))}"},
+             "payload":{"ivB64":"${VaultCrypto.encodeB64(ByteArray(12))}","ciphertextB64":"AA=="}}
+        """.trimIndent()
+        try {
+            VaultCrypto.decodeEnvelope(badKdf)
+            fail("Expected IllegalArgumentException for unsafe Argon2id memoryKiB")
+        } catch (_: IllegalArgumentException) {
+            // expected
+        }
+
+        val vaultFile = tempDir.newFile("vault.enc.json").apply { writeText("{corrupt") }
+        val storage = VaultStorage(vaultFile, tempDir.newFile("prefs.json"))
+        assertTrue(storage.loadEnvelopeResult() is EnvelopeLoadResult.Corrupt)
+    }
+
+    @Test
+    fun expiryTypingDoesNotCrashAndCardHelpersAreHardened() {
+        // C1 regression: 3-digit expiry typing must never throw StringIndexOutOfBoundsException
+        assertEquals("12/2", CardHelpers.formatExpiryTyping("122"))
+        assertEquals("12/29", CardHelpers.formatExpiryTyping("1229"))
+        assertEquals("05/", CardHelpers.formatExpiryTyping("5"))
+        assertEquals("08/29", CardHelpers.formatExpiryTyping("082029"))
+
+        // M15 regression: strip user:pass@ from URL host display
+        assertEquals("bank.com", CardHelpers.displayHost("https://user:secret@www.bank.com/login"))
+
+        // M13 regression: token-based AND search
+        val c1 = VaultItem(id = "1", type = ItemType.CARD, nickname = "Travel Sapphire", number = "4532 0151 1283 0366", last4 = "0366")
+        val c2 = VaultItem(id = "2", type = ItemType.CARD, nickname = "Daily Cash", number = "5200 8282 8282 0366", last4 = "0366")
+        assertTrue(CardHelpers.matchesSearch(c1, "sapphire 0366"))
+        assertFalse(CardHelpers.matchesSearch(c2, "sapphire 0366"))
+
+        // L4 regression: both sample cards must pass Luhn check!
+        val storage = VaultStorage(tempDir.newFile("v2.json"), tempDir.newFile("p2.json"))
+        storage.sampleItems().filter { it.type == ItemType.CARD }.forEach { card ->
+            assertEquals("Sample card ${card.nickname} should pass Luhn", true, CardHelpers.luhnValid(card.number))
+        }
+
+        // OCR paste with cardholder name
+        val scanned = CardHelpers.parseCardPaste("4532 0151 1283 0366\n08/29\nAARAV MEHTA\nVISA")
+        assertNotNull(scanned)
+        assertEquals("Visa", scanned!!.network)
+        assertEquals("08/29", scanned.expiry)
+        assertEquals("Aarav Mehta", scanned.cardholderName)
+    }
+
+    @Test
+    fun totpMatchesRfc6238VectorAndParsesOtpAuthUri() {
+        // RFC 6238 SHA-1 test vector for ASCII "12345678901234567890" (Base32: GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ)
+        val uri = "otpauth://totp/Test:user@example.com?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ&digits=8&period=30"
+        val code = TotpGenerator.generate(uri, epochSeconds = 59L)
+        assertNotNull(code)
+        assertEquals("94287082", code!!.code)
+        assertEquals(1, code.remainingSec)
+    }
+
+    @Test
+    fun interopImportsAndExportsBitwardenAndChromeCsvCleanly() {
+        val storage = VaultStorage(tempDir.newFile("v3.json"), tempDir.newFile("p3.json"))
+
+        // Chrome CSV with UTF-8 BOM and quoted comma note
+        val chromeCsv = "\uFEFFname,url,username,password,note\nGitHub,https://github.com,alice,S3cr3t!Pass,\"Work, 2FA\"\n"
+        val chromePreview = storage.parseAnyImportPreview("chrome.csv", chromeCsv, emptyList())
+        assertEquals("Chrome / Browser CSV", chromePreview.sourceFormatLabel)
+        assertEquals(1, chromePreview.addCount)
+        assertEquals("Work, 2FA", chromePreview.incomingItems.first().notes)
+
+        // Null coercion check (M1)
+        val withNulls = """[{"id":"x1","type":"card","nickname":"T","notes":null,"dueDate":null}]"""
+        val nullPreview = storage.parseAnyImportPreview("n.json", withNulls, emptyList())
+        assertEquals("", nullPreview.incomingItems.first().notes)
+        assertEquals("", nullPreview.incomingItems.first().dueDate)
+
+        // Bitwarden export -> import round-trip preserving card + login + TOTP + note
+        val originals = storage.sampleItems()
+        val bwJson = InteropCodecs.exportBitwardenJson(originals)
+        assertTrue(InteropCodecs.isBitwardenJson(bwJson))
+        val bwPreview = storage.parseAnyImportPreview("bitwarden.json", bwJson, emptyList())
+        assertEquals("Bitwarden JSON", bwPreview.sourceFormatLabel)
+        assertEquals(originals.size, bwPreview.incomingItems.size)
+        assertTrue(bwPreview.incomingItems.any { it.type == ItemType.CARD && it.network == "Visa" })
+        assertTrue(bwPreview.incomingItems.any { it.type == ItemType.LOGIN && it.totpSecret == "JBSWY3DPEHPK3PXP" })
+
+        // Login CSV export escaping
+        val csvOut = InteropCodecs.exportLoginsCsv(originals)
+        assertTrue(csvOut.startsWith("name,url,username,password,note,totp"))
+        assertTrue(csvOut.contains("JBSWY3DPEHPK3PXP"))
+
+        // ConflictMode KEEP_NEWER vs OVERWRITE
+        val older = VaultItem(id = "same", type = ItemType.NOTE, updatedAt = "2025-01-01T00:00:00Z", text = "old")
+        val newer = VaultItem(id = "same", type = ItemType.NOTE, updatedAt = "2026-01-01T00:00:00Z", text = "new")
+        assertEquals("new", storage.mergeById(listOf(newer), listOf(older), ConflictMode.KEEP_NEWER).first().text)
+        assertEquals("old", storage.mergeById(listOf(newer), listOf(older), ConflictMode.OVERWRITE).first().text)
+    }
+
+    @Test
+    fun generatorPassphrasePinAndAuditReuseGroupsWork() {
+        val phrase = PasswordGenerator.generatePassphrase(words = 5, separator = "-", capitalize = true, includeNumber = true)
+        assertEquals(5, phrase.split("-").size)
+        assertTrue(PasswordGenerator.estimateStrength(phrase).score >= 2)
+
+        val pin = PasswordGenerator.generatePin(6)
+        assertEquals(6, pin.length)
+        assertTrue(pin.all { it in '0'..'9' })
+
+        // Common weak password must NOT be rated Strong (M6)
+        assertTrue(PasswordGenerator.estimateStrength("Password123!").score <= 1)
+
+        val audit = SecurityAudit.analyzeVault(
+            listOf(
+                VaultItem(id = "1", type = ItemType.LOGIN, site = "A", password = "SamePassword123!"),
+                VaultItem(id = "2", type = ItemType.LOGIN, site = "B", password = "SamePassword123!"),
+                VaultItem(id = "3", type = ItemType.LOGIN, site = "C", password = "OtherSharedPass9!"),
+                VaultItem(id = "4", type = ItemType.LOGIN, site = "D", password = "OtherSharedPass9!"),
+                VaultItem(id = "5", type = ItemType.LOGIN, site = "E", password = ""),
+                VaultItem(id = "6", type = ItemType.CARD, nickname = "Exp", expiry = "10/26"),
+            ),
+            nowMonth = YearMonth.of(2026, 12),
+        )
+        assertEquals(2, audit.reusedPasswordGroups.size)
+        assertEquals(4, audit.reusedLoginCount)
+        assertEquals(listOf("5"), audit.emptyPasswordItemIds)
+        assertEquals(listOf("6"), audit.expiredCardIds)
+        assertTrue(audit.healthScore < 100)
+    }
+
+    @Test
+    fun passphraseRotationProducesFreshDek() {
+        val secret = "rotate-me".toByteArray(StandardCharsets.UTF_8)
+        val (e1, d1) = VaultCrypto.createEnvelope("old-pass-1234".toCharArray(), secret, testArgon2Kdf())
+        val (e2, d2) = VaultCrypto.rotatePassphraseAndDek("new-pass-5678".toCharArray(), secret, testArgon2Kdf())
+        assertFalse(d1.contentEquals(d2))
+        assertNotEquals(e1.kdf.saltB64, e2.kdf.saltB64)
+        assertFalse(VaultCrypto.verifyPassphrase(e2, "old-pass-1234".toCharArray()))
+        assertTrue(VaultCrypto.verifyPassphrase(e2, "new-pass-5678".toCharArray()))
+    }
+
+    @Test
+    fun payloadCorruptionThrowsPayloadDecryptionExceptionAndEdgeCodecsAreGuarded() {
+        // 1. Tampered payload ciphertext throws PayloadDecryptionException (NOT AEADBadTagException for wrong passphrase)
+        val secret = """{"items":[]}""".toByteArray(StandardCharsets.UTF_8)
+        val pass = "valid-passphrase-123".toCharArray()
+        val (env, _) = VaultCrypto.createEnvelope(pass, secret, testArgon2Kdf())
+        val ctBytes = VaultCrypto.decodeB64(env.payload.ciphertextB64).also { it[0] = (it[0].toInt() xor 0xFF).toByte() }
+        val tampered = env.copy(payload = env.payload.copy(ciphertextB64 = VaultCrypto.encodeB64(ctBytes)))
+        try {
+            VaultCrypto.unlockWithPassphrase(tampered, pass)
+            fail("Expected PayloadDecryptionException on tampered payload ciphertext")
+        } catch (_: dev.localvault.secure.crypto.PayloadDecryptionException) {
+            // expected
+        }
+
+        // 2. Reject non-TOTP otpauth URIs (e.g. HOTP)
+        org.junit.Assert.assertNull(TotpGenerator.parse("otpauth://hotp/Test?secret=GEZDGNBVGY3TQOJQ&counter=1"))
+
+        // 3. Detect encrypted Bitwarden JSON and fail clearly instead of silent fallback
+        val encryptedBw = """{"encrypted":true,"passwordProtected":true,"salt":"abc","data":"2.iv|ct|mac"}"""
+        assertTrue(InteropCodecs.isBitwardenJson(encryptedBw))
+        try {
+            InteropCodecs.parseBitwardenJson(encryptedBw)
+            fail("Expected IllegalArgumentException for encrypted Bitwarden JSON")
+        } catch (e: IllegalArgumentException) {
+            assertTrue(e.message.orEmpty().contains("Encrypted Bitwarden", ignoreCase = true))
+        }
+
+        // 4. Single-line NOTE Bitwarden round-trip does not duplicate line ("foo\nfoo")
+        val singleLineNote = listOf(VaultItem(id = "n1", type = ItemType.NOTE, text = "Locker 4412"))
+        val bwOut = InteropCodecs.exportBitwardenJson(singleLineNote)
+        val reimported = InteropCodecs.parseBitwardenJson(bwOut).items.single()
+        assertEquals("Locker 4412", reimported.text)
+    }
+
+    @Test
+    fun itemGradientsAreDistinctAndPersistInPayload() {
+        val autoItems = (1..dev.localvault.secure.model.ItemGradient.entries.size).map { idx ->
+            VaultItem(id = "login-$idx", type = ItemType.LOGIN, site = "Site $idx")
+        }
+        val assigned = dev.localvault.secure.model.ItemGradient.assignDistinctMap(autoItems)
+        assertEquals(dev.localvault.secure.model.ItemGradient.entries.size, assigned.values.toSet().size)
+
+        val explicit = VaultItem(id = "override", type = ItemType.CARD, nickname = "Coral Card", colorKey = "coral")
+        val withOverride = dev.localvault.secure.model.ItemGradient.assignDistinctMap(listOf(explicit) + autoItems.take(3))
+        assertEquals(dev.localvault.secure.model.ItemGradient.CORAL, withOverride["override"])
+
+        // Payload encode/decode round-trips colorKey cleanly and defaults missing colorKey to ""
+        val storage = VaultStorage(tempDir.newFile("color_v.json"), tempDir.newFile("color_p.json"))
+        val encoded = storage.encodePayloadBytes(listOf(explicit, autoItems.first()))
+        val decoded = storage.decodePayloadBytes(encoded).items
+        assertEquals("coral", decoded.first { it.id == "override" }.colorKey)
+        assertEquals("", decoded.first { it.id == "login-1" }.colorKey)
+    }
+}

@@ -1,0 +1,345 @@
+package dev.localvault.secure.ui.screens
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.SwapHoriz
+import androidx.compose.material.icons.rounded.UploadFile
+import androidx.compose.material.icons.rounded.Warning
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import dev.localvault.secure.model.ConflictMode
+import dev.localvault.secure.model.ExportFormat
+import dev.localvault.secure.model.ItemType
+import dev.localvault.secure.model.MergePreview
+import dev.localvault.secure.model.VaultItem
+import dev.localvault.secure.ui.components.ExpressiveSegmentedControl
+import dev.localvault.secure.ui.components.VibrantIconTile
+import dev.localvault.secure.ui.theme.LocalVaultExtraColors
+import dev.localvault.secure.ui.theme.PlayfulColors
+import java.text.DateFormat
+import java.util.Date
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun BackupScreen(
+    items: List<VaultItem>,
+    lastBackupEpochMs: Long,
+    mergePreview: MergePreview?,
+    importError: String?,
+    onExportEncryptedClick: () -> Unit,
+    onExportFormatClick: (ExportFormat) -> Unit,
+    onPickImportClick: () -> Unit,
+    onConfirmMerge: (ConflictMode) -> Unit,
+    onCancelMerge: () -> Unit,
+) {
+    val cs = MaterialTheme.colorScheme
+    val extras = LocalVaultExtraColors.current
+    var transferExpanded by remember { mutableStateOf(false) }
+    var conflictMode by remember { mutableStateOf(ConflictMode.KEEP_NEWER) }
+
+    val counts = remember(items) { ItemType.entries.associateWith { t -> items.count { it.type == t } } }
+    val backupStatus = remember(lastBackupEpochMs) {
+        if (lastBackupEpochMs <= 0L) "Not backed up yet"
+        else "Last backup: ${DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(lastBackupEpochMs))}"
+    }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 148.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        item {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                VibrantIconTile(
+                    icon = Icons.Rounded.Lock,
+                    startColor = Color(0xFFB52F45),
+                    endColor = Color(0xFFC96F0A),
+                    size = 46.dp,
+                    corner = 15.dp,
+                )
+                Column {
+                    Text("Backup", style = MaterialTheme.typography.displaySmall, color = cs.onSurface)
+                    Text(backupStatus, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                }
+            }
+        }
+
+        // Joyful Lagoon -> Iris Gradient Hero Encrypted Backup Card
+        item {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(28.dp))
+                    .background(Brush.linearGradient(listOf(PlayfulColors.backupStart, PlayfulColors.backupEnd))),
+            ) {
+                Canvas(modifier = Modifier.matchParentSize()) {
+                    drawCircle(Color.White.copy(alpha = 0.09f), radius = size.height * 0.62f, center = Offset(size.width * 0.90f, size.height * 0.14f))
+                    drawCircle(Color.White.copy(alpha = 0.06f), radius = size.height * 0.40f, center = Offset(size.width * 0.12f, size.height * 0.96f))
+                }
+                Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Box(
+                            modifier = Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).background(Color.White.copy(alpha = 0.22f)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(Icons.Rounded.Lock, contentDescription = null, tint = Color.White)
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Encrypted backup", style = MaterialTheme.typography.titleLarge, color = Color.White)
+                            Text("Recommended · Safe for Drive or USB", style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.86f))
+                        }
+                    }
+
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        for (t in ItemType.entries) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(Color.White.copy(alpha = 0.20f))
+                                    .padding(horizontal = 12.dp, vertical = 5.dp),
+                            ) {
+                                Text(
+                                    "${counts[t] ?: 0} ${t.plural.lowercase()}",
+                                    color = Color.White,
+                                    style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                                    fontWeight = FontWeight.Bold,
+                                )
+                            }
+                        }
+                    }
+
+                    Button(
+                        onClick = onExportEncryptedClick,
+                        shape = CircleShape,
+                        colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = PlayfulColors.backupStart),
+                        modifier = Modifier.fillMaxWidth().height(52.dp),
+                    ) {
+                        Text("Export encrypted backup", fontWeight = FontWeight.ExtraBold)
+                    }
+                }
+            }
+        }
+
+        // Refreshing Mint -> Sky Import Card
+        item {
+            Surface(shape = RoundedCornerShape(28.dp), color = extras.cardSurface, modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        VibrantIconTile(
+                            icon = Icons.Rounded.UploadFile,
+                            startColor = Color(0xFF0A6048),
+                            endColor = Color(0xFF0E88A8),
+                            size = 42.dp,
+                            corner = 14.dp,
+                        )
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text("Import from any vault", style = MaterialTheme.typography.titleLarge)
+                            Text(
+                                "Auto-detects Vellum / SecureVault JSON, Bitwarden JSON/CSV, Chrome, Edge, Firefox, 1Password, and KeePassXC CSV.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = cs.onSurfaceVariant,
+                            )
+                        }
+                    }
+
+                    val dashColor = if (extras.isDark) Color(0xFF4CC9A7).copy(alpha = 0.55f) else Color(0xFF0E88A8).copy(alpha = 0.55f)
+                    val zoneBg = if (extras.isDark) Color(0xFF0D2E2C) else Color(0xFFE7F8F6)
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(20.dp))
+                            .background(zoneBg)
+                            .clickable(onClick = onPickImportClick),
+                    ) {
+                        Canvas(modifier = Modifier.matchParentSize()) {
+                            drawRoundRect(
+                                color = dashColor,
+                                cornerRadius = CornerRadius(20.dp.toPx(), 20.dp.toPx()),
+                                style = Stroke(
+                                    width = 1.8.dp.toPx(),
+                                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(14f, 10f)),
+                                ),
+                            )
+                        }
+                        Column(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 24.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            VibrantIconTile(
+                                icon = Icons.Rounded.UploadFile,
+                                startColor = Color(0xFF0E88A8),
+                                endColor = Color(0xFF13866B),
+                                size = 44.dp,
+                                corner = 22.dp,
+                            )
+                            Text("Choose JSON or CSV file", style = MaterialTheme.typography.titleMedium)
+                            Text("Merges by ID · Never deletes existing items", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                        }
+                    }
+
+                    AnimatedVisibility(visible = importError != null, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
+                        Surface(shape = RoundedCornerShape(12.dp), color = cs.errorContainer, modifier = Modifier.fillMaxWidth()) {
+                            Text(importError.orEmpty(), color = cs.onErrorContainer, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(12.dp))
+                        }
+                    }
+
+                    AnimatedVisibility(visible = mergePreview != null, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
+                        mergePreview?.let { preview ->
+                            Surface(shape = RoundedCornerShape(20.dp), color = cs.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
+                                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Text(preview.fileName, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(preview.sourceFormatLabel, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                                    }
+                                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        MergePill("+${preview.addCount} new", Color(0xFF0A6048), Color.White)
+                                        MergePill("${preview.updateCount} matched", Color(0xFF12429E), Color.White)
+                                        if (preview.assignedIdCount > 0) {
+                                            MergePill("${preview.assignedIdCount} new IDs", Color(0xFFA84705), Color.White)
+                                        }
+                                        if (preview.skippedCount > 0) {
+                                            MergePill("${preview.skippedCount} skipped", cs.surfaceContainerHighest, cs.onSurfaceVariant)
+                                        }
+                                    }
+                                    if (preview.updateCount > 0) {
+                                        ExpressiveSegmentedControl(
+                                            options = ConflictMode.entries.map { it to it.label },
+                                            selected = conflictMode,
+                                            onSelect = { conflictMode = it },
+                                        )
+                                    }
+                                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                                        TextButton(onClick = onCancelMerge) { Text("Cancel") }
+                                        Spacer(Modifier.size(8.dp))
+                                        Button(onClick = { onConfirmMerge(conflictMode) }, shape = CircleShape) { Text("Merge items", fontWeight = FontWeight.Bold) }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Calm Collapsible Transfer / Export to Other Vaults
+        item {
+            Surface(shape = RoundedCornerShape(28.dp), color = extras.cardSurface, modifier = Modifier.fillMaxWidth()) {
+                Column {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().clickable { transferExpanded = !transferExpanded }.padding(20.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.weight(1f)) {
+                            VibrantIconTile(
+                                icon = Icons.Rounded.SwapHoriz,
+                                startColor = Color(0xFF632180),
+                                endColor = Color(0xFFC23676),
+                                size = 40.dp,
+                                corner = 13.dp,
+                            )
+                            Column {
+                                Text("Move to another vault", style = MaterialTheme.typography.titleMedium)
+                                Text("Export Bitwarden JSON, CSV, or plaintext", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                            }
+                        }
+                        Icon(if (transferExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, contentDescription = null, tint = cs.onSurfaceVariant)
+                    }
+
+                    AnimatedVisibility(visible = transferExpanded) {
+                        Column(modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Surface(shape = RoundedCornerShape(16.dp), color = cs.errorContainer, modifier = Modifier.fillMaxWidth()) {
+                                Row(modifier = Modifier.padding(12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Top) {
+                                    Icon(Icons.Rounded.Warning, contentDescription = null, tint = extras.dangerIconOnContainer, modifier = Modifier.size(18.dp))
+                                    Text(
+                                        "These exports are unencrypted and require your master passphrase. Import into your target vault immediately, then delete the exported file.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = cs.onErrorContainer,
+                                    )
+                                }
+                            }
+                            OutlinedButton(
+                                onClick = { onExportFormatClick(ExportFormat.BITWARDEN_JSON) },
+                                shape = CircleShape,
+                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                            ) { Text("Export Bitwarden JSON (cards + logins)") }
+                            OutlinedButton(
+                                onClick = { onExportFormatClick(ExportFormat.GENERIC_LOGIN_CSV) },
+                                shape = CircleShape,
+                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                            ) { Text("Export Logins CSV (Chrome / KeePass)") }
+                            Button(
+                                onClick = { onExportFormatClick(ExportFormat.PLAIN_JSON) },
+                                shape = CircleShape,
+                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = extras.exportDanger, contentColor = Color.White),
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                            ) { Text("Export plaintext JSON", fontWeight = FontWeight.Bold) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MergePill(text: String, bg: Color, fg: Color) {
+    Box(modifier = Modifier.clip(CircleShape).background(bg).padding(horizontal = 10.dp, vertical = 4.dp)) {
+        Text(text, color = fg, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+    }
+}
