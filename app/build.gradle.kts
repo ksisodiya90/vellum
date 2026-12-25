@@ -12,10 +12,31 @@ android {
         applicationId = "dev.localvault.secure"
         minSdk = 26
         targetSdk = 35
-        versionCode = 7
-        versionName = "3.4.0"
+        versionCode = 8
+        versionName = "3.5.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+
+    val releaseStorePath = System.getenv("VELLUM_KEYSTORE_PATH")
+    val releaseStorePassword = System.getenv("VELLUM_KEYSTORE_PASSWORD")
+    val releaseKeyAlias = System.getenv("VELLUM_KEY_ALIAS")
+    val releaseKeyPassword = System.getenv("VELLUM_KEY_PASSWORD")
+    val hasEnvKeystore = !releaseStorePath.isNullOrBlank() &&
+        !releaseStorePassword.isNullOrBlank() &&
+        !releaseKeyAlias.isNullOrBlank() &&
+        !releaseKeyPassword.isNullOrBlank() &&
+        file(releaseStorePath).exists()
+
+    signingConfigs {
+        if (hasEnvKeystore) {
+            create("release") {
+                storeFile = file(releaseStorePath!!)
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
     }
 
     buildTypes {
@@ -26,9 +47,12 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            // Signed with local debug key for immediate sideloading;
-            // override via keystore.properties / env vars for public distribution.
-            signingConfig = signingConfigs.getByName("debug")
+            // Uses VELLUM_KEYSTORE_* env vars when supplied; falls back to debug key for local sideload upgrades.
+            signingConfig = if (hasEnvKeystore) {
+                signingConfigs.getByName("release")
+            } else {
+                signingConfigs.getByName("debug")
+            }
         }
         debug {
             isDebuggable = true

@@ -31,11 +31,12 @@ data class ToastState(
 )
 
 /**
- * Hardened clipboard controller (fixes M8):
- * - Tags copied secrets with EXTRA_IS_SENSITIVE (API 33+) AND a private marker extra.
- * - Uses getPrimaryClipDescription() before clearing so unrelated clips copied elsewhere are NOT wiped.
- * - Matches toast progress duration to actual toast visibility window.
- * - Supports generic action buttons (e.g., "Undo" delete or "Clear" clipboard).
+ * Hardened clipboard controller:
+ * - Synchronized state transitions and timer marker verification.
+ * - Neutral empty clip label so observers cannot fingerprint Vellum as clip origin.
+ * - Tags copied secrets with EXTRA_IS_SENSITIVE (API 33+) AND private marker extra.
+ * - Handles Android 10+ background null primaryClipDescription via pendingClear retry on foreground.
+ * - Clears any live secret clip if user disables auto-clear.
  */
 class VaultClipboardManager(
     context: Context,
@@ -54,7 +55,10 @@ class VaultClipboardManager(
     private var toastHideJob: Job? = null
     private var hasCopiedSecret = false
     private var activeMarkerId: String? = null
+    private var pendingClear = false
     private var toastCounter = 0L
+
+    private enum class ClipOwnership { OURS, OTHER, UNKNOWN }
 
     fun copy(text: String, label: String, autoClearEnabled: Boolean, timeoutSec: Int = 45) {
         if (text.isEmpty()) {
@@ -63,7 +67,8 @@ class VaultClipboardManager(
         }
 
         val marker = System.nanoTime().toString()
-        val clip = ClipData.newPlainText("Vellum secret", text).apply {
+        // Neutral label avoids leaking secret origin app name to clipboard listeners/keyboards.
+        val clip = ClipData.newPlainText("", text).apply {
             description.extras = PersistableBundle().apply {
                 putString(markerKey, marker)
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -78,9 +83,13 @@ class VaultClipboardManager(
             return
         }
 
-        hasCopiedSecret = true
-        activeMarkerId = marker
-        timerJob?.cancel()
+        synchronized(this) {
+            hasCopiedSecret = true
+            activeMarkerId = marker
+            pendingClear = false
+            timerJob?.cancel()
+            timerJob = null
+        }
 
         if (autoClearEnabled) {
             val total = timeoutSec.coerceIn(15, 120)
@@ -90,16 +99,22 @@ class VaultClipboardManager(
                 subtitle = "Clears automatically in ${total}s",
                 actionLabel = "Clear",
                 onAction = { clearNow("cleared") },
-                progressDurationMs = 3800L, // matches visible toast duration cleanly!
+                progressDurationMs = 3800L,
                 durationMs = 3800L,
             )
-            timerJob = scope.launch {
+            val job = scope.launch {
                 for (sec in total - 1 downTo 1) {
                     delay(1000L)
+                    synchronized(this@VaultClipboardManager) {
+                        if (activeMarkerId != marker) return@launch
+                    }
                     _banner.value = _banner.value.copy(remainingSec = sec)
                 }
                 delay(1000L)
-                clearNow(reason = "${total}s elapsed")
+                clearNow(reason = "${total}s elapsed", expectedMarker = marker)
+            }
+            synchronized(this) {
+                if (activeMarkerId == marker) timerJob = job else job.cancel()
             }
         } else {
             _banner.value = ClipboardBannerState(false)
@@ -115,54 +130,113 @@ class VaultClipboardManager(
 
     fun onAutoClearSettingChanged(enabled: Boolean) {
         if (!enabled) {
-            timerJob?.cancel()
-            timerJob = null
-            hasCopiedSecret = false
-            activeMarkerId = null
-            _banner.value = ClipboardBannerState(false)
+            val shouldClear = synchronized(this) { hasCopiedSecret }
+            if (shouldClear) {
+                clearNow(reason = "auto-clear turned off", showFeedback = false)
+            } else {
+                synchronized(this) {
+                    timerJob?.cancel()
+                    timerJob = null
+                    pendingClear = false
+                }
+                _banner.value = ClipboardBannerState(false)
+            }
         }
     }
 
     fun onBackground(autoClearEnabled: Boolean) {
-        if (autoClearEnabled && hasCopiedSecret) {
+        val hasSecret = synchronized(this) { hasCopiedSecret }
+        if (autoClearEnabled && hasSecret) {
             clearNow(showFeedback = false)
         } else {
             dismissToast()
         }
     }
 
-    fun clearNow(reason: String = "", showFeedback: Boolean = true, force: Boolean = false) {
-        timerJob?.cancel()
-        timerJob = null
-        val owned = force || isStillOurClip()
-        if (owned) {
-            try {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                    clipboard.clearPrimaryClip()
-                } else {
-                    clipboard.setPrimaryClip(ClipData.newPlainText("", ""))
-                }
-            } catch (_: Exception) {
-                runCatching { clipboard.setPrimaryClip(ClipData.newPlainText("", "")) }
-            }
-        }
-        hasCopiedSecret = false
-        activeMarkerId = null
-        _banner.value = ClipboardBannerState(false)
-        if (showFeedback && owned) {
-            showToast("Clipboard cleared", reason, durationMs = 2200L)
-        } else if (!showFeedback) {
-            dismissToast()
+    fun onForeground() {
+        val needsRetry = synchronized(this) { pendingClear && hasCopiedSecret }
+        if (needsRetry) {
+            clearNow(reason = "cleared on return", showFeedback = false)
         }
     }
 
-    private fun isStillOurClip(): Boolean {
-        val marker = activeMarkerId ?: return false
-        return runCatching {
-            val desc = clipboard.primaryClipDescription ?: return false
+    fun clearNow(
+        reason: String = "",
+        showFeedback: Boolean = true,
+        force: Boolean = false,
+        expectedMarker: String? = null,
+    ) {
+        val markerSnapshot = synchronized(this) {
+            if (expectedMarker != null && activeMarkerId != expectedMarker) return
+            timerJob?.cancel()
+            timerJob = null
+            activeMarkerId
+        }
+
+        val ownership = if (force) ClipOwnership.OURS else checkClipOwnership(markerSnapshot)
+        when (ownership) {
+            ClipOwnership.OURS -> {
+                performClear()
+                synchronized(this) {
+                    if (activeMarkerId == markerSnapshot || force) {
+                        hasCopiedSecret = false
+                        activeMarkerId = null
+                        pendingClear = false
+                    }
+                }
+                _banner.value = ClipboardBannerState(false)
+                if (showFeedback) {
+                    showToast("Clipboard cleared", reason, durationMs = 2200L)
+                } else {
+                    dismissToast()
+                }
+            }
+            ClipOwnership.OTHER -> {
+                // Another app already replaced the clipboard; clear tracking without wiping their clip.
+                synchronized(this) {
+                    if (activeMarkerId == markerSnapshot) {
+                        hasCopiedSecret = false
+                        activeMarkerId = null
+                        pendingClear = false
+                    }
+                }
+                _banner.value = ClipboardBannerState(false)
+                if (!showFeedback) dismissToast()
+            }
+            ClipOwnership.UNKNOWN -> {
+                // Android 10+ hides primaryClipDescription in background. Preserve marker & retry on foreground.
+                synchronized(this) {
+                    if (activeMarkerId == markerSnapshot) {
+                        pendingClear = true
+                    }
+                }
+                _banner.value = ClipboardBannerState(false)
+                if (!showFeedback) dismissToast()
+            }
+        }
+    }
+
+    private fun performClear() {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                clipboard.clearPrimaryClip()
+            } else {
+                clipboard.setPrimaryClip(ClipData.newPlainText("", ""))
+            }
+        } catch (_: Exception) {
+            runCatching { clipboard.setPrimaryClip(ClipData.newPlainText("", "")) }
+        }
+    }
+
+    private fun checkClipOwnership(marker: String?): ClipOwnership {
+        if (marker == null) return ClipOwnership.OTHER
+        return try {
+            val desc = clipboard.primaryClipDescription ?: return ClipOwnership.UNKNOWN
             val clipMarker = desc.extras?.getString(markerKey)
-            clipMarker == marker
-        }.getOrDefault(false)
+            if (clipMarker == marker) ClipOwnership.OURS else ClipOwnership.OTHER
+        } catch (_: Exception) {
+            ClipOwnership.UNKNOWN
+        }
     }
 
     @Synchronized

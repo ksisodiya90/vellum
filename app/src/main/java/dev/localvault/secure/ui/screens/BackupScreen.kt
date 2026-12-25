@@ -304,7 +304,7 @@ fun BackupScreen(
                                 Row(modifier = Modifier.padding(12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Top) {
                                     Icon(Icons.Rounded.Warning, contentDescription = null, tint = extras.dangerIconOnContainer, modifier = Modifier.size(18.dp))
                                     Text(
-                                        "These exports are unencrypted and require your master passphrase. Import into your target vault immediately, then delete the exported file.",
+                                        "These exports are unencrypted and require your master passphrase. CSV metadata cells starting with formula characters are prefixed with '. Import into your target vault immediately, then delete the exported file.",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = cs.onErrorContainer,
                                     )
@@ -315,7 +315,7 @@ fun BackupScreen(
                                 shape = CircleShape,
                                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
                                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                            ) { Text("Export Bitwarden JSON (cards + logins)") }
+                            ) { Text("Export Bitwarden JSON (all item types)") }
                             OutlinedButton(
                                 onClick = { onExportFormatClick(ExportFormat.GENERIC_LOGIN_CSV) },
                                 shape = CircleShape,

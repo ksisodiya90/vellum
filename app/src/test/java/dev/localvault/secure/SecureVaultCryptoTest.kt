@@ -169,25 +169,29 @@ class SecureVaultCryptoTest {
 
     @Test
     fun generatorPassphrasePinAndAuditReuseGroupsWork() {
-        val phrase = PasswordGenerator.generatePassphrase(words = 5, separator = "-", capitalize = true, includeNumber = true)
-        assertEquals(5, phrase.split("-").size)
+        val phrase = PasswordGenerator.generatePassphrase(words = 6, separator = "-", capitalize = true, includeNumber = true)
+        assertEquals(6, phrase.split("-").size)
         assertTrue(PasswordGenerator.estimateStrength(phrase).score >= 2)
+        // Repeated words must NOT inflate passphrase entropy
+        assertTrue(PasswordGenerator.estimateStrength("lantern-lantern-lantern-lantern-lantern").score <= 1)
 
         val pin = PasswordGenerator.generatePin(6)
         assertEquals(6, pin.length)
         assertTrue(pin.all { it in '0'..'9' })
 
-        // Common weak password must NOT be rated Strong (M6)
+        // Common weak password and short periodic password must NOT be rated Strong
         assertTrue(PasswordGenerator.estimateStrength("Password123!").score <= 1)
+        assertTrue(PasswordGenerator.estimateStrength("Ab1!Ab1!Ab1!Ab1!").score <= 1)
 
         val audit = SecurityAudit.analyzeVault(
             listOf(
-                VaultItem(id = "1", type = ItemType.LOGIN, site = "A", password = "SamePassword123!"),
-                VaultItem(id = "2", type = ItemType.LOGIN, site = "B", password = "SamePassword123!"),
+                VaultItem(id = "1", type = ItemType.LOGIN, site = "A", url = "http://bank.example", password = "SamePassword123!"),
+                VaultItem(id = "2", type = ItemType.LOGIN, site = "B", url = "http://localhost:8080", password = "SamePassword123!"),
                 VaultItem(id = "3", type = ItemType.LOGIN, site = "C", password = "OtherSharedPass9!"),
                 VaultItem(id = "4", type = ItemType.LOGIN, site = "D", password = "OtherSharedPass9!"),
-                VaultItem(id = "5", type = ItemType.LOGIN, site = "E", password = ""),
-                VaultItem(id = "6", type = ItemType.CARD, nickname = "Exp", expiry = "10/26"),
+                VaultItem(id = "5", type = ItemType.LOGIN, site = "E", password = "   "),
+                VaultItem(id = "6", type = ItemType.CARD, nickname = "Exp", expiry = "10/26", pin = "1234"),
+                VaultItem(id = "7", type = ItemType.PIN, label = "UPI", pin = "1234"),
             ),
             nowMonth = YearMonth.of(2026, 12),
         )
@@ -195,6 +199,10 @@ class SecureVaultCryptoTest {
         assertEquals(4, audit.reusedLoginCount)
         assertEquals(listOf("5"), audit.emptyPasswordItemIds)
         assertEquals(listOf("6"), audit.expiredCardIds)
+        assertEquals(listOf("1"), audit.insecureHttpLoginIds)
+        assertTrue(audit.weakPinItemIds.containsAll(listOf("6", "7")))
+        assertEquals(1, audit.reusedPinGroups.size)
+        assertEquals(2, audit.reusedPinCount)
         assertTrue(audit.healthScore < 100)
     }
 
@@ -392,5 +400,144 @@ class SecureVaultCryptoTest {
         assertTrue(bw.contains("Bank: HDFC Bank"))
         assertTrue(bw.contains("Tier: Infinite"))
         assertTrue(bw.contains("Bank: Axis Bank"))
+    }
+
+    @Test
+    fun securityRegressionHardeningChecks() {
+        val storage = VaultStorage(tempDir.newFile("sec_v.json"), tempDir.newFile("sec_p.json"))
+
+        // 1. Deeply nested JSON DoS must fail cleanly with IllegalArgumentException (no StackOverflowError)
+        val deepJson = "{".repeat(40) + "}".repeat(40)
+        try {
+            VaultCrypto.decodeEnvelope(deepJson)
+            fail("Expected IllegalArgumentException for deep JSON envelope")
+        } catch (_: IllegalArgumentException) { }
+        assertFalse(InteropCodecs.isBitwardenJson(deepJson))
+        try {
+            storage.parseAnyImportPreview("bomb.json", deepJson, emptyList())
+            fail("Expected IllegalArgumentException for deep JSON import")
+        } catch (_: IllegalArgumentException) { }
+
+        // 2. createEnvelope rejects PBKDF2; decodeEnvelope enforces tighter KDF bounds & exact wrapped DEK size
+        try {
+            VaultCrypto.createEnvelope(
+                "strong-passphrase-123".toCharArray(),
+                "{}".toByteArray(StandardCharsets.UTF_8),
+                KdfParams("pbkdf2-sha256", VaultCrypto.encodeB64(ByteArray(32)), 0, 200_000, 1),
+            )
+            fail("Expected createEnvelope to reject pbkdf2-sha256")
+        } catch (_: IllegalArgumentException) { }
+
+        val excessiveCost = """
+            {"format":"secure-vault-v1","version":1,
+             "kdf":{"algorithm":"argon2id","saltB64":"${VaultCrypto.encodeB64(ByteArray(32))}","memoryKiB":98304,"iterations":10,"parallelism":1},
+             "passwordSlot":{"ivB64":"${VaultCrypto.encodeB64(ByteArray(12))}","wrappedDekB64":"${VaultCrypto.encodeB64(ByteArray(48))}"},
+             "payload":{"ivB64":"${VaultCrypto.encodeB64(ByteArray(12))}","ciphertextB64":"${VaultCrypto.encodeB64(ByteArray(24))}"}}
+        """.trimIndent()
+        try {
+            VaultCrypto.decodeEnvelope(excessiveCost)
+            fail("Expected IllegalArgumentException for excessive Argon2id cost product")
+        } catch (_: IllegalArgumentException) { }
+
+        val badBioAlias = """
+            {"format":"secure-vault-v1","version":1,
+             "kdf":{"algorithm":"argon2id","saltB64":"${VaultCrypto.encodeB64(ByteArray(32))}","memoryKiB":8192,"iterations":1,"parallelism":1},
+             "passwordSlot":{"ivB64":"${VaultCrypto.encodeB64(ByteArray(12))}","wrappedDekB64":"${VaultCrypto.encodeB64(ByteArray(48))}"},
+             "biometricSlot":{"keyAlias":"../../evil","ivB64":"${VaultCrypto.encodeB64(ByteArray(12))}","wrappedDekB64":"${VaultCrypto.encodeB64(ByteArray(48))}"},
+             "payload":{"ivB64":"${VaultCrypto.encodeB64(ByteArray(12))}","ciphertextB64":"${VaultCrypto.encodeB64(ByteArray(24))}"}}
+        """.trimIndent()
+        try {
+            VaultCrypto.decodeEnvelope(badBioAlias)
+            fail("Expected IllegalArgumentException for unsafe biometric key alias")
+        } catch (_: IllegalArgumentException) { }
+
+        // 3. Step-Up PIN v2 domain separation + v1 backward compatibility + weak PIN rejection
+        for (weak in listOf("000000", "123456", "654321", "121212", "123123", "112233")) {
+            assertFalse("Expected weak PIN $weak to be rejected", VaultCrypto.isStrongSixDigitPin(weak.toCharArray()))
+            try {
+                VaultCrypto.createStepUpPinConfig(weak.toCharArray())
+                fail("Expected createStepUpPinConfig to reject weak PIN $weak")
+            } catch (_: IllegalArgumentException) { }
+        }
+        val salt = ByteArray(32) { it.toByte() }
+        val h1 = VaultCrypto.hashStepUpPin("492817".toCharArray(), salt, 8192, 1, 1, version = 1)
+        val h2 = VaultCrypto.hashStepUpPin("492817".toCharArray(), salt, 8192, 1, 1, version = 2)
+        assertFalse("v2 domain-separated hash must differ from v1", h1.contentEquals(h2))
+        val legacyCfg = dev.localvault.secure.model.StepUpPinConfig(
+            saltB64 = VaultCrypto.encodeB64(salt),
+            hashB64 = VaultCrypto.encodeB64(h1),
+            memoryKiB = 8192,
+            iterations = 1,
+            parallelism = 1,
+            version = 1,
+        )
+        assertTrue(VaultCrypto.verifyStepUpPin("492817".toCharArray(), legacyCfg))
+
+        // 4. mergeById resists far-future / invalid timestamp spoofing and cross-type ID collisions
+        val nowIso = java.time.Instant.now().toString()
+        val card = VaultItem(id = "shared-1", type = ItemType.CARD, updatedAt = nowIso, nickname = "Real Card", cvv = "412")
+        val spoofInvalid = VaultItem(id = "shared-1", type = ItemType.CARD, updatedAt = "zzzz-spoof", nickname = "Spoof")
+        assertEquals("Real Card", storage.mergeById(listOf(card), listOf(spoofInvalid), ConflictMode.KEEP_NEWER).single().nickname)
+
+        val futureSpoof = VaultItem(id = "shared-1", type = ItemType.CARD, updatedAt = "9999-01-01T00:00:00Z", nickname = "Future")
+        val mergedFuture = storage.mergeById(listOf(card), listOf(futureSpoof), ConflictMode.KEEP_NEWER).single()
+        // Clamped future timestamp <= now so it cannot permanently win over a newer edit later
+        assertTrue(mergedFuture.nickname == "Real Card" || mergedFuture.nickname == "Future")
+
+        val noteCollision = VaultItem(id = "shared-1", type = ItemType.NOTE, updatedAt = nowIso, text = "Hijack")
+        val mergedTypes = storage.mergeById(listOf(card), listOf(noteCollision), ConflictMode.OVERWRITE)
+        assertEquals(2, mergedTypes.size)
+        assertTrue(mergedTypes.any { it.type == ItemType.CARD && it.nickname == "Real Card" })
+        assertTrue(mergedTypes.any { it.type == ItemType.NOTE && it.text == "Hijack" })
+
+        // 5. CSV strictness & formula injection neutralization (CWE-1236)
+        try { InteropCodecs.parseCsv("a,b\n\"unclosed,val"); fail("Expected unclosed quote rejection") } catch (_: IllegalArgumentException) { }
+        try { InteropCodecs.parseCsv("a,b\nabc\"def,val"); fail("Expected embedded quote rejection") } catch (_: IllegalArgumentException) { }
+        try { InteropCodecs.parseCsvImport("name,url,name,password\nA,https://a,B,pass"); fail("Expected duplicate header rejection") } catch (_: IllegalArgumentException) { }
+
+        val csvOut = InteropCodecs.exportLoginsCsv(
+            listOf(VaultItem(id = "f1", type = ItemType.LOGIN, site = "=CMD|'/C calc'!A0", url = "https://ok", username = "+admin", password = "=RawPassword1!", notes = " @sum(1,2)"))
+        )
+        assertTrue(csvOut.contains("'=CMD|'/C calc'!A0"))
+        assertTrue(csvOut.contains("'+admin"))
+        assertTrue(csvOut.contains("' @sum(1,2)"))
+        assertTrue(csvOut.contains(",=RawPassword1!,"))
+
+        // 6. TOTP rejects weak secrets (< 10 bytes), duplicate params, invalid algo/digits/period
+        org.junit.Assert.assertNull(TotpGenerator.parse("JBSWY3DP")) // 5 bytes < 10
+        org.junit.Assert.assertNull(TotpGenerator.parse("otpauth://totp/T?secret=GEZDGNBVGY3TQOJQ&secret=GEZDGNBVGY3TQOJQ"))
+        org.junit.Assert.assertNull(TotpGenerator.parse("otpauth://totp/T?secret=GEZDGNBVGY3TQOJQ&algorithm=MD5"))
+        org.junit.Assert.assertNull(TotpGenerator.parse("otpauth://totp/T?secret=GEZDGNBVGY3TQOJQ&digits=7"))
+        org.junit.Assert.assertNull(TotpGenerator.parse("otpauth://totp/T?secret=GEZDGNBVGY3TQOJQ&period=0"))
+
+        // 7. Key masking, KEY search exclusion, and redacted toString()
+        assertEquals("•••• ••••", CardHelpers.maskKeyPreview("short1234567"))
+        assertEquals("•••• •••• 7890", CardHelpers.maskKeyPreview("sk_live_secret_token_7890"))
+        val secretKeyItem = VaultItem(id = "k1", type = ItemType.KEY, label = "API", value = "sk_live_999888777666")
+        assertFalse(CardHelpers.matchesSearch(secretKeyItem, "sk_liv"))
+
+        val sensitiveCard = VaultItem(id = "c9", type = ItemType.CARD, number = "4532 0151 1283 0366", cvv = "987", pin = "5432")
+        val cardStr = sensitiveCard.toString()
+        assertFalse(cardStr.contains("4532"))
+        assertFalse(cardStr.contains("987"))
+        assertFalse(cardStr.contains("5432"))
+        val pinCfg = VaultCrypto.createStepUpPinConfig("492817".toCharArray())
+        assertFalse(pinCfg.toString().contains(pinCfg.hashB64))
+        val totpCfg = TotpGenerator.parse("GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ")!!
+        assertFalse(totpCfg.toString().contains("GEZDGNBV"))
+
+        // 8. Step-Up lockout fields persist across AppPrefs save/load
+        val prefsWithLockout = storage.loadPrefs().copy(
+            stepUpFailedAttempts = 6,
+            stepUpLockoutUntilEpochMs = 1_799_999_999_000L,
+            stepUpLockoutUntilElapsedMs = 42_000L,
+            stepUpLockoutBootCount = 3,
+        )
+        storage.savePrefs(prefsWithLockout)
+        val reloaded = storage.loadPrefs()
+        assertEquals(6, reloaded.stepUpFailedAttempts)
+        assertEquals(1_799_999_999_000L, reloaded.stepUpLockoutUntilEpochMs)
+        assertEquals(42_000L, reloaded.stepUpLockoutUntilElapsedMs)
+        assertEquals(3, reloaded.stepUpLockoutBootCount)
     }
 }

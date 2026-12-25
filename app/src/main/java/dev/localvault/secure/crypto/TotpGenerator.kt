@@ -12,87 +12,114 @@ data class TotpConfig(
     val algorithm: String = "HmacSHA1", // HmacSHA1 | HmacSHA256 | HmacSHA512
     val digits: Int = 6,
     val periodSec: Int = 30,
-)
+) {
+    override fun toString(): String = "TotpConfig(alg=$algorithm, digits=$digits, period=$periodSec, <redacted>)"
+}
 
 data class TotpCode(
     val code: String,
     val remainingSec: Int,
     val periodSec: Int,
-)
+) {
+    override fun toString(): String = "TotpCode(<redacted>, rem=${remainingSec}s)"
+}
 
 /**
  * Pure RFC 6238 / RFC 4226 TOTP generator with zero external dependencies and zero network calls.
- * Accepts either a raw Base32 secret or a full `otpauth://totp/...` URI.
+ * Accepts either a raw Base32 secret (>= 10 bytes / 80 bits) or a strict `otpauth://totp/...` URI.
  */
 object TotpGenerator {
     private const val BASE32_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"
+    private const val MIN_SECRET_BYTES = 10 // 80 bits minimum per RFC 4226
 
     fun parse(rawInput: String): TotpConfig? {
         val trimmed = rawInput.trim()
-        if (trimmed.isEmpty()) return null
+        if (trimmed.isEmpty() || trimmed.length > 2048) return null
 
         if (trimmed.startsWith("otpauth://", ignoreCase = true)) {
             return runCatching {
                 val uri = URI(trimmed)
                 if (!uri.host.equals("totp", ignoreCase = true)) return null
                 val query = uri.rawQuery ?: return null
-                val params = query.split('&').mapNotNull { part ->
+                val params = LinkedHashMap<String, String>()
+                for (part in query.split('&')) {
+                    if (part.isEmpty()) continue
                     val eq = part.indexOf('=')
-                    if (eq <= 0) null
-                    else part.substring(0, eq).lowercase(Locale.ROOT) to
-                        java.net.URLDecoder.decode(part.substring(eq + 1), "UTF-8")
-                }.toMap()
+                    if (eq <= 0) return null
+                    val k = part.substring(0, eq).lowercase(Locale.ROOT)
+                    if (k in params) return null // Reject duplicate query params
+                    params[k] = java.net.URLDecoder.decode(part.substring(eq + 1), "UTF-8")
+                }
                 val secret = cleanBase32(params["secret"] ?: return null)
-                if (decodeBase32(secret).isEmpty()) return null
-                val algo = when (params["algorithm"]?.uppercase(Locale.ROOT)) {
+                val decoded = decodeBase32(secret)
+                val okSecret = decoded.size >= MIN_SECRET_BYTES
+                decoded.fill(0)
+                if (!okSecret) return null
+
+                val algoRaw = params["algorithm"]?.uppercase(Locale.ROOT)
+                val algo = when (algoRaw) {
+                    null, "SHA1" -> "HmacSHA1"
                     "SHA256" -> "HmacSHA256"
                     "SHA512" -> "HmacSHA512"
-                    else -> "HmacSHA1"
+                    else -> return null
                 }
-                val digits = params["digits"]?.toIntOrNull()?.takeIf { it in 6..8 } ?: 6
-                val period = params["period"]?.toIntOrNull()?.takeIf { it in 10..120 } ?: 30
+                val digitsRaw = params["digits"]
+                val digits = if (digitsRaw == null) 6 else digitsRaw.toIntOrNull()?.takeIf { it == 6 || it == 8 } ?: return null
+                val periodRaw = params["period"]
+                val period = if (periodRaw == null) 30 else periodRaw.toIntOrNull()?.takeIf { it in 10..120 } ?: return null
                 TotpConfig(secret, algo, digits, period)
             }.getOrNull()
         }
 
         val cleaned = cleanBase32(trimmed)
-        if (cleaned.length < 8) return null
-        return if (decodeBase32(cleaned).isNotEmpty()) TotpConfig(cleaned) else null
+        val decoded = decodeBase32(cleaned)
+        val ok = decoded.size >= MIN_SECRET_BYTES
+        decoded.fill(0)
+        return if (ok) TotpConfig(cleaned) else null
     }
 
     fun generate(rawInput: String, epochSeconds: Long = System.currentTimeMillis() / 1000L): TotpCode? {
         val cfg = parse(rawInput) ?: return null
-        return generateForConfig(cfg, epochSeconds)
+        return runCatching { generateForConfig(cfg, epochSeconds) }.getOrNull()
     }
 
     fun generateForConfig(cfg: TotpConfig, epochSeconds: Long = System.currentTimeMillis() / 1000L): TotpCode {
+        require(cfg.periodSec in 10..120) { "Invalid TOTP period" }
+        require(cfg.digits == 6 || cfg.digits == 8) { "Invalid TOTP digits" }
+        require(cfg.algorithm in setOf("HmacSHA1", "HmacSHA256", "HmacSHA512")) { "Unsupported TOTP algorithm" }
         val keyBytes = decodeBase32(cfg.secretBase32)
-        val counter = Math.floorDiv(epochSeconds, cfg.periodSec.toLong())
-        val counterBytes = ByteBuffer.allocate(8).putLong(counter).array()
+        require(keyBytes.size >= MIN_SECRET_BYTES) { "TOTP secret too short" }
+        var hmac: ByteArray? = null
+        try {
+            val counter = Math.floorDiv(epochSeconds, cfg.periodSec.toLong())
+            val counterBytes = ByteBuffer.allocate(8).putLong(counter).array()
 
-        val mac = Mac.getInstance(cfg.algorithm)
-        mac.init(SecretKeySpec(keyBytes, cfg.algorithm))
-        val hmac = mac.doFinal(counterBytes)
+            val mac = Mac.getInstance(cfg.algorithm)
+            mac.init(SecretKeySpec(keyBytes, cfg.algorithm))
+            hmac = mac.doFinal(counterBytes)
 
-        val offset = hmac[hmac.size - 1].toInt() and 0x0F
-        val binary =
-            ((hmac[offset].toInt() and 0x7F) shl 24) or
-                ((hmac[offset + 1].toInt() and 0xFF) shl 16) or
-                ((hmac[offset + 2].toInt() and 0xFF) shl 8) or
-                (hmac[offset + 3].toInt() and 0xFF)
+            val offset = hmac[hmac.size - 1].toInt() and 0x0F
+            val binary =
+                ((hmac[offset].toInt() and 0x7F) shl 24) or
+                    ((hmac[offset + 1].toInt() and 0xFF) shl 16) or
+                    ((hmac[offset + 2].toInt() and 0xFF) shl 8) or
+                    (hmac[offset + 3].toInt() and 0xFF)
 
-        val mod = 10.0.pow(cfg.digits.toDouble()).toInt()
-        val otp = (binary % mod).toString().padStart(cfg.digits, '0')
-        val rem = (cfg.periodSec - Math.floorMod(epochSeconds, cfg.periodSec.toLong())).toInt()
-        keyBytes.fill(0)
-        return TotpCode(otp, rem, cfg.periodSec)
+            val mod = 10.0.pow(cfg.digits.toDouble()).toInt()
+            val otp = (binary % mod).toString().padStart(cfg.digits, '0')
+            val rem = (cfg.periodSec - Math.floorMod(epochSeconds, cfg.periodSec.toLong())).toInt()
+            return TotpCode(otp, rem, cfg.periodSec)
+        } finally {
+            keyBytes.fill(0)
+            hmac?.fill(0)
+        }
     }
 
     fun formatCode(code: String): String =
         if (code.length == 6) "${code.substring(0, 3)} ${code.substring(3, 6)}" else code
 
     private fun cleanBase32(raw: String): String =
-        raw.uppercase(Locale.ROOT).filter { it != ' ' && it != '-' && it != '=' }
+        raw.uppercase(Locale.ROOT).filter { !it.isWhitespace() && it != '-' }.trimEnd('=')
 
     private fun decodeBase32(clean: String): ByteArray {
         var buffer = 0

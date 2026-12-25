@@ -265,7 +265,7 @@ fun HomeScreen(
                                 singleLine = true,
                                 textStyle = MaterialTheme.typography.bodyLarge.copy(color = cs.onSurface),
                                 cursorBrush = SolidColor(Color(0xFF0E88A8)),
-                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                                keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Search),
                                 keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
                                 modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
                             )
@@ -780,7 +780,8 @@ private fun ProtectedSecretChip(
     }
 
     if (remSec == null) {
-        val mask = "•".repeat(secret.length.coerceIn(3, 6))
+        // Fixed-width mask avoids leaking CVV (3 vs 4) or PIN (4 vs 6) length on locked cards.
+        val mask = if (hint == "CVV") "•••" else "••••"
         Row(
             modifier = Modifier
                 .heightIn(min = 36.dp)
@@ -809,9 +810,13 @@ private fun ProtectedSecretChip(
                 modifier = Modifier
                     .clip(RoundedCornerShape(12.dp))
                     .clickable {
-                        onCopy()
-                        copied = true
-                        scope.launch { delay(1400L); copied = false }
+                        if (SystemClock.elapsedRealtime() < deadlineElapsedMs) {
+                            onCopy()
+                            copied = true
+                            scope.launch { delay(1400L); copied = false }
+                        } else {
+                            onHide()
+                        }
                     }
                     .padding(horizontal = 4.dp, vertical = 3.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -894,7 +899,8 @@ private fun PinGradientCard(
             ?: CardBranding.detectBankFromText(item.pinApp)
             ?: CardBranding.detectBankFromText(item.label)
     }
-    val maskedDigits = "•".repeat(item.pin.length.coerceIn(4, 12)).toCharArray().joinToString(" ")
+    // Fixed-width mask avoids leaking PIN length while locked.
+    val maskedDigits = "• • • •"
     val revealedDigits = item.pin.toCharArray().joinToString(" ")
 
     Box(
@@ -940,7 +946,10 @@ private fun PinGradientCard(
                     ) {
                         Icon(Icons.Rounded.VisibilityOff, contentDescription = "Hide PIN", tint = Color.White, modifier = Modifier.size(19.dp))
                     }
-                    MorphCopyIconButton("Copy PIN", onCopy = { onCopy(item.pin, "PIN") }, onGradient = true)
+                    MorphCopyIconButton("Copy PIN", onCopy = {
+                        if (SystemClock.elapsedRealtime() < deadline) onCopy(item.pin, "PIN")
+                        else onHideSecret(pinKey)
+                    }, onGradient = true)
                 } else {
                     Box(
                         modifier = Modifier
@@ -961,7 +970,10 @@ private fun PinGradientCard(
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(14.dp))
                         .background(Color(0xFFD6FBE2))
-                        .clickable { onCopy(item.pin, "PIN") }
+                        .clickable {
+                            if (SystemClock.elapsedRealtime() < deadline) onCopy(item.pin, "PIN")
+                            else onHideSecret(pinKey)
+                        }
                         .padding(horizontal = 14.dp, vertical = 10.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
@@ -1122,10 +1134,10 @@ private fun KeyGradientCard(
                     }
                     Text(CardHelpers.maskKeyPreview(item.value), style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace), color = Color.White.copy(alpha = 0.86f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                MorphCopyIconButton("Copy ${item.label.ifBlank { "Key value" }}", onCopy = { onCopy(item.value, item.label.ifBlank { "Key value" }) }, onGradient = true)
+                MorphCopyIconButton("Copy key", onCopy = { onCopy(item.value, "Key") }, onGradient = true)
             }
             if (item.value.isNotEmpty()) {
-                InlineCopyChip(CardHelpers.maskKeyPreview(item.value), { onCopy(item.value, item.label.ifBlank { "Key" }) }, "Copy", true, onGradient = true)
+                InlineCopyChip(CardHelpers.maskKeyPreview(item.value), { onCopy(item.value, "Key") }, "Copy", true, onGradient = true)
             }
         }
     }

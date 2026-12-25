@@ -233,22 +233,20 @@ fun GeneratorScreen(
                         )
                     }
 
-                    SelectionContainer {
-                        AnimatedContent(
-                            targetState = coloredValue,
-                            transitionSpec = { fadeIn(ExpressiveMotion.fastEffects()) togetherWith fadeOut(ExpressiveMotion.fastEffects()) },
-                            label = "genVal",
-                        ) { txt ->
-                            Text(
-                                text = txt,
-                                fontFamily = FontFamily.Monospace,
-                                fontSize = if (value.length > 28) 18.sp else 22.sp,
-                                lineHeight = 30.sp,
-                                letterSpacing = 0.8.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                        }
+                    AnimatedContent(
+                        targetState = coloredValue,
+                        transitionSpec = { fadeIn(ExpressiveMotion.fastEffects()) togetherWith fadeOut(ExpressiveMotion.fastEffects()) },
+                        label = "genVal",
+                    ) { txt ->
+                        Text(
+                            text = txt,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = if (value.length > 28) 18.sp else 22.sp,
+                            lineHeight = 30.sp,
+                            letterSpacing = 0.8.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
                     }
 
                     // Frosted 4-bar strength indicator

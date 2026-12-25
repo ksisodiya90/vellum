@@ -17,13 +17,18 @@ import dev.localvault.secure.model.ThemeMode
 import dev.localvault.secure.model.VaultItem
 import dev.localvault.secure.model.VaultSortOrder
 import org.json.JSONArray
+import org.json.JSONException
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
+import java.nio.channels.FileChannel
 import java.nio.charset.StandardCharsets
+import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
+import java.nio.file.StandardOpenOption
 import java.time.Instant
+import java.time.OffsetDateTime
 import java.time.YearMonth
 import java.util.Arrays
 import java.util.UUID
@@ -39,8 +44,8 @@ sealed interface EnvelopeLoadResult {
  *  - vault.enc.json (AES-256-GCM encrypted envelope; zero plaintext items/titles/counts)
  *  - app_prefs.json (non-secret UI theme, FLAG_SECURE, auto-lock, lockout counters, lastBackupEpochMs)
  *
- * Fixes C3 (unique temp file + fd.sync() + ATOMIC_MOVE), H1 (sealed Corrupt result),
- * M1 (optCleanString avoiding literal "null"), M10 (dedup preview + ConflictMode), L1 (dedup IDs).
+ * Hardened with file-size cap, JSON nesting depth checks, orphaned temp cleanup,
+ * parent directory fsync, zero-overwrite wipe, strict timestamp clamping, and cross-type ID isolation.
  */
 class VaultStorage(
     private val vaultFile: File,
@@ -51,13 +56,35 @@ class VaultStorage(
         prefsFile = File(context.filesDir, "app_prefs.json"),
     )
 
+    companion object {
+        private const val MAX_VAULT_FILE_BYTES = 32L * 1024L * 1024L
+        private const val MAX_PREFS_FILE_BYTES = 256L * 1024L
+        private const val FUTURE_CLOCK_SKEW_MS = 5L * 60L * 1000L
+    }
+
+    private fun cleanupTempFiles() {
+        runCatching {
+            val parent = vaultFile.parentFile ?: return@runCatching
+            parent.listFiles { f ->
+                (f.name.startsWith("${vaultFile.name}.") || f.name.startsWith("${prefsFile.name}.")) &&
+                    f.name.endsWith(".tmp")
+            }?.forEach { runCatching { it.delete() } }
+        }
+    }
+
     fun loadEnvelopeResult(): EnvelopeLoadResult {
+        cleanupTempFiles()
         if (!vaultFile.exists()) return EnvelopeLoadResult.Missing
+        if (vaultFile.length() > MAX_VAULT_FILE_BYTES) {
+            return EnvelopeLoadResult.Corrupt("Vault file exceeds safe size limit.")
+        }
         return try {
             val raw = vaultFile.readText(StandardCharsets.UTF_8)
             EnvelopeLoadResult.Loaded(VaultCrypto.decodeEnvelope(raw))
-        } catch (e: Exception) {
-            EnvelopeLoadResult.Corrupt(e.message ?: "Unreadable or damaged vault file")
+        } catch (_: JSONException) {
+            EnvelopeLoadResult.Corrupt("Vault file format is corrupted.")
+        } catch (_: Exception) {
+            EnvelopeLoadResult.Corrupt("Unreadable or damaged vault file.")
         }
     }
 
@@ -66,22 +93,39 @@ class VaultStorage(
     }
 
     fun wipeVaultFileAndKey() {
-        BiometricVaultHelper.deleteKey()
-        vaultFile.delete()
-        vaultFile.parentFile?.listFiles { f -> f.name.startsWith("${vaultFile.name}.") && f.name.endsWith(".tmp") }
-            ?.forEach { it.delete() }
+        BiometricVaultHelper.deleteAllVaultKeys()
+        if (vaultFile.exists()) {
+            overwriteAndDelete(vaultFile)
+        }
+        cleanupTempFiles()
     }
 
-    fun wipeAllData() {
-        wipeVaultFileAndKey()
-        val prefs = loadPrefs()
-        savePrefs(prefs.copy(failedAttempts = 0, lockoutUntilEpochMs = 0L, lockoutUntilElapsedMs = 0L))
+    private fun overwriteAndDelete(file: File) {
+        runCatching {
+            val len = file.length()
+            if (len in 1..MAX_VAULT_FILE_BYTES) {
+                FileOutputStream(file).use { fos ->
+                    val zeroes = ByteArray(8192)
+                    var remaining = len
+                    while (remaining > 0L) {
+                        val chunk = minOf(remaining, zeroes.size.toLong()).toInt()
+                        fos.write(zeroes, 0, chunk)
+                        remaining -= chunk
+                    }
+                    fos.flush()
+                    fos.fd.sync()
+                }
+            }
+        }
+        file.delete()
     }
 
     fun loadPrefs(): AppPrefs {
-        if (!prefsFile.exists()) return AppPrefs()
+        if (!prefsFile.exists() || prefsFile.length() > MAX_PREFS_FILE_BYTES) return AppPrefs()
         return try {
-            val o = JSONObject(prefsFile.readText(StandardCharsets.UTF_8))
+            val raw = prefsFile.readText(StandardCharsets.UTF_8)
+            VaultCrypto.checkJsonDepth(raw)
+            val o = JSONObject(raw)
             AppPrefs(
                 theme = ThemeMode.fromKey(o.optClean("theme")),
                 palette = SeedPalette.fromKey(o.optClean("palette")),
@@ -95,6 +139,10 @@ class VaultStorage(
                 lockoutUntilEpochMs = o.optLong("lockoutUntilEpochMs", 0L).coerceAtLeast(0L),
                 lockoutUntilElapsedMs = o.optLong("lockoutUntilElapsedMs", 0L).coerceAtLeast(0L),
                 lockoutBootCount = o.optInt("lockoutBootCount", -1),
+                stepUpFailedAttempts = o.optInt("stepUpFailedAttempts", 0).coerceAtLeast(0),
+                stepUpLockoutUntilEpochMs = o.optLong("stepUpLockoutUntilEpochMs", 0L).coerceAtLeast(0L),
+                stepUpLockoutUntilElapsedMs = o.optLong("stepUpLockoutUntilElapsedMs", 0L).coerceAtLeast(0L),
+                stepUpLockoutBootCount = o.optInt("stepUpLockoutBootCount", -1),
                 lastBackupEpochMs = o.optLong("lastBackupEpochMs", 0L).coerceAtLeast(0L),
                 sortOrder = VaultSortOrder.entries.firstOrNull { it.name == o.optClean("sortOrder") }
                     ?: VaultSortOrder.FAVORITES_FIRST,
@@ -118,6 +166,10 @@ class VaultStorage(
         o.put("lockoutUntilEpochMs", prefs.lockoutUntilEpochMs)
         o.put("lockoutUntilElapsedMs", prefs.lockoutUntilElapsedMs)
         o.put("lockoutBootCount", prefs.lockoutBootCount)
+        o.put("stepUpFailedAttempts", prefs.stepUpFailedAttempts)
+        o.put("stepUpLockoutUntilEpochMs", prefs.stepUpLockoutUntilEpochMs)
+        o.put("stepUpLockoutUntilElapsedMs", prefs.stepUpLockoutUntilElapsedMs)
+        o.put("stepUpLockoutBootCount", prefs.stepUpLockoutBootCount)
         o.put("lastBackupEpochMs", prefs.lastBackupEpochMs)
         o.put("sortOrder", prefs.sortOrder.name)
         atomicWrite(prefsFile, o.toString(2))
@@ -134,6 +186,7 @@ class VaultStorage(
             pObj.put("memoryKiB", pinCfg.memoryKiB)
             pObj.put("iterations", pinCfg.iterations)
             pObj.put("parallelism", pinCfg.parallelism)
+            pObj.put("version", pinCfg.version)
             root.put("stepUpPin", pObj)
         }
         val arr = JSONArray()
@@ -143,26 +196,50 @@ class VaultStorage(
     }
 
     fun decodePayloadBytes(bytes: ByteArray): DecryptedVaultPayload {
-        val root = JSONObject(String(bytes, StandardCharsets.UTF_8))
+        val raw = String(bytes, StandardCharsets.UTF_8)
+        VaultCrypto.checkJsonDepth(raw)
+        val root = try {
+            JSONObject(raw)
+        } catch (_: JSONException) {
+            throw IllegalArgumentException("Vault payload JSON is malformed.")
+        }
         val arr = root.optJSONArray("items") ?: JSONArray()
         val seen = HashSet<String>()
         val items = mutableListOf<VaultItem>()
         for (i in 0 until arr.length()) {
-            val raw = arr.optJSONObject(i)?.let(::decodeItem) ?: continue
-            // Deduplicate IDs to prevent LazyColumn key crash (L1)
-            val safeItem = if (seen.add(raw.id)) raw else raw.copy(id = UUID.randomUUID().toString()).also { seen.add(it.id) }
-            items.add(safeItem)
+            val rawItem = arr.optJSONObject(i)?.let(::decodeItem) ?: continue
+            var candidateId = rawItem.id
+            while (!seen.add(candidateId)) {
+                candidateId = UUID.randomUUID().toString()
+            }
+            items.add(if (candidateId == rawItem.id) rawItem else rawItem.copy(id = candidateId))
         }
         val stepUpPin = root.optJSONObject("stepUpPin")?.let { pObj ->
             val salt = pObj.optClean("saltB64")
             val hash = pObj.optClean("hashB64")
-            if (salt.isNotBlank() && hash.isNotBlank()) {
+            val mem = pObj.optInt("memoryKiB", 16_384)
+            val iters = pObj.optInt("iterations", 2)
+            val par = pObj.optInt("parallelism", 1)
+            val ver = pObj.optInt("version", 1)
+            val saltBytes = runCatching { VaultCrypto.decodeB64(salt) }.getOrNull()
+            val hashBytes = runCatching { VaultCrypto.decodeB64(hash) }.getOrNull()
+            val valid = try {
+                saltBytes != null && hashBytes != null &&
+                    saltBytes.size in 16..64 && hashBytes.size in 16..64 &&
+                    mem in 8_192..98_304 && iters in 1..10 && par in 1..4 &&
+                    mem.toLong() * iters.toLong() <= 524_288L && ver in 1..2
+            } finally {
+                saltBytes?.let { Arrays.fill(it, 0.toByte()) }
+                hashBytes?.let { Arrays.fill(it, 0.toByte()) }
+            }
+            if (valid) {
                 StepUpPinConfig(
                     saltB64 = salt,
                     hashB64 = hash,
-                    memoryKiB = pObj.optInt("memoryKiB", 16_384),
-                    iterations = pObj.optInt("iterations", 2),
-                    parallelism = pObj.optInt("parallelism", 1),
+                    memoryKiB = mem,
+                    iterations = iters,
+                    parallelism = par,
+                    version = ver,
                 )
             } else null
         }
@@ -209,6 +286,15 @@ class VaultStorage(
         return plaintext
     }
 
+    private fun parseComparableEpochMs(ts: String, nowMs: Long = System.currentTimeMillis()): Long {
+        if (ts.isBlank()) return 0L
+        val parsed = runCatching { Instant.parse(ts).toEpochMilli() }.getOrNull()
+            ?: runCatching { OffsetDateTime.parse(ts).toInstant().toEpochMilli() }.getOrNull()
+            ?: return 0L
+        val maxAllowed = nowMs + FUTURE_CLOCK_SKEW_MS
+        return parsed.coerceIn(0L, maxAllowed)
+    }
+
     /** Auto-detects SecureVault JSON, Bitwarden JSON, and Chrome/Edge/Firefox/1Password/KeePassXC CSV. */
     fun parseAnyImportPreview(
         fileName: String,
@@ -219,7 +305,7 @@ class VaultStorage(
         val formatLabel: String
         val rawIncoming: List<VaultItem>
         val skipped: Int
-        val assignedIds: Int
+        var assignedIds: Int
 
         when {
             InteropCodecs.isLikelyCsv(fileName, rawText) -> {
@@ -238,11 +324,16 @@ class VaultStorage(
             }
             else -> {
                 val trimmed = rawText.removePrefix("\uFEFF").trim()
-                val rawArray = when {
-                    trimmed.startsWith("[") -> JSONArray(trimmed)
-                    trimmed.startsWith("{") -> JSONObject(trimmed).optJSONArray("items")
-                        ?: throw IllegalArgumentException("Expected an items[] array, Bitwarden JSON, or CSV export.")
-                    else -> throw IllegalArgumentException("Unsupported file format.")
+                VaultCrypto.checkJsonDepth(trimmed)
+                val rawArray = try {
+                    when {
+                        trimmed.startsWith("[") -> JSONArray(trimmed)
+                        trimmed.startsWith("{") -> JSONObject(trimmed).optJSONArray("items")
+                            ?: throw IllegalArgumentException("Expected an items[] array, Bitwarden JSON, or CSV export.")
+                        else -> throw IllegalArgumentException("Unsupported file format.")
+                    }
+                } catch (_: JSONException) {
+                    throw IllegalArgumentException("Malformed JSON file.")
                 }
                 val parsed = mutableListOf<VaultItem>()
                 var s = 0
@@ -264,24 +355,44 @@ class VaultStorage(
             }
         }
 
-        // Deduplicate incoming items by ID (keep latest updatedAt) so preview counts match actual merge (M10)
+        val nowMs = System.currentTimeMillis()
+        // Deduplicate incoming items by (id, type) using strictly parsed & skew-clamped timestamps.
         val dedupMap = LinkedHashMap<String, VaultItem>()
-        for (item in rawIncoming) {
-            val prev = dedupMap[item.id]
-            if (prev == null || item.updatedAt >= prev.updatedAt) dedupMap[item.id] = item
+        for (rawItem in rawIncoming) {
+            val prev = dedupMap[rawItem.id]
+            val item = if (prev != null && prev.type != rawItem.type) {
+                assignedIds += 1
+                rawItem.copy(id = UUID.randomUUID().toString())
+            } else rawItem
+            val existingPrev = dedupMap[item.id]
+            if (existingPrev == null ||
+                parseComparableEpochMs(item.updatedAt, nowMs) > parseComparableEpochMs(existingPrev.updatedAt, nowMs)
+            ) {
+                dedupMap[item.id] = item
+            }
         }
-        val incoming = dedupMap.values.toList()
 
+        // Prevent cross-type ID collisions against existing vault items (e.g. NOTE overwriting CARD).
         val existingById = existingItems.associateBy { it.id }
+        val resolvedIncoming = mutableListOf<VaultItem>()
         var adds = 0
         var updates = 0
         var olderConflicts = 0
-        for (item in incoming) {
+        for (item in dedupMap.values) {
             val cur = existingById[item.id]
-            if (cur == null) adds += 1
-            else {
+            if (cur == null) {
+                adds += 1
+                resolvedIncoming.add(item)
+            } else if (cur.type != item.type) {
+                assignedIds += 1
+                adds += 1
+                resolvedIncoming.add(item.copy(id = UUID.randomUUID().toString()))
+            } else {
                 updates += 1
-                if (cur.updatedAt > item.updatedAt) olderConflicts += 1
+                if (parseComparableEpochMs(cur.updatedAt, nowMs) > parseComparableEpochMs(item.updatedAt, nowMs)) {
+                    olderConflicts += 1
+                }
+                resolvedIncoming.add(item)
             }
         }
 
@@ -289,7 +400,7 @@ class VaultStorage(
             fileName = fileName,
             sourceFormatLabel = formatLabel,
             sourceEncrypted = sourceEncrypted,
-            incomingItems = incoming,
+            incomingItems = resolvedIncoming,
             addCount = adds,
             updateCount = updates,
             olderConflictCount = olderConflicts,
@@ -303,6 +414,7 @@ class VaultStorage(
         incoming: List<VaultItem>,
         conflictMode: ConflictMode = ConflictMode.KEEP_NEWER,
     ): List<VaultItem> {
+        val nowMs = System.currentTimeMillis()
         val result = existing.toMutableList()
         val indexById = HashMap<String, Int>(result.size)
         result.forEachIndexed { idx, item -> indexById[item.id] = idx }
@@ -310,7 +422,14 @@ class VaultStorage(
             val existingIdx = indexById[item.id]
             if (existingIdx != null) {
                 val cur = result[existingIdx]
-                if (conflictMode == ConflictMode.OVERWRITE || item.updatedAt >= cur.updatedAt) {
+                if (cur.type != item.type) {
+                    var freshId = UUID.randomUUID().toString()
+                    while (freshId in indexById) freshId = UUID.randomUUID().toString()
+                    indexById[freshId] = result.size
+                    result.add(item.copy(id = freshId))
+                } else if (conflictMode == ConflictMode.OVERWRITE ||
+                    parseComparableEpochMs(item.updatedAt, nowMs) > parseComparableEpochMs(cur.updatedAt, nowMs)
+                ) {
                     result[existingIdx] = item
                 }
             } else {
@@ -435,8 +554,11 @@ class VaultStorage(
             }
             try {
                 Files.move(tmp.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
-            } catch (_: Exception) {
+            } catch (_: AtomicMoveNotSupportedException) {
                 Files.move(tmp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
+            }
+            runCatching {
+                FileChannel.open(parent.toPath(), StandardOpenOption.READ).use { it.force(true) }
             }
         } catch (t: Throwable) {
             tmp.delete()
@@ -509,15 +631,15 @@ class VaultStorage(
 
         return when (type) {
             ItemType.CARD -> {
-                val numberDigits = CardHelpers.digitsOnly(obj.optClean("number"))
+                val numberDigits = CardHelpers.digitsOnly(obj.optClean("number")).take(19)
                 val network = obj.optClean("network").trim().ifEmpty { CardHelpers.detectCardNetwork(numberDigits) }
                 val last4 = CardHelpers.digitsOnly(obj.optClean("last4")).takeLast(4).ifEmpty { numberDigits.takeLast(4) }
-                val rawExpiry = obj.optClean("expiry").trim()
+                val rawExpiry = obj.optClean("expiry").trim().take(64)
                 VaultItem(
                     id = id, type = ItemType.CARD, createdAt = createdAt, updatedAt = updatedAt, isFavorite = isFav, colorKey = colorKey,
                     nickname = obj.optClean("nickname").trim(),
                     network = network, last4 = last4,
-                    number = if (numberDigits.isNotEmpty()) CardHelpers.formatCardFours(numberDigits) else obj.optClean("number").trim(),
+                    number = if (numberDigits.isNotEmpty()) CardHelpers.formatCardFours(numberDigits) else obj.optClean("number").trim().take(24),
                     expiry = CardHelpers.normalizeExpiry(rawExpiry).ifEmpty { rawExpiry },
                     cvv = CardHelpers.digitsOnly(obj.optClean("cvv")).take(4),
                     pin = CardHelpers.digitsOnly(obj.optClean("pin")).take(6),

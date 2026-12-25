@@ -178,9 +178,14 @@ fun EditorSheet(
     val cardPinLocked = hasSavedCardPin && (revealedSecrets[pinKey] ?: 0L) <= nowMs
     val standalonePinLocked = hasSavedStandalonePin && (revealedSecrets[pinKey] ?: 0L) <= nowMs
 
+    // Never hydrate locked CVV/PIN plaintext into Compose TextField state; only load after step-up unlock.
+    var cvvEdited by remember(existingItem?.id) { mutableStateOf(false) }
+    var cardPinEdited by remember(existingItem?.id) { mutableStateOf(false) }
+    var standalonePinEdited by remember(existingItem?.id) { mutableStateOf(false) }
+
     // Card fields
     var cardNumber by remember(existingItem, prefillScan) {
-        mutableStateOf(CardHelpers.digitsOnly(prefillScan?.digits ?: existingItem?.number.orEmpty()))
+        mutableStateOf(CardHelpers.digitsOnly(prefillScan?.digits ?: existingItem?.number.orEmpty()).take(19))
     }
     var cardNickname by remember(existingItem) { mutableStateOf(existingItem?.nickname.orEmpty()) }
     var cardNetwork by remember(existingItem, prefillScan) {
@@ -193,9 +198,14 @@ fun EditorSheet(
         mutableStateOf(prefillScan?.expiry?.ifEmpty { null } ?: existingItem?.expiry.orEmpty())
     }
     var cardCvv by remember(existingItem, prefillScan) {
-        mutableStateOf(prefillScan?.cvv?.ifEmpty { null } ?: existingItem?.cvv.orEmpty())
+        mutableStateOf(
+            when {
+                hasSavedCvv -> "" // stays empty while locked; ignores prefillScan.cvv so locked CVV cannot be overwritten
+                else -> prefillScan?.cvv.orEmpty()
+            }
+        )
     }
-    var cardPin by remember(existingItem) { mutableStateOf(existingItem?.pin.orEmpty()) }
+    var cardPin by remember(existingItem) { mutableStateOf("") }
     var cardBankKey by remember(existingItem) { mutableStateOf(existingItem?.bankKey.orEmpty()) }
     var cardTier by remember(existingItem) { mutableStateOf(existingItem?.cardTier.orEmpty()) }
     var cardName by remember(existingItem, prefillScan) {
@@ -205,9 +215,9 @@ fun EditorSheet(
     var cardDueDate by remember(existingItem) { mutableStateOf(existingItem?.dueDate.orEmpty()) }
     var cardNotes by remember(existingItem) { mutableStateOf(existingItem?.notes.orEmpty()) }
     var autofillLabel by remember(prefillScan) { mutableStateOf(if (prefillScan != null) "Scanned offline from card" else null) }
-    var previewRevealed by remember { mutableStateOf(false) }
-    var showNewCvv by remember { mutableStateOf(false) }
-    var showNewCardPin by remember { mutableStateOf(false) }
+    var previewRevealed by remember(existingItem?.id) { mutableStateOf(false) }
+    var showNewCvv by remember(existingItem?.id) { mutableStateOf(false) }
+    var showNewCardPin by remember(existingItem?.id) { mutableStateOf(false) }
     var networkExpanded by remember { mutableStateOf(false) }
     var showBankPickerForCard by remember { mutableStateOf(false) }
 
@@ -218,46 +228,64 @@ fun EditorSheet(
     var loginPassword by remember(existingItem, prefillPassword) { mutableStateOf(prefillPassword ?: existingItem?.password.orEmpty()) }
     var loginTotp by remember(existingItem) { mutableStateOf(existingItem?.totpSecret.orEmpty()) }
     var loginNotes by remember(existingItem) { mutableStateOf(existingItem?.notes.orEmpty()) }
-    var showPassword by remember { mutableStateOf(prefillPassword != null) }
-    var showHistory by remember { mutableStateOf(false) }
+    var showPassword by remember(existingItem?.id) { mutableStateOf(prefillPassword != null) }
+    var showTotp by remember(existingItem?.id) { mutableStateOf(false) }
+    var showHistory by remember(existingItem?.id) { mutableStateOf(false) }
+    var revealedHistoryIdx by remember(existingItem?.id) { mutableStateOf<Int?>(null) }
 
     // Standalone PIN fields
     var pinLabel by remember(existingItem) { mutableStateOf(existingItem?.label.orEmpty()) }
     var pinApp by remember(existingItem) { mutableStateOf(existingItem?.pinApp.orEmpty()) }
-    var pinValue by remember(existingItem) { mutableStateOf(existingItem?.pin.orEmpty()) }
+    var pinValue by remember(existingItem) { mutableStateOf("") }
     var pinNotes by remember(existingItem) { mutableStateOf(existingItem?.notes.orEmpty()) }
     var pinBankKey by remember(existingItem) { mutableStateOf(existingItem?.bankKey.orEmpty()) }
     var showBankPickerForPin by remember { mutableStateOf(false) }
-    var showNewPinValue by remember { mutableStateOf(false) }
+    var showNewPinValue by remember(existingItem?.id) { mutableStateOf(false) }
 
     // Key fields
     var keyLabel by remember(existingItem) { mutableStateOf(existingItem?.label.orEmpty()) }
     var keyValue by remember(existingItem) { mutableStateOf(existingItem?.value.orEmpty()) }
     var keyNotes by remember(existingItem) { mutableStateOf(existingItem?.notes.orEmpty()) }
-    var showKeyValue by remember { mutableStateOf(existingItem == null) }
+    var showKeyValue by remember(existingItem?.id) { mutableStateOf(existingItem == null) }
 
     // Note field
     var noteText by remember(existingItem) { mutableStateOf(existingItem?.text.orEmpty()) }
+
+    LaunchedEffect(cvvLocked, existingItem?.id) {
+        if (!hasSavedCvv) return@LaunchedEffect
+        if (!cvvLocked && !cvvEdited) cardCvv = existingItem!!.cvv
+        else if (cvvLocked) { cardCvv = ""; cvvEdited = false }
+    }
+    LaunchedEffect(cardPinLocked, existingItem?.id) {
+        if (!hasSavedCardPin) return@LaunchedEffect
+        if (!cardPinLocked && !cardPinEdited) cardPin = existingItem!!.pin
+        else if (cardPinLocked) { cardPin = ""; cardPinEdited = false }
+    }
+    LaunchedEffect(standalonePinLocked, existingItem?.id) {
+        if (!hasSavedStandalonePin) return@LaunchedEffect
+        if (!standalonePinLocked && !standalonePinEdited) pinValue = existingItem!!.pin
+        else if (standalonePinLocked) { pinValue = ""; standalonePinEdited = false }
+    }
 
     var dirty by remember { mutableStateOf(prefillScan != null || prefillPassword != null) }
     val fieldShape = RoundedCornerShape(16.dp)
 
     fun applySmartPaste(raw: String) {
-        val parsed = CardHelpers.parseCardPaste(raw) ?: return
+        val parsed = CardHelpers.parseCardPaste(raw.take(4096)) ?: return
         dirty = true
-        cardNumber = parsed.digits
+        cardNumber = parsed.digits.take(19)
         val filled = mutableListOf<String>()
         if (parsed.last4.isNotEmpty()) { cardLast4 = parsed.last4; filled.add("last4") }
         if (parsed.network.isNotEmpty()) { cardNetwork = parsed.network; filled.add(parsed.network) }
         if (parsed.expiry.isNotEmpty()) { cardExpiry = parsed.expiry; filled.add("expiry") }
-        if (parsed.cvv.isNotEmpty() && cardCvv.isBlank()) { cardCvv = parsed.cvv; filled.add("CVV") }
+        if (parsed.cvv.isNotEmpty() && !hasSavedCvv && cardCvv.isBlank()) { cardCvv = parsed.cvv; cvvEdited = true; filled.add("CVV") }
         if (parsed.cardholderName.isNotEmpty() && cardName.isBlank()) { cardName = parsed.cardholderName; filled.add("name") }
         autofillLabel = if (filled.isNotEmpty()) "Filled ${filled.joinToString(", ")}" else "Auto-filled"
     }
 
     fun pasteFromClipboard() {
         val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        val txt = cm.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
+        val txt = cm.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString()?.take(4096).orEmpty()
         if (txt.isNotBlank()) applySmartPaste(txt)
     }
 
@@ -337,7 +365,10 @@ fun EditorSheet(
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
         containerColor = cs.surfaceContainerLow,
     ) {
-        SecureDialogWindow(blockScreenshots)
+        SecureDialogWindow(
+            blockScreenshots = blockScreenshots,
+            forceSecure = (hasSavedCvv && !cvvLocked) || (hasSavedCardPin && !cardPinLocked) || (hasSavedStandalonePin && !standalonePinLocked),
+        )
         Column(modifier = Modifier.fillMaxWidth()) {
             // Header
             Row(
@@ -544,7 +575,7 @@ fun EditorSheet(
                                     placeholder = { Text("e.g. Travel Sapphire") },
                                     shape = fieldShape,
                                     singleLine = true,
-                                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                                    keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Next),
                                     modifier = Modifier.fillMaxWidth(),
                                 )
 
@@ -585,9 +616,10 @@ fun EditorSheet(
                                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                     OutlinedTextField(
                                         value = cardCvv,
-                                        onValueChange = { if (!cvvLocked) { cardCvv = CardHelpers.digitsOnly(it).take(4); dirty = true } },
+                                        onValueChange = { if (!cvvLocked) { cardCvv = CardHelpers.digitsOnly(it).take(4); cvvEdited = true; dirty = true } },
                                         readOnly = cvvLocked,
                                         label = { Text("CVV") },
+                                        placeholder = if (cvvLocked) ({ Text("•••") }) else null,
                                         supportingText = if (hasSavedCvv) {
                                             { Text(if (cvvLocked) "Locked · tap lock" else "Unlocked (20s)", style = MaterialTheme.typography.labelSmall) }
                                         } else null,
@@ -608,17 +640,17 @@ fun EditorSheet(
                                             }
                                         },
                                         textStyle = TextStyle(fontFamily = FontFamily.Monospace),
-                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword, imeAction = ImeAction.Next),
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword, autoCorrectEnabled = false, imeAction = ImeAction.Next),
                                         shape = fieldShape,
                                         singleLine = true,
                                         modifier = Modifier.weight(1f),
                                     )
                                     OutlinedTextField(
                                         value = cardPin,
-                                        onValueChange = { if (!cardPinLocked) { cardPin = CardHelpers.digitsOnly(it).take(6); dirty = true } },
+                                        onValueChange = { if (!cardPinLocked) { cardPin = CardHelpers.digitsOnly(it).take(6); cardPinEdited = true; dirty = true } },
                                         readOnly = cardPinLocked,
                                         label = { Text("Card PIN") },
-                                        placeholder = { Text("4–6 digits") },
+                                        placeholder = { Text(if (cardPinLocked) "••••" else "4–6 digits") },
                                         supportingText = if (hasSavedCardPin) {
                                             { Text(if (cardPinLocked) "Locked · tap lock" else "Unlocked (20s)", style = MaterialTheme.typography.labelSmall) }
                                         } else null,
@@ -639,7 +671,7 @@ fun EditorSheet(
                                             }
                                         },
                                         textStyle = TextStyle(fontFamily = FontFamily.Monospace),
-                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword, imeAction = ImeAction.Next),
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword, autoCorrectEnabled = false, imeAction = ImeAction.Next),
                                         shape = fieldShape,
                                         singleLine = true,
                                         modifier = Modifier.weight(1f),
@@ -738,8 +770,8 @@ fun EditorSheet(
                                     resolvedAuto = resolvedAutoGradient,
                                     onSelectKey = { colorKey = it; dirty = true },
                                 )
-                                OutlinedTextField(loginSite, { loginSite = it; dirty = true }, label = { Text("Site") }, shape = fieldShape, singleLine = true, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next), modifier = Modifier.fillMaxWidth())
-                                OutlinedTextField(loginUrl, { loginUrl = it; dirty = true }, label = { Text("URL") }, placeholder = { Text("https://example.com") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next), shape = fieldShape, singleLine = true, modifier = Modifier.fillMaxWidth())
+                                OutlinedTextField(loginSite, { loginSite = it; dirty = true }, label = { Text("Site") }, shape = fieldShape, singleLine = true, keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Next), modifier = Modifier.fillMaxWidth())
+                                OutlinedTextField(loginUrl, { loginUrl = it; dirty = true }, label = { Text("URL") }, placeholder = { Text("https://example.com") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false, imeAction = ImeAction.Next), shape = fieldShape, singleLine = true, modifier = Modifier.fillMaxWidth())
                                 OutlinedTextField(loginUsername, { loginUsername = it; dirty = true }, label = { Text("Username") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, autoCorrectEnabled = false, imeAction = ImeAction.Next), shape = fieldShape, singleLine = true, modifier = Modifier.fillMaxWidth())
                                 OutlinedTextField(
                                     value = loginPassword,
@@ -779,6 +811,12 @@ fun EditorSheet(
                                     onValueChange = { loginTotp = it; dirty = true },
                                     label = { Text("2FA / TOTP secret (optional)") },
                                     placeholder = { Text("Base32 key or otpauth:// URI") },
+                                    visualTransformation = if (showTotp) VisualTransformation.None else PasswordVisualTransformation(),
+                                    trailingIcon = {
+                                        IconButton(onClick = { showTotp = !showTotp }) {
+                                            Icon(if (showTotp) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility, contentDescription = "Toggle 2FA secret")
+                                        }
+                                    },
                                     supportingText = {
                                         if (loginTotp.isNotBlank() && TotpGenerator.parse(loginTotp) == null) {
                                             Text("Invalid Base32 secret or otpauth:// URI", color = cs.error)
@@ -796,13 +834,13 @@ fun EditorSheet(
                                     TotpLiveChip(loginTotp) { onCopyTotp(it) }
                                 }
 
-                                // Password History Accordion
+                                // Password History Accordion (masked by default behind per-row eye toggle)
                                 val hist = existingItem?.passwordHistory.orEmpty()
                                 if (hist.isNotEmpty()) {
                                     Surface(shape = RoundedCornerShape(16.dp), color = cs.surfaceContainerHigh, modifier = Modifier.fillMaxWidth()) {
                                         Column {
                                             Row(
-                                                modifier = Modifier.fillMaxWidth().clickable { showHistory = !showHistory }.padding(horizontal = 14.dp, vertical = 12.dp),
+                                                modifier = Modifier.fillMaxWidth().clickable { showHistory = !showHistory; if (!showHistory) revealedHistoryIdx = null }.padding(horizontal = 14.dp, vertical = 12.dp),
                                                 verticalAlignment = Alignment.CenterVertically,
                                                 horizontalArrangement = Arrangement.SpaceBetween,
                                             ) {
@@ -814,14 +852,20 @@ fun EditorSheet(
                                             }
                                             AnimatedVisibility(visible = showHistory) {
                                                 Column(modifier = Modifier.padding(start = 14.dp, end = 14.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                                    hist.forEach { oldPw ->
+                                                    hist.forEachIndexed { idx, oldPw ->
+                                                        val shown = revealedHistoryIdx == idx
                                                         Row(
-                                                            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(cs.surface).clickable { onCopyHistoryItem(oldPw) }.padding(horizontal = 12.dp, vertical = 8.dp),
+                                                            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(cs.surface).clickable { onCopyHistoryItem(oldPw) }.padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
                                                             horizontalArrangement = Arrangement.SpaceBetween,
                                                             verticalAlignment = Alignment.CenterVertically,
                                                         ) {
-                                                            Text(oldPw, fontFamily = FontFamily.Monospace, fontSize = 12.5.sp, modifier = Modifier.weight(1f), maxLines = 1)
-                                                            Text("Copy", style = MaterialTheme.typography.labelSmall, color = cs.primary)
+                                                            Text(if (shown) oldPw else "••••••••••••", fontFamily = FontFamily.Monospace, fontSize = 12.5.sp, modifier = Modifier.weight(1f), maxLines = 1)
+                                                            IconButton(onClick = { revealedHistoryIdx = if (shown) null else idx }) {
+                                                                Icon(if (shown) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility, contentDescription = "Toggle history entry", modifier = Modifier.size(18.dp))
+                                                            }
+                                                            TextButton(onClick = { onCopyHistoryItem(oldPw) }) {
+                                                                Text("Copy", style = MaterialTheme.typography.labelSmall, color = cs.primary)
+                                                            }
                                                         }
                                                     }
                                                 }
@@ -830,13 +874,13 @@ fun EditorSheet(
                                     }
                                 }
 
-                                OutlinedTextField(loginNotes, { loginNotes = it; dirty = true }, label = { Text("Notes") }, shape = fieldShape, minLines = 2, maxLines = 4, modifier = Modifier.fillMaxWidth())
+                                OutlinedTextField(loginNotes, { loginNotes = it; dirty = true }, label = { Text("Notes") }, keyboardOptions = KeyboardOptions(autoCorrectEnabled = false), shape = fieldShape, minLines = 2, maxLines = 4, modifier = Modifier.fillMaxWidth())
                             }
 
                             ItemType.PIN -> {
                                 val pinLen = CardHelpers.digitsOnly(pinValue).length
                                 val selectedPinBank = remember(pinBankKey) { CardBranding.findBank(pinBankKey) }
-                                val previewMask = if (pinLen > 0) "•".repeat(pinLen.coerceAtMost(12)) else "4 or 6-digit PIN"
+                                val previewMask = if (standalonePinLocked) "••••" else if (pinLen > 0) "•".repeat(pinLen.coerceAtMost(12)) else "4 or 6-digit PIN"
                                 ItemGradientPreviewBanner(
                                     title = pinLabel.ifBlank { pinApp.ifBlank { "New PIN" } },
                                     subtitle = listOfNotNull(selectedPinBank?.shortName, pinApp.takeIf { it.isNotBlank() }, previewMask).joinToString(" · "),
@@ -865,7 +909,7 @@ fun EditorSheet(
                                     placeholder = { Text("e.g. UPI PIN, ATM PIN, Locker") },
                                     shape = fieldShape,
                                     singleLine = true,
-                                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                                    keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Next),
                                     modifier = Modifier.fillMaxWidth(),
                                 )
                                 OutlinedTextField(
@@ -875,14 +919,15 @@ fun EditorSheet(
                                     placeholder = { Text("e.g. HDFC UPI · 6-digit") },
                                     shape = fieldShape,
                                     singleLine = true,
-                                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                                    keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Next),
                                     modifier = Modifier.fillMaxWidth(),
                                 )
                                 OutlinedTextField(
                                     value = pinValue,
-                                    onValueChange = { if (!standalonePinLocked) { pinValue = CardHelpers.digitsOnly(it).take(12); dirty = true } },
+                                    onValueChange = { if (!standalonePinLocked) { pinValue = CardHelpers.digitsOnly(it).take(12); standalonePinEdited = true; dirty = true } },
                                     readOnly = standalonePinLocked,
                                     label = { Text("PIN (4–12 digits)") },
+                                    placeholder = if (standalonePinLocked) ({ Text("••••••") }) else null,
                                     supportingText = {
                                         val msg = when {
                                             standalonePinLocked -> "Locked · tap lock icon to verify before viewing or editing."
@@ -910,12 +955,12 @@ fun EditorSheet(
                                         }
                                     },
                                     textStyle = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 16.sp, letterSpacing = 1.sp),
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword, imeAction = ImeAction.Next),
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword, autoCorrectEnabled = false, imeAction = ImeAction.Next),
                                     shape = fieldShape,
                                     singleLine = true,
                                     modifier = Modifier.fillMaxWidth(),
                                 )
-                                OutlinedTextField(pinNotes, { pinNotes = it; dirty = true }, label = { Text("Notes") }, shape = fieldShape, minLines = 2, maxLines = 4, modifier = Modifier.fillMaxWidth())
+                                OutlinedTextField(pinNotes, { pinNotes = it; dirty = true }, label = { Text("Notes") }, keyboardOptions = KeyboardOptions(autoCorrectEnabled = false), shape = fieldShape, minLines = 2, maxLines = 4, modifier = Modifier.fillMaxWidth())
                             }
 
                             ItemType.KEY -> {
@@ -930,7 +975,7 @@ fun EditorSheet(
                                     resolvedAuto = resolvedAutoGradient,
                                     onSelectKey = { colorKey = it; dirty = true },
                                 )
-                                OutlinedTextField(keyLabel, { keyLabel = it; dirty = true }, label = { Text("Label") }, shape = fieldShape, singleLine = true, modifier = Modifier.fillMaxWidth())
+                                OutlinedTextField(keyLabel, { keyLabel = it; dirty = true }, label = { Text("Label") }, keyboardOptions = KeyboardOptions(autoCorrectEnabled = false), shape = fieldShape, singleLine = true, modifier = Modifier.fillMaxWidth())
                                 OutlinedTextField(
                                     value = keyValue,
                                     onValueChange = { keyValue = it; dirty = true },
@@ -948,7 +993,7 @@ fun EditorSheet(
                                     maxLines = 8,
                                     modifier = Modifier.fillMaxWidth(),
                                 )
-                                OutlinedTextField(keyNotes, { keyNotes = it; dirty = true }, label = { Text("Notes") }, shape = fieldShape, minLines = 2, maxLines = 4, modifier = Modifier.fillMaxWidth())
+                                OutlinedTextField(keyNotes, { keyNotes = it; dirty = true }, label = { Text("Notes") }, keyboardOptions = KeyboardOptions(autoCorrectEnabled = false), shape = fieldShape, minLines = 2, maxLines = 4, modifier = Modifier.fillMaxWidth())
                             }
 
                             ItemType.NOTE -> {
@@ -964,7 +1009,7 @@ fun EditorSheet(
                                     resolvedAuto = resolvedAutoGradient,
                                     onSelectKey = { colorKey = it; dirty = true },
                                 )
-                                OutlinedTextField(noteText, { noteText = it; dirty = true }, label = { Text("Free text") }, placeholder = { Text("First line becomes row title") }, shape = fieldShape, minLines = 6, maxLines = 12, modifier = Modifier.fillMaxWidth())
+                                OutlinedTextField(noteText, { noteText = it; dirty = true }, label = { Text("Free text") }, placeholder = { Text("First line becomes row title") }, keyboardOptions = KeyboardOptions(autoCorrectEnabled = false), shape = fieldShape, minLines = 6, maxLines = 12, modifier = Modifier.fillMaxWidth())
                             }
                         }
                     }
@@ -986,7 +1031,16 @@ fun EditorSheet(
                             ItemType.CARD -> {
                                 val digits = CardHelpers.digitsOnly(cardNumber)
                                 val l4 = CardHelpers.digitsOnly(cardLast4).takeLast(4).ifEmpty { digits.takeLast(4) }
-                                val pinDigits = CardHelpers.digitsOnly(cardPin).take(6)
+                                val finalCvv = if (hasSavedCvv && !cvvEdited && (cvvLocked || cardCvv.isBlank())) {
+                                    existingItem!!.cvv
+                                } else {
+                                    CardHelpers.digitsOnly(cardCvv).take(4)
+                                }
+                                val pinDigits = if (hasSavedCardPin && !cardPinEdited && (cardPinLocked || cardPin.isBlank())) {
+                                    existingItem!!.pin
+                                } else {
+                                    CardHelpers.digitsOnly(cardPin).take(6)
+                                }
                                 if (cardNickname.isBlank() && digits.isEmpty() && l4.isEmpty()) {
                                     errorMsg = "Enter a nickname, card number, or last 4 digits."; return@Button
                                 }
@@ -1006,7 +1060,7 @@ fun EditorSheet(
                                         last4 = l4,
                                         number = if (digits.isNotEmpty()) CardHelpers.formatCardFours(digits) else "",
                                         expiry = CardHelpers.normalizeExpiry(cardExpiry).ifEmpty { cardExpiry.trim() },
-                                        cvv = CardHelpers.digitsOnly(cardCvv).take(4),
+                                        cvv = finalCvv,
                                         pin = pinDigits,
                                         bankKey = cardBankKey,
                                         cardTier = cardTier,
@@ -1027,7 +1081,11 @@ fun EditorSheet(
                                 onSave(VaultItem(id, ItemType.LOGIN, createdAt, now, isFavorite, colorKey, site = loginSite.trim(), url = loginUrl.trim(), username = loginUsername.trim(), password = loginPassword, totpSecret = loginTotp.trim(), notes = loginNotes.trim()))
                             }
                             ItemType.PIN -> {
-                                val pinDigits = CardHelpers.digitsOnly(pinValue).take(12)
+                                val pinDigits = if (hasSavedStandalonePin && !standalonePinEdited && (standalonePinLocked || pinValue.isBlank())) {
+                                    existingItem!!.pin
+                                } else {
+                                    CardHelpers.digitsOnly(pinValue).take(12)
+                                }
                                 if (pinLabel.isBlank() && pinApp.isBlank()) {
                                     errorMsg = "Enter a label or bank/app name."; return@Button
                                 }

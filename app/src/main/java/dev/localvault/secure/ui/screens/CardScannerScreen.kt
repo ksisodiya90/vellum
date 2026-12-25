@@ -186,18 +186,23 @@ fun CardScannerScreen(
     var flashOn by remember { mutableStateOf(false) }
     var cameraRef by remember { mutableStateOf<Camera?>(null) }
     var cameraProviderRef by remember { mutableStateOf<ProcessCameraProvider?>(null) }
-    var disposed by remember { mutableStateOf(false) }
+    val disposed = remember { AtomicBoolean(false) }
     var hapticFired by remember { mutableStateOf(false) }
     val recognizer = remember { TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS) }
     val analyzerExecutor = remember { Executors.newSingleThreadExecutor() }
     val processingFrame = remember { AtomicBoolean(false) }
+    val closePending = remember { AtomicBoolean(false) }
 
     DisposableEffect(Unit) {
         onDispose {
-            disposed = true
+            disposed.set(true)
             runCatching { cameraRef?.cameraControl?.enableTorch(false) }
             runCatching { cameraProviderRef?.unbindAll() }
-            runCatching { recognizer.close() }
+            if (processingFrame.get()) {
+                closePending.set(true)
+            } else {
+                runCatching { recognizer.close() }
+            }
             runCatching { analyzerExecutor.shutdown() }
         }
     }
@@ -224,7 +229,7 @@ fun CardScannerScreen(
                 val future = ProcessCameraProvider.getInstance(ctx)
                 future.addListener({
                     val provider = runCatching { future.get() }.getOrNull() ?: return@addListener
-                    if (disposed) return@addListener
+                    if (disposed.get()) return@addListener
                     cameraProviderRef = provider
                     val preview = Preview.Builder().build().also {
                         it.setSurfaceProvider(previewView.surfaceProvider)
@@ -233,7 +238,7 @@ fun CardScannerScreen(
                         .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                         .build()
                     analysis.setAnalyzer(analyzerExecutor) { imageProxy ->
-                        if (disposed) {
+                        if (disposed.get()) {
                             imageProxy.close()
                             return@setAnalyzer
                         }
@@ -246,28 +251,39 @@ fun CardScannerScreen(
                             val input = InputImage.fromMediaImage(mediaImage, imageProxy.imageInfo.rotationDegrees)
                             recognizer.process(input)
                                 .addOnSuccessListener { visionText ->
-                                    if (disposed) return@addOnSuccessListener
+                                    if (disposed.get()) return@addOnSuccessListener
                                     val parsed = CardHelpers.parseCardPaste(visionText.text)
                                     if (parsed != null) {
                                         val cur = detected
                                         val curOk = cur != null && CardHelpers.luhnValid(cur.digits) == true
                                         val newOk = CardHelpers.luhnValid(parsed.digits) == true
                                         if (cur == null || (newOk && !curOk) || (newOk == curOk)) {
-                                            detected = parsed.copy(
-                                                expiry = parsed.expiry.ifBlank { cur?.expiry.orEmpty() },
-                                                cardholderName = parsed.cardholderName.ifBlank { cur?.cardholderName.orEmpty() },
-                                                cvv = parsed.cvv.ifBlank { cur?.cvv.orEmpty() },
-                                            )
+                                            val sameCard = cur != null && cur.digits == parsed.digits
+                                            detected = if (sameCard) {
+                                                parsed.copy(
+                                                    expiry = parsed.expiry.ifBlank { cur.expiry },
+                                                    cardholderName = parsed.cardholderName.ifBlank { cur.cardholderName },
+                                                    cvv = parsed.cvv.ifBlank { cur.cvv },
+                                                )
+                                            } else {
+                                                parsed
+                                            }
                                         }
                                     }
                                 }
                                 .addOnCompleteListener {
                                     processingFrame.set(false)
                                     imageProxy.close()
+                                    if (closePending.compareAndSet(true, false)) {
+                                        runCatching { recognizer.close() }
+                                    }
                                 }
                         } catch (_: Throwable) {
                             processingFrame.set(false)
                             imageProxy.close()
+                            if (closePending.compareAndSet(true, false)) {
+                                runCatching { recognizer.close() }
+                            }
                         }
                     }
                     runCatching {

@@ -155,6 +155,10 @@ data class AppPrefs(
     val lockoutUntilEpochMs: Long = 0L,
     val lockoutUntilElapsedMs: Long = 0L,
     val lockoutBootCount: Int = -1,
+    val stepUpFailedAttempts: Int = 0,
+    val stepUpLockoutUntilEpochMs: Long = 0L,
+    val stepUpLockoutUntilElapsedMs: Long = 0L,
+    val stepUpLockoutBootCount: Int = -1,
     val lastBackupEpochMs: Long = 0L,
     val sortOrder: VaultSortOrder = VaultSortOrder.FAVORITES_FIRST,
 )
@@ -194,11 +198,14 @@ data class VaultItem(
     val text: String = "",
     // Shared optional notes (card, login, pin, key)
     val notes: String = "",
-)
+) {
+    override fun toString(): String = "VaultItem(id=$id, type=$type, <redacted>)"
+}
 
 /**
  * Dedicated 6-digit Step-Up Security PIN verifier stored STRICTLY inside the encrypted
  * vault.enc.json payload (never plaintext, never in app_prefs.json, never unlocks whole vault).
+ * version=2 applies explicit Argon2id domain separation ("vellum-stepup-pin-v1").
  */
 data class StepUpPinConfig(
     val saltB64: String,
@@ -206,14 +213,19 @@ data class StepUpPinConfig(
     val memoryKiB: Int = 16_384,
     val iterations: Int = 2,
     val parallelism: Int = 1,
-)
+    val version: Int = 2,
+) {
+    override fun toString(): String = "StepUpPinConfig(v=$version, <redacted>)"
+}
 
 data class DecryptedVaultPayload(
     val version: Int = 1,
     val updatedAt: String = Instant.now().toString(),
     val items: List<VaultItem> = emptyList(),
     val stepUpPin: StepUpPinConfig? = null,
-)
+) {
+    override fun toString(): String = "DecryptedVaultPayload(v=$version, items=${items.size}, hasPin=${stepUpPin != null})"
+}
 
 data class ParsedCardPaste(
     val number: String,
@@ -223,7 +235,9 @@ data class ParsedCardPaste(
     val expiry: String,
     val cvv: String,
     val cardholderName: String = "",
-)
+) {
+    override fun toString(): String = "ParsedCardPaste(network=$network, last4=$last4, <redacted>)"
+}
 
 data class MergePreview(
     val fileName: String,
@@ -252,21 +266,33 @@ object CardHelpers {
     )
 
     private val EXPLICIT_EXP_REGEX = Regex(
-        pattern = """(?:^|[\s|,;:(\-])(?:(?:exp(?:iry|ires)?|valid(?:\s+thru)?)\s*[:\-]?\s*)?((?:0?[1-9]|1[0-2])\s*/\s*(?:20)?\d{2}|(?:20)\d{2}\s*[/\-]\s*(?:0?[1-9]|1[0-2]))(?=$|[\s|,;:)\-])""",
+        pattern = """(?:^|[\s|,;:(\-])(?:(?:exp(?:iry|ires)?|valid(?:\s++thru)?)(?:\s*+[:\-]\s*+|\s+))?((?:0?[1-9]|1[0-2])\s*+/\s*+(?:20)?\d{2}|(?:20)\d{2}\s*+[/\-]\s*+(?:0?[1-9]|1[0-2]))(?=$|[\s|,;:)\-])""",
         option = RegexOption.IGNORE_CASE,
     )
     private val LABELED_EXP_REGEX = Regex(
-        pattern = """(?:exp(?:iry|ires)?|valid(?:\s+thru)?)\s*[:\-]?\s*((?:0?[1-9]|1[0-2])\s*[-.\s]\s*(?:20)?\d{2}|(?:0[1-9]|1[0-2])(?:20)?\d{2})""",
+        pattern = """(?:exp(?:iry|ires)?|valid(?:\s++thru)?)(?:\s*+[:\-]\s*+|\s+)((?:0?[1-9]|1[0-2])(?:[-./]|\s+)(?:20)?\d{2}|(?:0[1-9]|1[0-2])(?:20)?\d{2})""",
         option = RegexOption.IGNORE_CASE,
     )
     private val LABELED_CVV_REGEX = Regex(
-        pattern = """\b(?:cvv2?|cvc2?|cid|csc|security\s*code)\s*[:\-]?\s*(\d{3,4})\b""",
+        pattern = """\b(?:cvv2?|cvc2?|cid|csc|security\s++code)(?:\s*+[:\-]\s*+|\s+)(\d{3,4})\b""",
         option = RegexOption.IGNORE_CASE,
     )
     private val STRUCTURED_CARD_REGEX = Regex(
         """\b\d{4}[\s-]\d{4}[\s-]\d{4}[\s-]\d{1,7}\b|\b\d{4}[\s-]\d{6}[\s-]\d{5}\b|\b\d{13,19}\b"""
     )
     private val FALLBACK_CARD_REGEX = Regex("""(?:\d[\s-]?){12,22}\d""")
+    private val EXP_YYYY_MM_REGEX = Regex("^(?:20)?(\\d{2})(?:[-/.]|\\s+)(0?[1-9]|1[0-2])$")
+    private val EXP_MM_YY_REGEX = Regex("^(0?[1-9]|1[0-2])(?:[-/.]|\\s+)(?:20)?(\\d{2})$")
+    private val NET_VISA_RX = Regex("^4")
+    private val NET_AMEX_RX = Regex("^3[47]")
+    private val NET_MC_RX = Regex("^(5[1-5]|222[1-9]|22[3-9]\\d|2[3-6]\\d\\d|27[01]\\d|2720)")
+    private val NET_DISC_RX = Regex("^(6011|64[4-9]|65(?!2[1289]|30)|622(12[6-9]|1[3-9]\\d|[2-8]\\d\\d|9([01]\\d|2[0-5])))")
+    private val NET_RUPAY_RX = Regex("^(60[678]|6070|608|652[1289]|6530|81|82|508)")
+    private val NET_DINERS_RX = Regex("^(30[0-5]|36|38|39)")
+    private val NET_JCB_RX = Regex("^(352[89]|35[3-8]\\d)")
+    private val NET_MAESTRO_RX = Regex("^(5018|5020|5038|5893|6304|6759|6761|6762|6763)")
+    private val NET_UP_RX = Regex("^62")
+    private val DIGITS_TOKEN_RX = Regex("^[\\d\\-•*]+$")
 
     /** Strictly ASCII digits 0..9 (prevents Unicode Devanagari/Arabic digits breaking Luhn math). */
     fun digitsOnly(raw: String): String = raw.filter { it in '0'..'9' }
@@ -282,30 +308,29 @@ object CardHelpers {
         val d = digitsOnly(raw)
         if (d.isEmpty()) return ""
         return when {
-            Regex("^4").containsMatchIn(d) -> "Visa"
-            Regex("^3[47]").containsMatchIn(d) -> "Amex"
-            Regex("^(5[1-5]|222[1-9]|22[3-9]\\d|2[3-6]\\d\\d|27[01]\\d|2720)").containsMatchIn(d) -> "Mastercard"
-            // Check explicit Discover & JCB ranges cleanly alongside RuPay ranges
-            Regex("^(6011|64[4-9]|65(?!2[1289]|30)|622(12[6-9]|1[3-9]\\d|[2-8]\\d\\d|9([01]\\d|2[0-5])))").containsMatchIn(d) -> "Discover"
-            Regex("^(60[678]|6070|608|652[1289]|6530|81|82|508)").containsMatchIn(d) -> "RuPay"
-            Regex("^(30[0-5]|36|38|39)").containsMatchIn(d) -> "Diners Club"
-            Regex("^(352[89]|35[3-8]\\d)").containsMatchIn(d) -> "JCB"
-            Regex("^(5018|5020|5038|5893|6304|6759|6761|6762|6763)").containsMatchIn(d) -> "Maestro"
-            Regex("^62").containsMatchIn(d) -> "UnionPay"
+            NET_VISA_RX.containsMatchIn(d) -> "Visa"
+            NET_AMEX_RX.containsMatchIn(d) -> "Amex"
+            NET_MC_RX.containsMatchIn(d) -> "Mastercard"
+            NET_DISC_RX.containsMatchIn(d) -> "Discover"
+            NET_RUPAY_RX.containsMatchIn(d) -> "RuPay"
+            NET_DINERS_RX.containsMatchIn(d) -> "Diners Club"
+            NET_JCB_RX.containsMatchIn(d) -> "JCB"
+            NET_MAESTRO_RX.containsMatchIn(d) -> "Maestro"
+            NET_UP_RX.containsMatchIn(d) -> "UnionPay"
             else -> ""
         }
     }
 
     /** Normalizes and copies expiry strictly as MM/YY. */
     fun normalizeExpiry(raw: String): String {
-        val s = raw.trim()
+        val s = raw.trim().take(64)
         if (s.isEmpty()) return ""
-        Regex("^(?:20)?(\\d{2})\\s*[-/.\\s]\\s*(0?[1-9]|1[0-2])$").matchEntire(s)?.let { m ->
+        EXP_YYYY_MM_REGEX.matchEntire(s)?.let { m ->
             if (s.startsWith("20") && s.length >= 6) {
                 return "${m.groupValues[2].padStart(2, '0')}/${m.groupValues[1]}"
             }
         }
-        Regex("^(0?[1-9]|1[0-2])\\s*[-/.\\s]\\s*(?:20)?(\\d{2})$").matchEntire(s)?.let { m ->
+        EXP_MM_YY_REGEX.matchEntire(s)?.let { m ->
             return "${m.groupValues[1].padStart(2, '0')}/${m.groupValues[2]}"
         }
         val d = digitsOnly(s)
@@ -357,7 +382,7 @@ object CardHelpers {
      * cardholder name (used by both smart paste AND offline OCR scanner).
      */
     fun parseCardPaste(rawText: String): ParsedCardPaste? {
-        val text = rawText.trim()
+        val text = rawText.take(4096).trim()
         if (text.isEmpty()) return null
 
         var working = text
@@ -411,7 +436,7 @@ object CardHelpers {
                 } else {
                     cardDigits = d.take(19)
                 }
-            } else if (d.length == 19 && expiry.isEmpty() && Regex("^3[47]").containsMatchIn(d)) {
+            } else if (d.length == 19 && expiry.isEmpty() && NET_AMEX_RX.containsMatchIn(d)) {
                 val candExp = normalizeExpiry(d.substring(15))
                 if (candExp.isNotEmpty()) {
                     cardDigits = d.substring(0, 15)
@@ -465,11 +490,11 @@ object CardHelpers {
                 val words = line.split(" ").filter { it.length >= 2 }
                 words.size in 2..3 &&
                     line.length in 6..28 &&
-                    line == line.uppercase() &&
+                    line == line.uppercase(java.util.Locale.ROOT) &&
                     words.none { it in nameStopWords }
             }
             ?.split(" ")
-            ?.joinToString(" ") { w -> w.lowercase().replaceFirstChar { it.uppercase() } }
+            ?.joinToString(" ") { w -> w.lowercase(java.util.Locale.ROOT).replaceFirstChar { it.uppercase(java.util.Locale.ROOT) } }
             ?: ""
 
         return ParsedCardPaste(
@@ -494,16 +519,14 @@ object CardHelpers {
         "UnionPay" -> "UP"
         "Maestro" -> "MSTR"
         "" -> "CARD"
-        else -> network.take(4).uppercase()
+        else -> network.take(4).uppercase(java.util.Locale.ROOT)
     }
 
     fun maskKeyPreview(value: String): String {
         val clean = value.trim().replace(Regex("\\s+"), " ")
         if (clean.isEmpty()) return "Empty"
-        if (clean.length <= 8) return "•••• ••••"
-        val head = clean.take(minOf(4, clean.length / 4))
-        val tail = clean.takeLast(4)
-        return "$head•••$tail"
+        if (clean.length <= 12) return "•••• ••••"
+        return "•••• •••• ${clean.takeLast(4)}"
     }
 
     fun noteTitleAndBody(text: String): Pair<String, String> {
@@ -528,9 +551,9 @@ object CardHelpers {
             .removePrefix("www.")
     }
 
-    /** Token-based AND matching so "sapphire 0366" never matches unrelated cards (M13). */
+    /** Token-based AND matching; NEVER indexes CVV, PIN, or key prefix secrets. */
     fun matchesSearch(item: VaultItem, query: String): Boolean {
-        val q = query.trim().lowercase()
+        val q = query.trim().lowercase(java.util.Locale.ROOT)
         if (q.isEmpty()) return true
         val tokens = q.split(Regex("\\s+")).filter { it.isNotEmpty() }
 
@@ -547,15 +570,15 @@ object CardHelpers {
                 item.label, item.pinApp, item.notes,
                 bank?.fullName.orEmpty(), bank?.shortName.orEmpty(),
             )
-            ItemType.KEY -> listOf(item.label, item.notes, item.value.take(6), item.value.takeLast(4))
+            ItemType.KEY -> listOf(item.label, item.notes)
             ItemType.NOTE -> listOf(item.text)
-        }.map { it.lowercase() }
+        }.map { it.lowercase(java.util.Locale.ROOT) }
 
         val cardDigits = if (item.type == ItemType.CARD) digitsOnly(item.number) else ""
 
         return tokens.all { tok ->
             if (textFields.any { it.contains(tok) }) return@all true
-            if (item.type == ItemType.CARD && Regex("^[\\d\\-•*]+$").matches(tok)) {
+            if (item.type == ItemType.CARD && DIGITS_TOKEN_RX.matches(tok)) {
                 val tokDigits = digitsOnly(tok)
                 if (tokDigits.length >= 3 && cardDigits.contains(tokDigits)) return@all true
             }

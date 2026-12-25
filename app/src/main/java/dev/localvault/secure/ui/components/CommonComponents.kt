@@ -749,15 +749,22 @@ fun VaultSnackbarBanner(toast: ToastState, modifier: Modifier = Modifier) {
     }
 }
 
-/** Applies FLAG_SECURE (when enabled) and tapjacking protection to AlertDialog / ModalBottomSheet child windows. */
+/** Applies FLAG_SECURE (when enabled or forced), setHideOverlayWindows (API 31+), autofill exclusion, and tapjacking protection to dialog/sheet windows. */
 @Composable
-fun SecureDialogWindow(blockScreenshots: Boolean) {
+fun SecureDialogWindow(blockScreenshots: Boolean, forceSecure: Boolean = false) {
     val view = androidx.compose.ui.platform.LocalView.current
     androidx.compose.runtime.SideEffect {
-        view.rootView.filterTouchesWhenObscured = true
+        val root = view.rootView
+        root.filterTouchesWhenObscured = true
+        root.importantForAutofill = android.view.View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
         val window = (view.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window
         if (window != null) {
-            if (blockScreenshots) {
+            window.decorView.filterTouchesWhenObscured = true
+            window.decorView.importantForAutofill = android.view.View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+                runCatching { window.setHideOverlayWindows(true) }
+            }
+            if (blockScreenshots || forceSecure) {
                 window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
             } else {
                 window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)

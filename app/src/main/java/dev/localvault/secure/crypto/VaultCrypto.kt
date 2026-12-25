@@ -20,12 +20,16 @@ import javax.crypto.spec.SecretKeySpec
 const val VAULT_FORMAT = "secure-vault-v1"
 const val VAULT_VERSION = 1
 const val BIO_KEY_ALIAS = "secure_vault_bio_kek_v1"
+const val BIO_KEY_PREFIX = "secure_vault_bio_kek_"
+private val SAFE_BIO_ALIAS_REGEX = Regex("^secure_vault_bio_kek_[a-zA-Z0-9_]{1,40}$")
+private val STEP_UP_PIN_DOMAIN_V2 = "vellum-stepup-pin-v1".toByteArray(StandardCharsets.UTF_8)
 
 // OWASP 2025/2026 baseline for Argon2id (46 MiB, t=2, p=1)
 const val DEFAULT_ARGON2_MEMORY_KIB = 47_104
 const val DEFAULT_ARGON2_ITERATIONS = 2
 const val DEFAULT_ARGON2_PARALLELISM = 1
 
+private const val MAX_JSON_DEPTH = 32
 private const val DEK_BYTES = 32
 private const val SALT_BYTES = 32
 private const val GCM_IV_BYTES = 12
@@ -64,7 +68,8 @@ class PayloadDecryptionException(cause: Throwable) : Exception("Vault payload de
 
 /**
  * Pure platform-JCA AES-256-GCM envelope encryption + BouncyCastle Argon2id KDF.
- * Enforces strict parameter bounds in decodeEnvelope() to block KDF DoS / OOM attacks (H9).
+ * Enforces mobile-safe KDF bounds, JSON nesting depth cap, exact slot sizes,
+ * and explicit domain separation on Step-Up 6-digit PINs.
  */
 object VaultCrypto {
     private val rng = SecureRandom()
@@ -72,6 +77,45 @@ object VaultCrypto {
     fun randomBytes(length: Int): ByteArray = ByteArray(length).also { rng.nextBytes(it) }
     fun encodeB64(bytes: ByteArray): String = Base64.getEncoder().encodeToString(bytes)
     fun decodeB64(b64: String): ByteArray = Base64.getDecoder().decode(b64)
+
+    fun isValidBioAlias(alias: String): Boolean = alias == BIO_KEY_ALIAS || SAFE_BIO_ALIAS_REGEX.matches(alias)
+
+    fun generateBioKeyAlias(): String {
+        val bytes = randomBytes(8)
+        val hex = bytes.joinToString("") { "%02x".format(it) }
+        Arrays.fill(bytes, 0.toByte())
+        return "${BIO_KEY_PREFIX}$hex"
+    }
+
+    /** Fast streaming check preventing deeply nested JSON StackOverflowError before org.json parsing. */
+    fun checkJsonDepth(raw: String, maxDepth: Int = MAX_JSON_DEPTH) {
+        var depth = 0
+        var inString = false
+        var escaped = false
+        for (i in 0 until raw.length) {
+            val c = raw[i]
+            if (inString) {
+                if (escaped) {
+                    escaped = false
+                } else if (c == '\\') {
+                    escaped = true
+                } else if (c == '"') {
+                    inString = false
+                }
+            } else {
+                when (c) {
+                    '"' -> inString = true
+                    '{', '[' -> {
+                        depth += 1
+                        if (depth > maxDepth) throw IllegalArgumentException("JSON nesting exceeds safe limit.")
+                    }
+                    '}', ']' -> {
+                        if (depth > 0) depth -= 1
+                    }
+                }
+            }
+        }
+    }
 
     fun passwordAad(kdf: KdfParams): ByteArray =
         "$VAULT_FORMAT|pw|${kdf.algorithm}|${kdf.saltB64}|${kdf.memoryKiB}|${kdf.iterations}|${kdf.parallelism}"
@@ -93,19 +137,23 @@ object VaultCrypto {
 
     fun validateKdfParams(kdf: KdfParams) {
         val salt = decodeB64(kdf.saltB64)
-        require(salt.size in 16..64) { "Invalid salt length: ${salt.size}" }
-        when (kdf.algorithm) {
-            "argon2id" -> {
-                require(kdf.memoryKiB in 8_192..262_144) { "Unsafe Argon2id memoryKiB: ${kdf.memoryKiB}" }
-                require(kdf.iterations in 1..20) { "Unsafe Argon2id iterations: ${kdf.iterations}" }
-                require(kdf.parallelism in 1..8) { "Unsafe Argon2id parallelism: ${kdf.parallelism}" }
+        try {
+            require(salt.size in 16..64) { "Invalid salt length: ${salt.size}" }
+            when (kdf.algorithm) {
+                "argon2id" -> {
+                    require(kdf.memoryKiB in 8_192..98_304) { "Unsafe Argon2id memoryKiB: ${kdf.memoryKiB}" }
+                    require(kdf.iterations in 1..10) { "Unsafe Argon2id iterations: ${kdf.iterations}" }
+                    require(kdf.parallelism in 1..4) { "Unsafe Argon2id parallelism: ${kdf.parallelism}" }
+                    require(kdf.memoryKiB.toLong() * kdf.iterations.toLong() <= 524_288L) { "Argon2id cost exceeds safe mobile limit" }
+                }
+                "pbkdf2-sha256" -> {
+                    require(kdf.iterations in 100_000..1_200_000) { "Unsafe PBKDF2 iterations: ${kdf.iterations}" }
+                }
+                else -> throw IllegalArgumentException("Unsupported KDF algorithm: ${kdf.algorithm}")
             }
-            "pbkdf2-sha256" -> {
-                require(kdf.iterations in 10_000..5_000_000) { "Unsafe PBKDF2 iterations: ${kdf.iterations}" }
-            }
-            else -> throw IllegalArgumentException("Unsupported KDF algorithm: ${kdf.algorithm}")
+        } finally {
+            Arrays.fill(salt, 0.toByte())
         }
-        Arrays.fill(salt, 0.toByte())
     }
 
     fun deriveKek(passphrase: CharArray, kdf: KdfParams): ByteArray {
@@ -132,9 +180,12 @@ object VaultCrypto {
             }
             "pbkdf2-sha256" -> {
                 val spec = PBEKeySpec(passphrase, salt, kdf.iterations, DEK_BYTES * 8)
+                var secretKeyBytes: ByteArray? = null
                 try {
-                    SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded
+                    secretKeyBytes = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded
+                    return secretKeyBytes.copyOf()
                 } finally {
+                    secretKeyBytes?.let { Arrays.fill(it, 0.toByte()) }
                     spec.clearPassword()
                     Arrays.fill(salt, 0.toByte())
                 }
@@ -164,6 +215,7 @@ object VaultCrypto {
         plaintextPayload: ByteArray,
         kdf: KdfParams = defaultArgon2Kdf(),
     ): Pair<VaultEnvelope, ByteArray> {
+        require(kdf.algorithm == "argon2id") { "New envelopes must use Argon2id." }
         val dek = randomBytes(DEK_BYTES)
         val kek = deriveKek(passphrase, kdf)
         try {
@@ -226,29 +278,34 @@ object VaultCrypto {
         }
     }
 
-    /** Hashes a 6-digit Step-Up Security PIN using Argon2id (domain-separated via random 32-byte salt). */
+    /** Hashes a 6-digit Step-Up Security PIN using Argon2id with domain separation on v2+. */
     fun hashStepUpPin(
         pin: CharArray,
         salt: ByteArray,
         memoryKiB: Int = 16_384,
         iterations: Int = 2,
         parallelism: Int = 1,
+        version: Int = 2,
     ): ByteArray {
         require(salt.size in 16..64) { "Invalid step-up PIN salt length" }
-        require(memoryKiB in 8_192..262_144) { "Unsafe Argon2id memoryKiB" }
-        require(iterations in 1..20) { "Unsafe Argon2id iterations" }
-        require(parallelism in 1..8) { "Unsafe Argon2id parallelism" }
+        require(memoryKiB in 8_192..98_304) { "Unsafe Argon2id memoryKiB" }
+        require(iterations in 1..10) { "Unsafe Argon2id iterations" }
+        require(parallelism in 1..4) { "Unsafe Argon2id parallelism" }
+        require(memoryKiB.toLong() * iterations.toLong() <= 524_288L) { "Argon2id cost exceeds safe mobile limit" }
+        require(version in 1..2) { "Unsupported step-up PIN hash version" }
         val utf8 = charsToUtf8(pin)
         return try {
-            val params = Argon2Parameters.Builder(Argon2Parameters.ARGON2_id)
+            val builder = Argon2Parameters.Builder(Argon2Parameters.ARGON2_id)
                 .withVersion(Argon2Parameters.ARGON2_VERSION_13)
                 .withMemoryAsKB(memoryKiB)
                 .withIterations(iterations)
                 .withParallelism(parallelism)
                 .withSalt(salt)
-                .build()
+            if (version >= 2) {
+                builder.withAdditional(STEP_UP_PIN_DOMAIN_V2)
+            }
             val generator = Argon2BytesGenerator()
-            generator.init(params)
+            generator.init(builder.build())
             ByteArray(DEK_BYTES).also { out -> generator.generateBytes(utf8, out) }
         } finally {
             Arrays.fill(utf8, 0.toByte())
@@ -257,30 +314,46 @@ object VaultCrypto {
 
     fun isSixDigitAsciiPin(pin: CharArray): Boolean = pin.size == 6 && pin.all { it in '0'..'9' }
 
+    private val COMMON_SIX_DIGIT_PINS = setOf(
+        "112233", "223344", "159753", "258025", "147258", "090909", "102030", "131313", "696969",
+    )
+
+    fun isStrongSixDigitPin(pin: CharArray): Boolean {
+        if (!isSixDigitAsciiPin(pin)) return false
+        if (pin.all { it == pin[0] }) return false
+        val asc = (1 until 6).all { pin[it] - pin[it - 1] == 1 }
+        val desc = (1 until 6).all { pin[it - 1] - pin[it] == 1 }
+        if (asc || desc) return false
+        if (pin[0] == pin[2] && pin[2] == pin[4] && pin[1] == pin[3] && pin[3] == pin[5]) return false
+        if (pin[0] == pin[3] && pin[1] == pin[4] && pin[2] == pin[5]) return false
+        val str = String(pin)
+        return str !in COMMON_SIX_DIGIT_PINS
+    }
+
     fun createStepUpPinConfig(pin: CharArray): StepUpPinConfig {
         require(isSixDigitAsciiPin(pin)) { "Security PIN must be exactly 6 digits." }
+        require(isStrongSixDigitPin(pin)) { "Choose a less predictable 6-digit PIN (avoid repeating or sequential digits)." }
         val salt = randomBytes(SALT_BYTES)
-        val hash = try {
-            hashStepUpPin(pin, salt)
-        } finally {
-            // keep salt until encoded
-        }
+        var hash: ByteArray? = null
         return try {
+            hash = hashStepUpPin(pin, salt, version = 2)
             StepUpPinConfig(
                 saltB64 = encodeB64(salt),
                 hashB64 = encodeB64(hash),
                 memoryKiB = 16_384,
                 iterations = 2,
                 parallelism = 1,
+                version = 2,
             )
         } finally {
             Arrays.fill(salt, 0.toByte())
-            Arrays.fill(hash, 0.toByte())
+            hash?.let { Arrays.fill(it, 0.toByte()) }
         }
     }
 
     fun verifyStepUpPin(pin: CharArray, config: StepUpPinConfig): Boolean {
         if (!isSixDigitAsciiPin(pin)) return false
+        if (config.version !in 1..2) return false
         val salt = runCatching { decodeB64(config.saltB64) }.getOrNull() ?: return false
         val expected = runCatching { decodeB64(config.hashB64) }.getOrNull() ?: run {
             Arrays.fill(salt, 0.toByte())
@@ -291,14 +364,18 @@ object VaultCrypto {
             Arrays.fill(expected, 0.toByte())
             return false
         }
-        if (config.memoryKiB !in 8_192..262_144 || config.iterations !in 1..20 || config.parallelism !in 1..8) {
+        if (config.memoryKiB !in 8_192..98_304 ||
+            config.iterations !in 1..10 ||
+            config.parallelism !in 1..4 ||
+            config.memoryKiB.toLong() * config.iterations.toLong() > 524_288L
+        ) {
             Arrays.fill(salt, 0.toByte())
             Arrays.fill(expected, 0.toByte())
             return false
         }
         var actual: ByteArray? = null
         return try {
-            actual = hashStepUpPin(pin, salt, config.memoryKiB, config.iterations, config.parallelism)
+            actual = hashStepUpPin(pin, salt, config.memoryKiB, config.iterations, config.parallelism, config.version)
             MessageDigest.isEqual(actual, expected)
         } catch (_: Exception) {
             false
@@ -325,13 +402,17 @@ object VaultCrypto {
     }
 
     fun wrapDekWithBiometricCipher(dek: ByteArray, cipher: Cipher, alias: String = BIO_KEY_ALIAS): WrappedSlot {
+        require(isValidBioAlias(alias)) { "Invalid biometric key alias" }
+        val iv = cipher.iv ?: throw IllegalStateException("Biometric cipher missing IV")
+        require(iv.size == GCM_IV_BYTES) { "Invalid biometric GCM IV size" }
         cipher.updateAAD(biometricAad(alias))
         val wrapped = cipher.doFinal(dek)
-        return WrappedSlot(encodeB64(cipher.iv), encodeB64(wrapped), alias)
+        return WrappedSlot(encodeB64(iv), encodeB64(wrapped), alias)
     }
 
     fun unwrapDekWithBiometricCipher(slot: WrappedSlot, cipher: Cipher): ByteArray {
         val alias = slot.keyAlias ?: BIO_KEY_ALIAS
+        require(isValidBioAlias(alias)) { "Invalid biometric key alias" }
         cipher.updateAAD(biometricAad(alias))
         return cipher.doFinal(decodeB64(slot.wrappedDekB64))
     }
@@ -343,7 +424,9 @@ object VaultCrypto {
     ): Pair<VaultEnvelope, ByteArray> = createEnvelope(newPassphrase, plaintextPayload, kdf)
 
     fun isEncryptedEnvelope(rawJson: String): Boolean = try {
-        val obj = JSONObject(rawJson.trim())
+        val trimmed = rawJson.trim()
+        checkJsonDepth(trimmed)
+        val obj = JSONObject(trimmed)
         obj.optString("format") == VAULT_FORMAT && obj.has("passwordSlot") && obj.has("payload")
     } catch (_: Exception) {
         false
@@ -385,7 +468,9 @@ object VaultCrypto {
     }
 
     fun decodeEnvelope(rawJson: String): VaultEnvelope {
-        val root = JSONObject(rawJson.trim())
+        val trimmed = rawJson.trim()
+        checkJsonDepth(trimmed)
+        val root = JSONObject(trimmed)
         val format = root.getString("format")
         require(format == VAULT_FORMAT) { "Unrecognized vault format: $format" }
         val version = root.getInt("version")
@@ -405,19 +490,23 @@ object VaultCrypto {
         val pwIvB64 = pwObj.getString("ivB64")
         val pwWrappedB64 = pwObj.getString("wrappedDekB64")
         require(decodeB64(pwIvB64).size == GCM_IV_BYTES) { "Invalid password slot IV size" }
-        require(decodeB64(pwWrappedB64).size >= DEK_BYTES + 16) { "Invalid wrapped DEK size" }
+        require(decodeB64(pwWrappedB64).size == DEK_BYTES + 16) { "Invalid wrapped DEK size" }
 
         val bioSlot = root.optJSONObject("biometricSlot")?.let { bObj ->
             val alias = bObj.optString("keyAlias", BIO_KEY_ALIAS).ifBlank { BIO_KEY_ALIAS }
-            require(alias == BIO_KEY_ALIAS) { "Unexpected biometric key alias" }
+            require(isValidBioAlias(alias)) { "Unexpected biometric key alias" }
             val bioIvB64 = bObj.getString("ivB64")
+            val bioWrappedB64 = bObj.getString("wrappedDekB64")
             require(decodeB64(bioIvB64).size == GCM_IV_BYTES) { "Invalid biometric slot IV size" }
-            WrappedSlot(bioIvB64, bObj.getString("wrappedDekB64"), alias)
+            require(decodeB64(bioWrappedB64).size == DEK_BYTES + 16) { "Invalid biometric wrapped DEK size" }
+            WrappedSlot(bioIvB64, bioWrappedB64, alias)
         }
 
         val pObj = root.getJSONObject("payload")
         val pIvB64 = pObj.getString("ivB64")
+        val pCtB64 = pObj.getString("ciphertextB64")
         require(decodeB64(pIvB64).size == GCM_IV_BYTES) { "Invalid payload IV size" }
+        require(decodeB64(pCtB64).size >= 16) { "Invalid payload ciphertext size" }
 
         return VaultEnvelope(
             format = format,
@@ -425,7 +514,7 @@ object VaultCrypto {
             kdf = kdf,
             passwordSlot = WrappedSlot(pwIvB64, pwWrappedB64),
             biometricSlot = bioSlot,
-            payload = EncryptedPayload(pIvB64, pObj.getString("ciphertextB64")),
+            payload = EncryptedPayload(pIvB64, pCtB64),
             updatedAt = if (root.isNull("updatedAt")) Instant.now().toString() else root.optString("updatedAt", Instant.now().toString()),
         )
     }

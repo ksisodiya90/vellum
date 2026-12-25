@@ -118,7 +118,9 @@ import dev.localvault.secure.crypto.BiometricResult
 import dev.localvault.secure.crypto.BiometricVaultHelper
 import dev.localvault.secure.crypto.PasswordGenerator
 import dev.localvault.secure.crypto.SecurityAudit
+import dev.localvault.secure.crypto.VaultCrypto
 import dev.localvault.secure.model.CardHelpers
+import dev.localvault.secure.model.ConflictMode
 import dev.localvault.secure.model.ExportFormat
 import dev.localvault.secure.model.ItemType
 import dev.localvault.secure.model.ParsedCardPaste
@@ -128,6 +130,7 @@ import dev.localvault.secure.ui.components.ExpressiveSegmentedControl
 import dev.localvault.secure.ui.components.SecureDialogWindow
 import dev.localvault.secure.ui.components.StrengthMeterBar
 import dev.localvault.secure.ui.components.VaultSnackbarBanner
+import dev.localvault.secure.ui.components.VellumAppIcon
 import dev.localvault.secure.ui.screens.BackupScreen
 import dev.localvault.secure.ui.screens.CardScannerScreen
 import dev.localvault.secure.ui.screens.CorruptVaultRecoveryScreen
@@ -140,15 +143,19 @@ import dev.localvault.secure.ui.screens.UnlockVaultScreen
 import dev.localvault.secure.ui.theme.ExpressiveMotion
 import dev.localvault.secure.ui.theme.LocalVaultExtraColors
 import dev.localvault.secure.ui.theme.SecureVaultTheme
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.SecureFlagPolicy
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
+import java.nio.ByteBuffer
+import java.nio.charset.CodingErrorAction
 import java.time.LocalDate
 import java.util.Arrays
 
-private const val MAX_IMPORT_BYTES = 16 * 1024 * 1024 // 16 MiB bound (fixes H9)
+private const val MAX_IMPORT_BYTES = 16 * 1024 * 1024 // 16 MiB bound
 
 private enum class SecureTab(
     val label: String,
@@ -162,6 +169,7 @@ private enum class SecureTab(
 }
 
 private enum class AuthDialogKind {
+    ENCRYPTED_EXPORT_REAUTH,
     ENCRYPTED_EXPORT_PASS,
     PLAIN_EXPORT_REAUTH,
     IMPORT_DECRYPT_PASS,
@@ -202,6 +210,7 @@ fun SecureVaultApp(
     var authDialog by remember { mutableStateOf<AuthDialogKind?>(null) }
     var pendingExportFormat by remember { mutableStateOf(ExportFormat.SECURE_VAULT_ENC) }
     var lockoutRemainingMs by remember { mutableLongStateOf(vm.remainingLockoutMs()) }
+    var privacyCoverVisible by remember { mutableStateOf(false) }
 
     // Step-up Reveal Lock UI state (for CVV, Card PIN, standalone PIN & Security PIN management)
     var showStepUpDialog by remember { mutableStateOf(false) }
@@ -210,7 +219,7 @@ fun SecureVaultApp(
     var stepUpLockoutMs by remember { mutableLongStateOf(0L) }
     var showSetStepUpPinDialog by remember { mutableStateOf(false) }
 
-    // Clear all transient unlocked UI state whenever vault locks, resets, or errors (H4!)
+    // Clear all transient unlocked UI state (including stale toast) whenever vault locks, resets, or errors.
     LaunchedEffect(ui.loadState) {
         if (ui.loadState != VaultLoadState.Unlocked) {
             scannerOpen = false
@@ -225,6 +234,7 @@ fun SecureVaultApp(
             showStepUpDialog = false
             showSetStepUpPinDialog = false
             pendingStepUpAction = null
+            lastToast = null
             searchQuery = ""
             activeFilter = null
             favoritesOnly = false
@@ -241,7 +251,7 @@ fun SecureVaultApp(
     }
 
     // Drive Step-Up 6-digit PIN cooldown countdown monotonically
-    LaunchedEffect(showStepUpDialog, ui.stepUpError) {
+    LaunchedEffect(showStepUpDialog, ui.stepUpError, ui.prefs.stepUpLockoutUntilEpochMs, ui.prefs.stepUpLockoutUntilElapsedMs) {
         while (showStepUpDialog) {
             val rem = vm.remainingStepUpLockoutMs()
             stepUpLockoutMs = rem
@@ -250,7 +260,7 @@ fun SecureVaultApp(
         }
     }
 
-    // Drive UnlockVaultScreen countdown from monotonic elapsedRealtime() (H5!)
+    // Drive UnlockVaultScreen countdown from monotonic elapsedRealtime()
     LaunchedEffect(ui.loadState, ui.prefs.lockoutUntilEpochMs, ui.prefs.lockoutUntilElapsedMs) {
         while (ui.loadState == VaultLoadState.Locked) {
             val rem = vm.remainingLockoutMs()
@@ -260,10 +270,17 @@ fun SecureVaultApp(
         }
     }
 
-    // Lifecycle hook for background auto-lock + clipboard clear + posture refresh
+    // Lifecycle hook: ON_PAUSE privacy veil + immediate hide; ON_STOP auto-lock + clipboard clear; ON_START retry clear
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
+                Lifecycle.Event.ON_PAUSE -> {
+                    privacyCoverVisible = true
+                    vm.hideAllSecrets()
+                }
+                Lifecycle.Event.ON_RESUME -> {
+                    privacyCoverVisible = false
+                }
                 Lifecycle.Event.ON_STOP -> vm.onAppBackground()
                 Lifecycle.Event.ON_START -> vm.onAppForeground()
                 else -> Unit
@@ -309,10 +326,12 @@ fun SecureVaultApp(
         ActivityResultContracts.OpenDocument()
     ) { uri: Uri? ->
         if (uri != null) {
+            val gen = vm.currentSessionGen()
             scope.launch(Dispatchers.IO) {
+                var rawBytes: ByteArray? = null
                 try {
                     val name = queryDisplayName(context, uri) ?: "backup.json"
-                    val rawBytes = context.contentResolver.openInputStream(uri)?.use { input ->
+                    rawBytes = context.contentResolver.openInputStream(uri)?.use { input ->
                         val out = ByteArrayOutputStream()
                         val buf = ByteArray(8192)
                         var total = 0
@@ -325,12 +344,19 @@ fun SecureVaultApp(
                         }
                         out.toByteArray()
                     } ?: throw IllegalArgumentException("Could not read file.")
-                    val rawText = String(rawBytes, Charsets.UTF_8)
+                    val decoder = Charsets.UTF_8.newDecoder()
+                        .onMalformedInput(CodingErrorAction.REPORT)
+                        .onUnmappableCharacter(CodingErrorAction.REPORT)
+                    val rawText = decoder.decode(ByteBuffer.wrap(rawBytes)).toString()
                     withContext(Dispatchers.Main) {
-                        vm.stageImportFile(name, rawText) { authDialog = AuthDialogKind.IMPORT_DECRYPT_PASS }
+                        vm.stageImportFile(name, rawText, expectedGen = gen) { authDialog = AuthDialogKind.IMPORT_DECRYPT_PASS }
                     }
-                } catch (e: Exception) {
+                } catch (e: IllegalArgumentException) {
                     vm.clipboard.showToast("Import failed", e.message ?: "Invalid file")
+                } catch (_: Exception) {
+                    vm.clipboard.showToast("Import failed", "File is not valid UTF-8 text or could not be read.")
+                } finally {
+                    rawBytes?.let { Arrays.fill(it, 0.toByte()) }
                 }
             }
         }
@@ -339,9 +365,10 @@ fun SecureVaultApp(
     fun enrollBiometric() {
         val dekCopy = vm.getActiveDekCopy() ?: return
         val gen = vm.currentSessionGen()
+        val dekGen = vm.currentDekGen()
         BiometricVaultHelper.enrollBiometric(activity, dekCopy) { result ->
             when (result) {
-                is BiometricResult.Enrolled -> vm.onBiometricEnrolled(result.slot, gen)
+                is BiometricResult.Enrolled -> vm.onBiometricEnrolled(result.slot, gen, dekGen)
                 BiometricResult.Cancelled -> Unit
                 is BiometricResult.Error -> vm.clipboard.showToast("Biometric setup failed", result.message, durationMs = 3200L)
                 else -> Unit
@@ -600,7 +627,7 @@ fun SecureVaultApp(
                                         onExportEncryptedClick = {
                                             pendingExportFormat = ExportFormat.SECURE_VAULT_ENC
                                             vm.clearDialogError()
-                                            authDialog = AuthDialogKind.ENCRYPTED_EXPORT_PASS
+                                            authDialog = AuthDialogKind.ENCRYPTED_EXPORT_REAUTH
                                         },
                                         onExportFormatClick = { fmt ->
                                             pendingExportFormat = fmt
@@ -609,9 +636,26 @@ fun SecureVaultApp(
                                         },
                                         onPickImportClick = {
                                             vm.suppressNextAutoLockForSaf()
-                                            importLauncher.launch(arrayOf("*/*"))
+                                            runCatching { importLauncher.launch(arrayOf("*/*")) }
+                                                .onFailure { vm.clipboard.showToast("Import unavailable", "No document picker found.") }
                                         },
-                                        onConfirmMerge = vm::confirmMerge,
+                                        onConfirmMerge = { mode ->
+                                            val preview = ui.mergePreview
+                                            val existingById = ui.items.associateBy { it.id }
+                                            val touchesProtected = preview?.incomingItems?.any { inc ->
+                                                val cur = existingById[inc.id]
+                                                cur != null && cur.type == inc.type &&
+                                                    (cur.cvv.isNotBlank() || cur.pin.isNotBlank()) &&
+                                                    (mode == ConflictMode.OVERWRITE || inc.cvv != cur.cvv || inc.pin != cur.pin)
+                                            } == true
+                                            if (touchesProtected) {
+                                                requestStepUp("Confirm overwriting protected card/PIN entries") {
+                                                    vm.confirmMerge(mode)
+                                                }
+                                            } else {
+                                                vm.confirmMerge(mode)
+                                            }
+                                        },
                                         onCancelMerge = vm::cancelMerge,
                                     )
                                 }
@@ -773,8 +817,9 @@ fun SecureVaultApp(
                     if (offerBioAfterCreate) {
                         AlertDialog(
                             onDismissRequest = { offerBioAfterCreate = false },
+                            properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
                             icon = {
-                                SecureDialogWindow(ui.prefs.blockScreenshots)
+                                SecureDialogWindow(ui.prefs.blockScreenshots, forceSecure = true)
                                 Icon(Icons.Rounded.Fingerprint, null, modifier = Modifier.size(32.dp))
                             },
                             title = { Text("Enable biometric unlock?") },
@@ -811,8 +856,15 @@ fun SecureVaultApp(
                                 editorOpen = false; editingItem = null; prefillScan = null; prefillPassword = null
                             },
                             onDelete = { removed ->
-                                vm.deleteItemWithUndo(removed)
-                                editorOpen = false; editingItem = null; prefillScan = null; prefillPassword = null
+                                if (removed.cvv.isNotBlank() || removed.pin.isNotBlank()) {
+                                    requestStepUp("Delete protected ${removed.type.singular.lowercase()}") {
+                                        vm.deleteItemWithUndo(removed)
+                                        editorOpen = false; editingItem = null; prefillScan = null; prefillPassword = null
+                                    }
+                                } else {
+                                    vm.deleteItemWithUndo(removed)
+                                    editorOpen = false; editingItem = null; prefillScan = null; prefillPassword = null
+                                }
                             },
                         )
                     }
@@ -850,7 +902,13 @@ fun SecureVaultApp(
                                                     act?.invoke()
                                                 }
                                             }
-                                            BiometricResult.KeyInvalidated -> vm.onBiometricKeyInvalidated()
+                                            BiometricResult.KeyInvalidated -> {
+                                                vm.onBiometricKeyInvalidated()
+                                                vm.clipboard.showToast("Biometric invalidated", "Use your PIN or master passphrase.", durationMs = 2800L)
+                                            }
+                                            is BiometricResult.Error -> {
+                                                vm.clipboard.showToast("Biometric unavailable", result.message, durationMs = 2800L)
+                                            }
                                             else -> Unit
                                         }
                                     }
@@ -914,13 +972,24 @@ fun SecureVaultApp(
                             },
                             onConfirm = { first, second ->
                                 when (kind) {
+                                    AuthDialogKind.ENCRYPTED_EXPORT_REAUTH -> vm.verifyMasterForEncryptedExport(first) {
+                                        authDialog = AuthDialogKind.ENCRYPTED_EXPORT_PASS
+                                    }
                                     AuthDialogKind.ENCRYPTED_EXPORT_PASS -> vm.prepareEncryptedExport(first) { fmt ->
                                         authDialog = null
-                                        exportLauncher.launch("vellum-${LocalDate.now()}.${fmt.extension}")
+                                        runCatching { exportLauncher.launch("vellum-${LocalDate.now()}.${fmt.extension}") }
+                                            .onFailure {
+                                                vm.consumeStagedExport()?.first?.let { b -> Arrays.fill(b, 0.toByte()) }
+                                                vm.clipboard.showToast("Export unavailable", "No document saver found.")
+                                            }
                                     }
                                     AuthDialogKind.PLAIN_EXPORT_REAUTH -> vm.verifyAndPreparePlainExport(pendingExportFormat, first) { fmt ->
                                         authDialog = null
-                                        exportLauncher.launch("vellum-${LocalDate.now()}.${fmt.extension}")
+                                        runCatching { exportLauncher.launch("vellum-${LocalDate.now()}.${fmt.extension}") }
+                                            .onFailure {
+                                                vm.consumeStagedExport()?.first?.let { b -> Arrays.fill(b, 0.toByte()) }
+                                                vm.clipboard.showToast("Export unavailable", "No document saver found.")
+                                            }
                                     }
                                     AuthDialogKind.IMPORT_DECRYPT_PASS -> vm.decryptStagedImport(first) {
                                         authDialog = null
@@ -931,6 +1000,17 @@ fun SecureVaultApp(
                                 }
                             },
                         )
+                    }
+
+                    if (privacyCoverVisible) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(cs.background),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            VellumAppIcon(size = 76.dp, cornerRadius = 24.dp, contentDescription = "Vellum protected")
+                        }
                     }
                 }
             }
@@ -1161,12 +1241,14 @@ private fun PassphraseActionDialog(
 
     val needsConfirm = kind == AuthDialogKind.ENCRYPTED_EXPORT_PASS || kind == AuthDialogKind.CHANGE_MASTER_PASS
     val title = when (kind) {
+        AuthDialogKind.ENCRYPTED_EXPORT_REAUTH -> "Verify master passphrase"
         AuthDialogKind.ENCRYPTED_EXPORT_PASS -> "Encrypt backup"
         AuthDialogKind.PLAIN_EXPORT_REAUTH -> "Verify master passphrase"
         AuthDialogKind.IMPORT_DECRYPT_PASS -> "Decrypt backup"
         AuthDialogKind.CHANGE_MASTER_PASS -> "Change master passphrase"
     }
     val desc = when (kind) {
+        AuthDialogKind.ENCRYPTED_EXPORT_REAUTH -> "Confirm your master passphrase before exporting an encrypted backup."
         AuthDialogKind.ENCRYPTED_EXPORT_PASS -> "Choose a passphrase for this exported backup file (8+ chars)."
         AuthDialogKind.PLAIN_EXPORT_REAUTH -> "Confirm your master passphrase before exporting unencrypted ${exportFormat.label}."
         AuthDialogKind.IMPORT_DECRYPT_PASS -> "Enter the passphrase used to encrypt this backup."
@@ -1186,13 +1268,19 @@ private fun PassphraseActionDialog(
             }
             else -> if (first.isEmpty()) { localError = "Enter your passphrase."; return }
         }
-        onConfirm(first.toCharArray(), if (kind == AuthDialogKind.CHANGE_MASTER_PASS) second.toCharArray() else null)
+        val fChars = first.toCharArray()
+        val sChars = if (kind == AuthDialogKind.CHANGE_MASTER_PASS) second.toCharArray() else null
+        first = ""
+        second = ""
+        confirm = ""
+        onConfirm(fChars, sChars)
     }
 
     AlertDialog(
         onDismissRequest = { if (!busy) onDismiss() },
+        properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
         title = {
-            SecureDialogWindow(blockScreenshots)
+            SecureDialogWindow(blockScreenshots, forceSecure = true)
             Text(title, fontWeight = FontWeight.Bold)
         },
         text = {
@@ -1201,7 +1289,15 @@ private fun PassphraseActionDialog(
                 OutlinedTextField(
                     value = first,
                     onValueChange = { first = it; localError = null },
-                    label = { Text(if (kind == AuthDialogKind.CHANGE_MASTER_PASS) "Current passphrase" else "Passphrase") },
+                    label = {
+                        Text(
+                            when (kind) {
+                                AuthDialogKind.CHANGE_MASTER_PASS -> "Current passphrase"
+                                AuthDialogKind.ENCRYPTED_EXPORT_REAUTH, AuthDialogKind.PLAIN_EXPORT_REAUTH -> "Master passphrase"
+                                else -> "Passphrase"
+                            }
+                        )
+                    },
                     visualTransformation = if (showPass) VisualTransformation.None else PasswordVisualTransformation(),
                     trailingIcon = {
                         IconButton(onClick = { showPass = !showPass }) { Icon(if (showPass) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility, contentDescription = "Toggle visibility") }
@@ -1314,8 +1410,9 @@ private fun StepUpAuthDialog(
 
     AlertDialog(
         onDismissRequest = { if (!busy) onDismiss() },
+        properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
         icon = {
-            SecureDialogWindow(blockScreenshots)
+            SecureDialogWindow(blockScreenshots, forceSecure = true)
             Icon(Icons.Rounded.Lock, contentDescription = null, modifier = Modifier.size(28.dp))
         },
         title = { Text("Verify identity", fontWeight = FontWeight.Bold) },
@@ -1361,7 +1458,7 @@ private fun StepUpAuthDialog(
                         },
                         visualTransformation = PasswordVisualTransformation(),
                         textStyle = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 18.sp, letterSpacing = 4.sp),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword, imeAction = ImeAction.Done),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword, autoCorrectEnabled = false, imeAction = ImeAction.Done),
                         keyboardActions = KeyboardActions(onDone = { if (!busy) submit() }),
                         singleLine = true,
                         shape = RoundedCornerShape(16.dp),
@@ -1442,6 +1539,11 @@ private fun SetStepUpPinDialog(
         if (first.length != 6) { localError = "Enter exactly 6 digits."; return }
         if (first != confirm) { localError = "PIN entries do not match."; return }
         val chars = first.toCharArray()
+        if (!VaultCrypto.isStrongSixDigitPin(chars)) {
+            chars.fill('\u0000')
+            localError = "Avoid repeating or sequential PINs (e.g. 000000, 123456, 121212)."
+            return
+        }
         first = ""
         confirm = ""
         onSavePin(chars)
@@ -1449,15 +1551,16 @@ private fun SetStepUpPinDialog(
 
     AlertDialog(
         onDismissRequest = { if (!busy) onDismiss() },
+        properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
         icon = {
-            SecureDialogWindow(blockScreenshots)
+            SecureDialogWindow(blockScreenshots, forceSecure = true)
             Icon(Icons.Rounded.Pin, contentDescription = null, modifier = Modifier.size(28.dp))
         },
         title = { Text(if (isChanging) "Change 6-digit PIN" else "Create 6-digit PIN", fontWeight = FontWeight.Bold) },
         text = {
             Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    "Unlocks CVV & PIN reveals only (never the whole vault). Hashed with Argon2id inside vault.enc.json.",
+                    "Unlocks CVV & PIN reveals only (never the whole vault). Hashed with domain-separated Argon2id inside vault.enc.json.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -1468,7 +1571,7 @@ private fun SetStepUpPinDialog(
                     label = { Text("New 6-digit PIN") },
                     visualTransformation = PasswordVisualTransformation(),
                     textStyle = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 18.sp, letterSpacing = 4.sp),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword, imeAction = ImeAction.Next),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword, autoCorrectEnabled = false, imeAction = ImeAction.Next),
                     singleLine = true,
                     shape = RoundedCornerShape(16.dp),
                     modifier = Modifier.fillMaxWidth(),
@@ -1481,7 +1584,7 @@ private fun SetStepUpPinDialog(
                     isError = confirm.isNotEmpty() && confirm != first,
                     visualTransformation = PasswordVisualTransformation(),
                     textStyle = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 18.sp, letterSpacing = 4.sp),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword, imeAction = ImeAction.Done),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword, autoCorrectEnabled = false, imeAction = ImeAction.Done),
                     keyboardActions = KeyboardActions(onDone = { if (!busy) submit() }),
                     singleLine = true,
                     shape = RoundedCornerShape(16.dp),

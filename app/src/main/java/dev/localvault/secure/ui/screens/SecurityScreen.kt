@@ -124,8 +124,11 @@ fun SecurityScreen(
     if (showAutoWipeDialog) {
         AlertDialog(
             onDismissRequest = { showAutoWipeDialog = false },
+            properties = androidx.compose.ui.window.DialogProperties(
+                securePolicy = androidx.compose.ui.window.SecureFlagPolicy.SecureOn,
+            ),
             title = {
-                dev.localvault.secure.ui.components.SecureDialogWindow(prefs.blockScreenshots)
+                dev.localvault.secure.ui.components.SecureDialogWindow(prefs.blockScreenshots, forceSecure = true)
                 Text("Enable auto-wipe?")
             },
             text = { Text("After 10 wrong master passphrase attempts, this vault and its biometric key are permanently wiped. Keep an encrypted backup first.") },
@@ -141,11 +144,14 @@ fun SecurityScreen(
     if (showWipeConfirmDialog) {
         AlertDialog(
             onDismissRequest = { showWipeConfirmDialog = false },
+            properties = androidx.compose.ui.window.DialogProperties(
+                securePolicy = androidx.compose.ui.window.SecureFlagPolicy.SecureOn,
+            ),
             title = {
-                dev.localvault.secure.ui.components.SecureDialogWindow(prefs.blockScreenshots)
+                dev.localvault.secure.ui.components.SecureDialogWindow(prefs.blockScreenshots, forceSecure = true)
                 Text("Wipe vault permanently?")
             },
-            text = { Text("Deletes vault.enc.json and removes the Android Keystore biometric key. This cannot be undone.") },
+            text = { Text("Overwrites and deletes vault.enc.json and removes all Android Keystore biometric keys. This cannot be undone.") },
             confirmButton = {
                 Button(
                     onClick = { showWipeConfirmDialog = false; onResetVault() },
@@ -224,6 +230,22 @@ fun SecurityScreen(
                             onJumpToAuditItems(allIds)
                         }
                     }
+                    if (audit.weakPinItemIds.isNotEmpty()) {
+                        AuditFindingRow("${audit.weakPinItemIds.size} weak or predictable PIN(s)", false) {
+                            onJumpToAuditItems(audit.weakPinItemIds.toSet())
+                        }
+                    }
+                    if (audit.reusedPinGroups.isNotEmpty()) {
+                        val allPinIds = audit.reusedPinGroups.flatten().toSet()
+                        AuditFindingRow("${audit.reusedPinCount} items share ${audit.reusedPinGroups.size} reused PIN(s)", false) {
+                            onJumpToAuditItems(allPinIds)
+                        }
+                    }
+                    if (audit.insecureHttpLoginIds.isNotEmpty()) {
+                        AuditFindingRow("${audit.insecureHttpLoginIds.size} login(s) use insecure http:// URL", false) {
+                            onJumpToAuditItems(audit.insecureHttpLoginIds.toSet())
+                        }
+                    }
                     if (audit.expiredCardIds.isNotEmpty()) {
                         AuditFindingRow("${audit.expiredCardIds.size} expired card(s)", false) {
                             onJumpToAuditItems(audit.expiredCardIds.toSet())
@@ -235,7 +257,7 @@ fun SecurityScreen(
                         }
                     }
                     if (audit.issueCount == 0) {
-                        StatusLine(true, "No weak, reused, empty, or expiring items.")
+                        StatusLine(true, "No weak, reused, empty, insecure, or expiring items.")
                     }
                 }
             }

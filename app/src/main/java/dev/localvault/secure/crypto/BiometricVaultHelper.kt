@@ -14,8 +14,9 @@ import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 import java.security.KeyStore
 import java.security.MessageDigest
+import java.security.ProviderException
 import java.util.Arrays
-import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -44,33 +45,31 @@ sealed interface BiometricResult {
 
 /**
  * Hardened BiometricPrompt helper:
- * - Copies DEK before async prompt so concurrent lock cannot wrap zeroes (C2).
- * - Guards against overlapping prompts and unsafe FragmentManager state (M14).
- * - Reports accurate StrongBox / TEE / Software key security level (H10).
- * - Handles ERROR_LOCKOUT / ERROR_LOCKOUT_PERMANENT / ERROR_NO_BIOMETRICS cleanly.
+ * - Atomic single-integer prompt ownership (prevents overlapping prompts and stale unlock releases).
+ * - Non-destructive staging key alias during enrollment so existing biometric unlock survives cancel/error.
+ * - Strict StrongBox fallback only on StrongBoxUnavailableException / ProviderException.
+ * - Requires unlocked device (API 28+), randomized GCM encryption, and validates 12-byte IV.
+ * - Always zeroizes copied DEK bytes and cleans up staging keys on failure.
  */
 object BiometricVaultHelper {
     private const val ANDROID_KEYSTORE = "AndroidKeyStore"
-    private val promptShowing = AtomicBoolean(false)
-    @Volatile private var promptOwnerHash: Int = 0
+    private const val GCM_IV_BYTES = 12
+    private val promptOwnerId = AtomicInteger(0)
 
-    private fun acquirePromptLock(activity: FragmentActivity): Boolean {
-        val hash = System.identityHashCode(activity)
-        if (promptShowing.compareAndSet(false, true)) {
-            promptOwnerHash = hash
-            return true
-        }
-        // If previous owner activity is different (e.g., rotated mid-prompt), allow recovery.
-        if (promptOwnerHash != hash) {
-            promptOwnerHash = hash
-            return true
-        }
-        return false
+    private fun activityOwnerId(activity: FragmentActivity): Int =
+        System.identityHashCode(activity).let { if (it == 0) 1 else it }
+
+    private fun acquirePromptLock(activity: FragmentActivity): Int? {
+        val id = activityOwnerId(activity)
+        val cur = promptOwnerId.get()
+        if (cur == 0 && promptOwnerId.compareAndSet(0, id)) return id
+        // Allow ownership handoff only when a new activity instance replaces a rotated one.
+        if (cur != id && promptOwnerId.compareAndSet(cur, id)) return id
+        return null
     }
 
-    private fun releasePromptLock() {
-        promptShowing.set(false)
-        promptOwnerHash = 0
+    private fun releasePromptLock(ownerId: Int) {
+        promptOwnerId.compareAndSet(ownerId, 0)
     }
 
     fun capability(context: Context): BiometricCapability {
@@ -83,6 +82,7 @@ object BiometricVaultHelper {
     }
 
     fun keySecurityLevel(alias: String = BIO_KEY_ALIAS): KeySecurityLevel {
+        if (!VaultCrypto.isValidBioAlias(alias)) return KeySecurityLevel.UNKNOWN
         return try {
             val ks = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
             val key = ks.getKey(alias, null) as? SecretKey ?: return KeySecurityLevel.UNKNOWN
@@ -104,14 +104,30 @@ object BiometricVaultHelper {
         }
     }
 
-    fun isKeyPresent(alias: String = BIO_KEY_ALIAS): Boolean = runCatching {
-        KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }.containsAlias(alias)
-    }.getOrDefault(false)
+    fun isKeyPresent(alias: String = BIO_KEY_ALIAS): Boolean {
+        if (!VaultCrypto.isValidBioAlias(alias)) return false
+        return runCatching {
+            KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }.containsAlias(alias)
+        }.getOrDefault(false)
+    }
 
     fun deleteKey(alias: String = BIO_KEY_ALIAS) {
+        if (!VaultCrypto.isValidBioAlias(alias)) return
         runCatching {
             val ks = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
             if (ks.containsAlias(alias)) ks.deleteEntry(alias)
+        }
+    }
+
+    fun deleteAllVaultKeys() {
+        runCatching {
+            val ks = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
+            val aliases = ks.aliases()?.toList().orEmpty()
+            for (alias in aliases) {
+                if (alias == BIO_KEY_ALIAS || alias.startsWith(BIO_KEY_PREFIX)) {
+                    runCatching { ks.deleteEntry(alias) }
+                }
+            }
         }
     }
 
@@ -127,9 +143,13 @@ object BiometricVaultHelper {
             .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
             .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
             .setKeySize(256)
+            .setRandomizedEncryptionRequired(true)
             .setUserAuthenticationRequired(true)
             .setInvalidatedByBiometricEnrollment(true)
 
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            builder.setUnlockedDeviceRequired(true)
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             builder.setUserAuthenticationParameters(0, KeyProperties.AUTH_BIOMETRIC_STRONG)
         } else {
@@ -150,7 +170,7 @@ object BiometricVaultHelper {
                 generateKey(alias, useStrongBox = true)
             } catch (_: StrongBoxUnavailableException) {
                 generateKey(alias, useStrongBox = false)
-            } catch (_: Exception) {
+            } catch (_: ProviderException) {
                 generateKey(alias, useStrongBox = false)
             }
         } else {
@@ -168,18 +188,25 @@ object BiometricVaultHelper {
             onResult(BiometricResult.Error("No strong biometric enrolled on this device."))
             return
         }
-        if (!canShowPrompt(activity) || !acquirePromptLock(activity)) {
+        if (!canShowPrompt(activity)) {
+            Arrays.fill(dekCopy, 0.toByte())
+            return
+        }
+        val ownerId = acquirePromptLock(activity) ?: run {
             Arrays.fill(dekCopy, 0.toByte())
             return
         }
 
+        // Non-destructive staging alias: old biometric slot stays usable if enrollment is cancelled or fails.
+        val stagingAlias = VaultCrypto.generateBioKeyAlias()
         val cipher = try {
-            val key = createFreshKey(BIO_KEY_ALIAS)
+            val key = createFreshKey(stagingAlias)
             Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, key) }
-        } catch (e: Exception) {
-            releasePromptLock()
+        } catch (_: Exception) {
+            deleteKey(stagingAlias)
+            releasePromptLock(ownerId)
             Arrays.fill(dekCopy, 0.toByte())
-            onResult(BiometricResult.Error("Could not initialize Keystore key: ${e.message ?: "error"}"))
+            onResult(BiometricResult.Error("Could not initialize hardware Keystore key."))
             return
         }
 
@@ -188,24 +215,28 @@ object BiometricVaultHelper {
             ContextCompat.getMainExecutor(activity),
             object : BiometricPrompt.AuthenticationCallback() {
                 override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
-                    releasePromptLock()
+                    releasePromptLock(ownerId)
+                    var enrolled = false
                     try {
                         val authedCipher = result.cryptoObject?.cipher
                             ?: run {
                                 onResult(BiometricResult.Error("Biometric cipher unavailable."))
                                 return
                             }
-                        val slot = VaultCrypto.wrapDekWithBiometricCipher(dekCopy, authedCipher, BIO_KEY_ALIAS)
+                        val slot = VaultCrypto.wrapDekWithBiometricCipher(dekCopy, authedCipher, stagingAlias)
+                        enrolled = true
                         onResult(BiometricResult.Enrolled(slot))
-                    } catch (e: Exception) {
-                        onResult(BiometricResult.Error("Failed to bind key: ${e.message ?: "error"}"))
+                    } catch (_: Exception) {
+                        onResult(BiometricResult.Error("Failed to bind biometric key."))
                     } finally {
+                        if (!enrolled) deleteKey(stagingAlias)
                         Arrays.fill(dekCopy, 0.toByte())
                     }
                 }
 
                 override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
-                    releasePromptLock()
+                    releasePromptLock(ownerId)
+                    deleteKey(stagingAlias)
                     Arrays.fill(dekCopy, 0.toByte())
                     onResult(mapBiometricError(errorCode, errString))
                 }
@@ -220,7 +251,14 @@ object BiometricVaultHelper {
             .setNegativeButtonText("Cancel")
             .build()
 
-        prompt.authenticate(info, BiometricPrompt.CryptoObject(cipher))
+        try {
+            prompt.authenticate(info, BiometricPrompt.CryptoObject(cipher))
+        } catch (_: Exception) {
+            releasePromptLock(ownerId)
+            deleteKey(stagingAlias)
+            Arrays.fill(dekCopy, 0.toByte())
+            onResult(BiometricResult.Error("Could not display biometric prompt."))
+        }
     }
 
     fun unlockWithBiometric(
@@ -232,28 +270,34 @@ object BiometricVaultHelper {
             onResult(BiometricResult.Error("Biometric unavailable. Use your master passphrase."))
             return
         }
-        if (!canShowPrompt(activity) || !acquirePromptLock(activity)) return
-
         val alias = slot.keyAlias ?: BIO_KEY_ALIAS
+        if (!VaultCrypto.isValidBioAlias(alias)) {
+            onResult(BiometricResult.Error("Unexpected biometric key reference. Use master passphrase."))
+            return
+        }
+        if (!canShowPrompt(activity)) return
+        val ownerId = acquirePromptLock(activity) ?: return
+
         val cipher = try {
             val ks = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
             val key = ks.getKey(alias, null) as? SecretKey
             if (key == null) {
-                releasePromptLock()
+                releasePromptLock(ownerId)
                 onResult(BiometricResult.KeyInvalidated)
                 return
             }
             val iv = VaultCrypto.decodeB64(slot.ivB64)
+            require(iv.size == GCM_IV_BYTES) { "Invalid GCM IV length" }
             Cipher.getInstance("AES/GCM/NoPadding").apply {
                 init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, iv))
             }
         } catch (_: KeyPermanentlyInvalidatedException) {
-            releasePromptLock()
+            releasePromptLock(ownerId)
             deleteKey(alias)
             onResult(BiometricResult.KeyInvalidated)
             return
-        } catch (e: Exception) {
-            releasePromptLock()
+        } catch (_: Exception) {
+            releasePromptLock(ownerId)
             onResult(BiometricResult.Error("Keystore error. Use master passphrase."))
             return
         }
@@ -263,7 +307,7 @@ object BiometricVaultHelper {
             ContextCompat.getMainExecutor(activity),
             object : BiometricPrompt.AuthenticationCallback() {
                 override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
-                    releasePromptLock()
+                    releasePromptLock(ownerId)
                     val authedCipher = result.cryptoObject?.cipher
                     if (authedCipher == null) {
                         onResult(BiometricResult.Error("Missing authenticated cipher."))
@@ -277,7 +321,7 @@ object BiometricVaultHelper {
                 }
 
                 override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
-                    releasePromptLock()
+                    releasePromptLock(ownerId)
                     onResult(mapBiometricError(errorCode, errString))
                 }
             },
@@ -290,13 +334,18 @@ object BiometricVaultHelper {
             .setNegativeButtonText("Use passphrase")
             .build()
 
-        prompt.authenticate(info, BiometricPrompt.CryptoObject(cipher))
+        try {
+            prompt.authenticate(info, BiometricPrompt.CryptoObject(cipher))
+        } catch (_: Exception) {
+            releasePromptLock(ownerId)
+            onResult(BiometricResult.Error("Could not display biometric prompt."))
+        }
     }
 
     /**
      * Cryptographically bound step-up authentication for revealing/copying CVVs, Card PINs,
-     * standalone PINs, or changing the 6-digit Security PIN. Always zeroizes expectedDek and
-     * unwrapped DEK bytes in finally.
+     * standalone PINs, deleting/overwriting sensitive items, or changing the 6-digit Security PIN.
+     * Always zeroizes expectedDek and unwrapped DEK bytes in finally.
      */
     fun authenticateStepUp(
         activity: FragmentActivity,
@@ -312,33 +361,43 @@ object BiometricVaultHelper {
             onResult(BiometricResult.Error("Biometric unavailable. Use your PIN or master passphrase."))
             return
         }
-        if (!canShowPrompt(activity) || !acquirePromptLock(activity)) {
+        val alias = slot.keyAlias ?: BIO_KEY_ALIAS
+        if (!VaultCrypto.isValidBioAlias(alias)) {
+            Arrays.fill(expectedDek, 0.toByte())
+            onResult(BiometricResult.Error("Unexpected biometric key reference. Use PIN or master passphrase."))
+            return
+        }
+        if (!canShowPrompt(activity)) {
+            Arrays.fill(expectedDek, 0.toByte())
+            return
+        }
+        val ownerId = acquirePromptLock(activity) ?: run {
             Arrays.fill(expectedDek, 0.toByte())
             return
         }
 
-        val alias = slot.keyAlias ?: BIO_KEY_ALIAS
         val cipher = try {
             val ks = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
             val key = ks.getKey(alias, null) as? SecretKey
             if (key == null) {
-                releasePromptLock()
+                releasePromptLock(ownerId)
                 Arrays.fill(expectedDek, 0.toByte())
                 onResult(BiometricResult.KeyInvalidated)
                 return
             }
             val iv = VaultCrypto.decodeB64(slot.ivB64)
+            require(iv.size == GCM_IV_BYTES) { "Invalid GCM IV length" }
             Cipher.getInstance("AES/GCM/NoPadding").apply {
                 init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, iv))
             }
         } catch (_: KeyPermanentlyInvalidatedException) {
-            releasePromptLock()
+            releasePromptLock(ownerId)
             Arrays.fill(expectedDek, 0.toByte())
             deleteKey(alias)
             onResult(BiometricResult.KeyInvalidated)
             return
         } catch (_: Exception) {
-            releasePromptLock()
+            releasePromptLock(ownerId)
             Arrays.fill(expectedDek, 0.toByte())
             onResult(BiometricResult.Error("Keystore error. Use PIN or master passphrase."))
             return
@@ -349,7 +408,7 @@ object BiometricVaultHelper {
             ContextCompat.getMainExecutor(activity),
             object : BiometricPrompt.AuthenticationCallback() {
                 override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
-                    releasePromptLock()
+                    releasePromptLock(ownerId)
                     val authedCipher = result.cryptoObject?.cipher
                     if (authedCipher == null) {
                         Arrays.fill(expectedDek, 0.toByte())
@@ -373,7 +432,7 @@ object BiometricVaultHelper {
                 }
 
                 override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
-                    releasePromptLock()
+                    releasePromptLock(ownerId)
                     Arrays.fill(expectedDek, 0.toByte())
                     onResult(mapBiometricError(errorCode, errString, distinguishNegative = true))
                 }
@@ -387,7 +446,13 @@ object BiometricVaultHelper {
             .setNegativeButtonText(negativeText)
             .build()
 
-        prompt.authenticate(info, BiometricPrompt.CryptoObject(cipher))
+        try {
+            prompt.authenticate(info, BiometricPrompt.CryptoObject(cipher))
+        } catch (_: Exception) {
+            releasePromptLock(ownerId)
+            Arrays.fill(expectedDek, 0.toByte())
+            onResult(BiometricResult.Error("Could not display biometric prompt."))
+        }
     }
 
     private fun mapBiometricError(

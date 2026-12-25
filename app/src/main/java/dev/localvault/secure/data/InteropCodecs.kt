@@ -1,9 +1,11 @@
 package dev.localvault.secure.data
 
+import dev.localvault.secure.crypto.VaultCrypto
 import dev.localvault.secure.model.CardHelpers
 import dev.localvault.secure.model.ItemType
 import dev.localvault.secure.model.VaultItem
 import org.json.JSONArray
+import org.json.JSONException
 import org.json.JSONObject
 import java.time.Instant
 import java.util.Locale
@@ -18,19 +20,13 @@ data class InteropImportResult(
 
 /**
  * Pure RFC 4180 CSV parser/writer + multi-vault interoperability codec.
- * Supports importing from:
- *  - SecureVault JSON ({ items: [...] } or bare array)
- *  - Bitwarden JSON export (type 1=login, 2=note, 3=card)
- *  - Bitwarden CSV
- *  - Chrome / Edge / Brave CSV (name,url,username,password,note)
- *  - Firefox CSV (url,username,password,httpRealm,formActionOrigin,guid,timeCreated,timeLastUsed,timePasswordChanged)
- *  - 1Password CSV (Title,Url,Username,Password,OTPAuth,Notes,...)
- *  - KeePassXC CSV (Group,Title,Username,Password,URL,Notes,TOTP,...)
- * Supports exporting to:
- *  - Bitwarden JSON (portable across Bitwarden / Proton Pass / 1Password / KeePassXC)
- *  - Generic Logins CSV (Chrome / Edge / Bitwarden / KeePassXC compatible)
+ * Enforces row/column/field limits, strict quote termination, JSON nesting depth caps,
+ * and spreadsheet formula neutralization on exported CSV metadata columns (CWE-1236).
  */
 object InteropCodecs {
+    private const val MAX_CSV_ROWS = 20_000
+    private const val MAX_CSV_COLS = 64
+    private const val MAX_CSV_FIELD_LEN = 65_536
 
     fun parseCsv(raw: String): List<List<String>> {
         val text = raw.removePrefix("\uFEFF") // Strip UTF-8 BOM from Excel/Edge/1Password
@@ -38,48 +34,89 @@ object InteropCodecs {
         val currentRow = mutableListOf<String>()
         val field = StringBuilder()
         var inQuotes = false
+        var afterClosingQuote = false
         var i = 0
+        fun appendChar(c: Char) {
+            if (field.length >= MAX_CSV_FIELD_LEN) {
+                throw IllegalArgumentException("CSV field exceeds safe length limit.")
+            }
+            field.append(c)
+        }
+        fun pushField() {
+            if (currentRow.size >= MAX_CSV_COLS) {
+                throw IllegalArgumentException("CSV exceeds safe column limit ($MAX_CSV_COLS).")
+            }
+            currentRow.add(field.toString())
+            field.setLength(0)
+            afterClosingQuote = false
+        }
+        fun pushRow() {
+            if (currentRow.any { it.isNotEmpty() }) {
+                if (rows.size >= MAX_CSV_ROWS) {
+                    throw IllegalArgumentException("CSV exceeds safe row limit ($MAX_CSV_ROWS).")
+                }
+                rows.add(currentRow.toList())
+            }
+            currentRow.clear()
+        }
         while (i < text.length) {
             val c = text[i]
             if (inQuotes) {
                 if (c == '"') {
                     if (i + 1 < text.length && text[i + 1] == '"') {
-                        field.append('"')
+                        appendChar('"')
                         i += 1
                     } else {
                         inQuotes = false
+                        afterClosingQuote = true
                     }
                 } else {
-                    field.append(c)
+                    appendChar(c)
+                }
+            } else if (afterClosingQuote) {
+                when (c) {
+                    ',' -> pushField()
+                    '\r' -> {
+                        if (i + 1 < text.length && text[i + 1] == '\n') i += 1
+                        pushField()
+                        pushRow()
+                    }
+                    '\n' -> {
+                        pushField()
+                        pushRow()
+                    }
+                    ' ', '\t' -> Unit // ignore trailing horizontal whitespace after closing quote
+                    else -> throw IllegalArgumentException("Malformed CSV: unexpected character after closing quote.")
                 }
             } else {
                 when (c) {
-                    '"' -> inQuotes = true
-                    ',' -> {
-                        currentRow.add(field.toString())
-                        field.setLength(0)
+                    '"' -> {
+                        if (field.isNotEmpty()) {
+                            throw IllegalArgumentException("Malformed CSV: unexpected quote inside unquoted field.")
+                        }
+                        inQuotes = true
                     }
+                    ',' -> pushField()
                     '\r' -> {
                         if (i + 1 < text.length && text[i + 1] == '\n') i += 1
-                        currentRow.add(field.toString())
-                        field.setLength(0)
-                        if (currentRow.any { it.isNotEmpty() }) rows.add(currentRow.toList())
-                        currentRow.clear()
+                        pushField()
+                        pushRow()
                     }
                     '\n' -> {
-                        currentRow.add(field.toString())
-                        field.setLength(0)
-                        if (currentRow.any { it.isNotEmpty() }) rows.add(currentRow.toList())
-                        currentRow.clear()
+                        pushField()
+                        pushRow()
                     }
-                    else -> field.append(c)
+                    else -> appendChar(c)
                 }
             }
             i += 1
         }
-        if (field.isNotEmpty() || currentRow.isNotEmpty()) {
-            currentRow.add(field.toString())
-            if (currentRow.any { it.isNotEmpty() }) rows.add(currentRow.toList())
+        if (inQuotes) {
+            throw IllegalArgumentException("Malformed CSV: unclosed quoted field.")
+        }
+        if (field.isNotEmpty() || currentRow.isNotEmpty() || afterClosingQuote) {
+            pushField()
+            pushRow()
         }
         return rows
     }
@@ -94,6 +131,10 @@ object InteropCodecs {
         val rows = parseCsv(raw)
         if (rows.size < 2) throw IllegalArgumentException("CSV file has no data rows.")
         val header = rows.first().map { it.trim().lowercase(Locale.ROOT) }
+        val nonEmptyHeaders = header.filter { it.isNotEmpty() }
+        if (nonEmptyHeaders.size != nonEmptyHeaders.toSet().size) {
+            throw IllegalArgumentException("Malformed CSV: duplicate column headers.")
+        }
         fun col(row: List<String>, vararg names: String): String {
             for (n in names) {
                 val idx = header.indexOf(n)
@@ -180,7 +221,9 @@ object InteropCodecs {
 
     fun isBitwardenJson(raw: String): Boolean {
         return try {
-            val obj = JSONObject(raw.removePrefix("\uFEFF").trim())
+            val trimmed = raw.removePrefix("\uFEFF").trim()
+            VaultCrypto.checkJsonDepth(trimmed)
+            val obj = JSONObject(trimmed)
             if (obj.optBoolean("encrypted", false) && obj.has("data")) return true
             val items = obj.optJSONArray("items") ?: return false
             if (items.length() == 0) return obj.has("encrypted") && obj.has("folders")
@@ -192,7 +235,13 @@ object InteropCodecs {
     }
 
     fun parseBitwardenJson(raw: String): InteropImportResult {
-        val root = JSONObject(raw.removePrefix("\uFEFF").trim())
+        val trimmed = raw.removePrefix("\uFEFF").trim()
+        VaultCrypto.checkJsonDepth(trimmed)
+        val root = try {
+            JSONObject(trimmed)
+        } catch (_: JSONException) {
+            throw IllegalArgumentException("Malformed Bitwarden JSON.")
+        }
         if (root.optBoolean("encrypted", false)) {
             throw IllegalArgumentException("Encrypted Bitwarden exports aren't supported directly yet — export unencrypted JSON offline, import, then delete the temp file.")
         }
@@ -244,7 +293,7 @@ object InteropCodecs {
                 }
                 3 -> {
                     val card = o.optJSONObject("card") ?: JSONObject()
-                    val numDigits = CardHelpers.digitsOnly(card.optClean("number"))
+                    val numDigits = CardHelpers.digitsOnly(card.optClean("number")).take(19)
                     val expMonth = card.optClean("expMonth").trim()
                     val expYear = card.optClean("expYear").trim()
                     val expiry = if (expMonth.isNotEmpty() && expYear.isNotEmpty()) {
@@ -276,7 +325,7 @@ object InteropCodecs {
         return InteropImportResult("Bitwarden JSON", items, skipped, assignedIds)
     }
 
-    /** Export entire vault into Bitwarden-compatible JSON (cards + logins + keys/notes). */
+    /** Export entire vault into Bitwarden-compatible JSON (cards + logins + PINs + keys + notes). */
     fun exportBitwardenJson(items: List<VaultItem>): String {
         val root = JSONObject()
         root.put("encrypted", false)
@@ -317,7 +366,7 @@ object InteropCodecs {
                     val card = JSONObject()
                     card.put("cardholderName", item.name)
                     card.put("brand", item.network)
-                    card.put("number", CardHelpers.digitsOnly(item.number))
+                    card.put("number", CardHelpers.digitsOnly(item.number).take(19))
                     val norm = CardHelpers.normalizeExpiry(item.expiry)
                     if (norm.length == 5) {
                         card.put("expMonth", norm.substring(0, 2))
@@ -359,18 +408,41 @@ object InteropCodecs {
         return root.toString(2)
     }
 
-    /** Export logins to universal Chrome / Edge / Bitwarden-compatible CSV (RFC 4180 escaped). */
+    /**
+     * Export logins to universal Chrome / Edge / Bitwarden-compatible CSV (RFC 4180 escaped).
+     * Metadata columns (site/url/username/notes) neutralize spreadsheet formulas (CWE-1236)
+     * while password and totpSecret are left verbatim so imported logins stay functional.
+     */
     fun exportLoginsCsv(items: List<VaultItem>): String {
         val sb = StringBuilder()
         sb.append("name,url,username,password,note,totp\n")
         for (item in items) {
             if (item.type != ItemType.LOGIN) continue
             sb.append(
-                listOf(item.site, item.url, item.username, item.password, item.notes, item.totpSecret)
-                    .joinToString(",") { csvEscape(it) }
+                listOf(
+                    csvEscape(neutralizeFormula(item.site)),
+                    csvEscape(neutralizeFormula(item.url)),
+                    csvEscape(neutralizeFormula(item.username)),
+                    csvEscape(item.password),
+                    csvEscape(neutralizeFormula(item.notes)),
+                    csvEscape(item.totpSecret),
+                ).joinToString(",")
             ).append('\n')
         }
         return sb.toString()
+    }
+
+    private fun neutralizeFormula(raw: String): String {
+        if (raw.isEmpty()) return raw
+        val first = raw[0]
+        val firstNonSpace = raw.firstOrNull { it != ' ' }
+        return if (first == '=' || first == '+' || first == '-' || first == '@' || first == '\t' || first == '\r' ||
+            (firstNonSpace != null && (firstNonSpace == '=' || firstNonSpace == '+' || firstNonSpace == '-' || firstNonSpace == '@'))
+        ) {
+            "'$raw"
+        } else {
+            raw
+        }
     }
 
     private fun csvEscape(raw: String): String {

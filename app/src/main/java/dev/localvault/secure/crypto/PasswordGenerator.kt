@@ -103,7 +103,7 @@ object PasswordGenerator {
     }
 
     fun generatePassphrase(
-        words: Int = 5,
+        words: Int = 6,
         separator: String = "-",
         capitalize: Boolean = true,
         includeNumber: Boolean = true,
@@ -111,11 +111,12 @@ object PasswordGenerator {
         val count = words.coerceIn(4, 10)
         val picked = MutableList(count) {
             val w = WORDLIST[rng.nextInt(WORDLIST.size)]
-            if (capitalize) w.replaceFirstChar { it.uppercase() } else w
+            if (capitalize) w.replaceFirstChar { it.uppercase(java.util.Locale.ROOT) } else w
         }
         if (includeNumber) {
             val idx = rng.nextInt(count)
-            picked[idx] = "${picked[idx]}${rng.nextInt(90) + 10}"
+            val num = rng.nextInt(100).toString().padStart(2, '0')
+            picked[idx] = "${picked[idx]}$num"
         }
         return picked.joinToString(separator)
     }
@@ -128,19 +129,28 @@ object PasswordGenerator {
     }
 
     fun estimateStrength(chars: CharSequence): PasswordStrength {
-        if (chars.isEmpty()) return PasswordStrength(0, "Empty", 0)
-        val lower = chars.toString().lowercase()
-        if (lower in COMMON_WEAK || Regex("^(.)\\1+$").matches(lower)) {
+        if (chars.isEmpty() || chars.isBlank()) return PasswordStrength(0, "Empty", 0)
+        val sb = StringBuilder(chars.length)
+        for (i in 0 until chars.length) sb.append(chars[i].lowercaseChar())
+        val lower = sb.toString()
+        if (lower in COMMON_WEAK || REPEAT_CHAR_REGEX.matches(lower)) {
             return PasswordStrength(0, "Weak", 12)
         }
 
-        // Check if it looks like a diceware multi-word passphrase
-        val wordTokens = lower.split(Regex("[\\s\\-_.]")).filter { it.length >= 3 }
-        if (wordTokens.size >= 4 && chars.length >= 20) {
-            val est = (wordTokens.size * 11 + if (chars.any { it.isDigit() }) 6 else 0).coerceAtMost(140)
+        // Honest diceware passphrase estimator (8.0 bits/word for 256-word list, discounts repeats & common stems!)
+        val rawTokens = lower.split(WORD_SPLIT_REGEX).filter { it.length >= 3 }
+        if (rawTokens.size >= 4 && chars.length >= 16) {
+            val uniqueTokens = rawTokens.map { it.trimEnd('0', '1', '2', '3', '4', '5', '6', '7', '8', '9') }
+                .filter { it.isNotEmpty() }
+                .toSet()
+            val weakTokenCount = uniqueTokens.count { it in COMMON_WEAK || it == "password" || it == "word" || it == "admin" || it == "qwerty" }
+            val effectiveWords = (uniqueTokens.size - weakTokenCount).coerceAtLeast(0)
+            val hasNum = chars.any { it in '0'..'9' }
+            val est = (effectiveWords * 8 + if (hasNum && effectiveWords > 0) 6 else 0).coerceAtMost(128)
             return when {
+                effectiveWords < 3 || est < 36 -> PasswordStrength(0, "Weak", est)
                 est < 48 -> PasswordStrength(1, "Fair", est)
-                est < 66 -> PasswordStrength(2, "Good", est)
+                est < 68 -> PasswordStrength(2, "Good", est)
                 else -> PasswordStrength(3, "Strong", est)
             }
         }
@@ -150,7 +160,9 @@ object PasswordGenerator {
         var hasDigit = false
         var hasSymbol = false
         var hasOther = false
+        val distinctChars = HashSet<Char>()
         for (c in chars) {
+            distinctChars.add(c)
             when {
                 c in 'a'..'z' -> hasLower = true
                 c in 'A'..'Z' -> hasUpper = true
@@ -163,15 +175,17 @@ object PasswordGenerator {
         if (hasLower) pool += 26
         if (hasUpper) pool += 26
         if (hasDigit) pool += 10
-        if (hasSymbol) pool += 28
+        if (hasSymbol) pool += SYMBOLS.length
         if (hasOther) pool += 32
         if (pool == 0) pool = 10
 
         val rawEntropy = chars.length * log2(pool.toDouble())
-        // Penalize dictionary-like common stems + digits (e.g., "Password123!")
+        val isPeriodic = chars.length >= 6 && hasShortPeriod(chars)
+        val lowVariety = distinctChars.size < (chars.length * 0.45).coerceAtLeast(4.0)
         val patternPenalty = when {
-            lower.contains("password") || lower.contains("qwerty") || lower.contains("12345") || lower.contains("admin") -> 0.45
-            chars.length < 16 && chars.toSet().size < chars.length * 0.5 -> 0.55
+            lower.contains("password") || lower.contains("qwerty") || lower.contains("12345") || lower.contains("admin") -> 0.40
+            isPeriodic -> 0.35
+            lowVariety -> 0.55
             else -> 1.0
         }
         val entropy = (rawEntropy * patternPenalty).toInt()
@@ -183,6 +197,21 @@ object PasswordGenerator {
         }
         return PasswordStrength(score, label, entropy)
     }
+
+    private fun hasShortPeriod(chars: CharSequence): Boolean {
+        val maxP = minOf(4, chars.length / 2)
+        for (p in 1..maxP) {
+            var periodic = true
+            for (i in p until chars.length) {
+                if (chars[i] != chars[i % p]) { periodic = false; break }
+            }
+            if (periodic) return true
+        }
+        return false
+    }
+
+    private val REPEAT_CHAR_REGEX = Regex("^(.)\\1+$")
+    private val WORD_SPLIT_REGEX = Regex("[\\s\\-_.]+")
 
     private fun filterAmbiguous(pool: String, avoid: Boolean): String =
         if (!avoid) pool else pool.filterNot { it in AMBIGUOUS }

@@ -1,5 +1,7 @@
 package dev.localvault.secure.model
 
+import java.util.Locale
+
 enum class BankCategory(val label: String) {
     POPULAR("Popular"),
     PRIVATE("Private"),
@@ -270,9 +272,21 @@ object CardBranding {
     )
 
     private val BANK_BY_KEY = BANKS.associateBy { it.key }
+    private val ORDERED_BANK_PATTERNS: List<Triple<String, Regex?, IndianBank>> = BANKS.flatMap { bank ->
+        val keys = (listOf(bank.fullName.lowercase(Locale.ROOT), bank.shortName.lowercase(Locale.ROOT)) +
+            bank.aliases.map { it.lowercase(Locale.ROOT) }).distinct()
+        keys.map { token ->
+            val rx = if (token.length <= 3) Regex("""\b${Regex.escape(token)}\b""") else null
+            Triple(token, rx, bank)
+        }
+    }.sortedByDescending { it.first.length }
+
+    private val ORDERED_TIER_PATTERNS: List<Pair<Regex, CardTier>> = CardTier.entries
+        .sortedByDescending { it.label.length }
+        .map { tier -> Regex("""\b${Regex.escape(tier.label.lowercase(Locale.ROOT))}\b""") to tier }
 
     fun findBank(key: String?): IndianBank? =
-        key?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }?.let { BANK_BY_KEY[it] }
+        key?.trim()?.lowercase(Locale.ROOT)?.takeIf { it.isNotEmpty() }?.let { BANK_BY_KEY[it] }
 
     fun banksForCategory(category: BankCategory?): List<IndianBank> = when (category) {
         null -> BANKS
@@ -282,11 +296,11 @@ object CardBranding {
 
     fun searchBanks(query: String, category: BankCategory? = null): List<IndianBank> {
         val base = banksForCategory(category)
-        val q = query.trim().lowercase()
+        val q = query.trim().take(128).lowercase(Locale.ROOT)
         if (q.isEmpty()) return base
         return base.filter { bank ->
-            bank.shortName.lowercase().contains(q) ||
-                bank.fullName.lowercase().contains(q) ||
+            bank.shortName.lowercase(Locale.ROOT).contains(q) ||
+                bank.fullName.lowercase(Locale.ROOT).contains(q) ||
                 bank.key.contains(q) ||
                 bank.aliases.any { it.contains(q) }
         }
@@ -307,30 +321,17 @@ object CardBranding {
 
     /** Detects a bank from card nickname, PIN label, or bank/app text using word-aware matching. */
     fun detectBankFromText(text: String): IndianBank? {
-        val lower = text.trim().lowercase()
+        val lower = text.trim().take(256).lowercase(Locale.ROOT)
         if (lower.length < 2) return null
-        // Check longer aliases/names first so "bank of baroda" wins over short tokens
-        val ordered = BANKS.flatMap { bank ->
-            val keys = (listOf(bank.fullName.lowercase(), bank.shortName.lowercase()) + bank.aliases.map { it.lowercase() }).distinct()
-            keys.map { it to bank }
-        }.sortedByDescending { it.first.length }
-
-        return ordered.firstOrNull { (token, _) ->
-            if (token.length <= 3) {
-                Regex("""\b${Regex.escape(token)}\b""").containsMatchIn(lower)
-            } else {
-                lower.contains(token)
-            }
-        }?.second
+        return ORDERED_BANK_PATTERNS.firstOrNull { (token, rx, _) ->
+            rx?.containsMatchIn(lower) ?: lower.contains(token)
+        }?.third
     }
 
     /** Detects a card tier (Visa Infinite/Signature, Mastercard World Elite/World, RuPay Select, etc.). */
     fun detectTierFromText(text: String): CardTier? {
-        val lower = text.trim().lowercase()
+        val lower = text.trim().take(256).lowercase(Locale.ROOT)
         if (lower.isEmpty()) return null
-        val ordered = CardTier.entries.sortedByDescending { it.label.length }
-        return ordered.firstOrNull { tier ->
-            Regex("""\b${Regex.escape(tier.label.lowercase())}\b""").containsMatchIn(lower)
-        }
+        return ORDERED_TIER_PATTERNS.firstOrNull { (rx, _) -> rx.containsMatchIn(lower) }?.second
     }
 }
