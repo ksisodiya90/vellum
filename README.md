@@ -3,10 +3,12 @@
 A colorful, offline-only encrypted vault for Android (Kotlin, Jetpack Compose, Material 3 Expressive). Store cards, logins, PINs, recovery/API keys, and notes with zero cloud and zero `INTERNET` permission.
 
 ## Download
-- **[Download Vellum.apk (v3.6.0)](https://github.com/ksisodiya90/vellum/raw/apk/Vellum.apk)** — Android 8.0+ (`~44.5 MB`, `versionCode 9`) · [Browse `apk` branch](https://github.com/ksisodiya90/vellum/tree/apk)
-- SHA-256: `28dcd20aeca2848757d80e1c3958a6df814b454633383d4cc24ec2956861d2bf`
+- **[Download Vellum.apk (v3.7.0)](https://github.com/ksisodiya90/vellum/raw/apk/Vellum.apk)** — Android 8.0+ (`~44.5 MB`, `versionCode 10`) · [Browse `apk` branch](https://github.com/ksisodiya90/vellum/tree/apk)
+- SHA-256: `d52aac348ecfe293c456e5f1c06fb51a4dd8aea5ca39e9cddbe47487c0b5bcbe`
 
 ## Highlights
+- **Dedicated sections (v3.7.0):** Colorful 2-column Bento Hub with full-screen views for **Cards** (bank/network filters & billing dates), **PINs** (UPI/ATM + linked Card PINs behind step-up reveal), **Logins** (2FA/audit filters & Chrome CSV shortcut), **Keys**, **Notes** (2-column pastel grid), and **Pinned**.
+- **Smart Chrome CSV import:** Auto-detects Chrome `Passwords.csv` (including `android://` app URIs) and matches unique existing logins by `(host, username)` so re-imports update without duplicating. *(Chrome exports passwords only, not cards.)*
 - **Encrypted & offline:** AES-256-GCM envelope encryption, Argon2id KDF (`46 MiB`), `BiometricPrompt` + Keystore `CryptoObject`, `FLAG_SECURE`, `HIDE_OVERLAY_WINDOWS`, `usesCleartextTraffic="false"`, and `allowBackup="false"`.
 - **Offline Autofill (v3.6.0):** Fill logins and credit cards across apps and browsers with API 30+ inline keyboard chips, domain/public-suffix matching, `http://` warnings, optional save prompts, CVV step-up gating, and live TOTP auto-copy. Enable in `Security → Enable Vellum Autofill` (in Chrome: `Settings → Autofill services → Autofill using another service`).
 - **Red-team hardened (v3.5.0):** Master-passphrase re-auth gates encrypted & plaintext exports, atomic DEK-rotation locking, persistent Argon2id Step-Up PIN lockout, domain-separated v2 PIN hashing, JSON/CSV DoS & formula-injection guards, privacy veil on `ON_PAUSE`, background auto-lock timer, Android 10+ clipboard clear retry, and autofill exclusion.

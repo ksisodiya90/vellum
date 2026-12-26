@@ -16,6 +16,7 @@ data class InteropImportResult(
     val items: List<VaultItem>,
     val skippedCount: Int,
     val assignedIdCount: Int,
+    val generatedIds: Set<String> = emptySet(),
 )
 
 /**
@@ -153,6 +154,7 @@ object InteropCodecs {
         }
 
         val items = mutableListOf<VaultItem>()
+        val generatedIds = mutableSetOf<String>()
         var skipped = 0
         var assignedIds = 0
         val now = Instant.now().toString()
@@ -171,8 +173,10 @@ object InteropCodecs {
             if (bwType == "card" || bwType == "identity") {
                 if (notes.isNotBlank()) {
                     val text = listOf(title, notes).filter { it.isNotBlank() }.joinToString("\n")
+                    val id = UUID.randomUUID().toString()
                     assignedIds += 1
-                    items.add(VaultItem(id = UUID.randomUUID().toString(), type = ItemType.NOTE, createdAt = now, updatedAt = now, isFavorite = isFav, text = text))
+                    generatedIds.add(id)
+                    items.add(VaultItem(id = id, type = ItemType.NOTE, createdAt = now, updatedAt = now, isFavorite = isFav, text = text))
                 } else {
                     skipped += 1
                 }
@@ -182,8 +186,10 @@ object InteropCodecs {
             if (bwType == "note" || (url.isBlank() && username.isBlank() && password.isEmpty() && notes.isNotBlank())) {
                 val text = listOf(title, notes).filter { it.isNotBlank() }.joinToString("\n")
                 if (text.isBlank()) { skipped += 1; continue }
+                val id = UUID.randomUUID().toString()
                 assignedIds += 1
-                items.add(VaultItem(id = UUID.randomUUID().toString(), type = ItemType.NOTE, createdAt = now, updatedAt = now, isFavorite = isFav, text = text))
+                generatedIds.add(id)
+                items.add(VaultItem(id = id, type = ItemType.NOTE, createdAt = now, updatedAt = now, isFavorite = isFav, text = text))
                 continue
             }
 
@@ -194,8 +200,10 @@ object InteropCodecs {
 
             val rawGuid = col(row, "id", "guid").trim()
             val id = rawGuid.ifEmpty {
+                val genId = UUID.randomUUID().toString()
                 assignedIds += 1
-                UUID.randomUUID().toString()
+                generatedIds.add(genId)
+                genId
             }
             val siteName = title.ifBlank { CardHelpers.displayHost(url).ifBlank { "Imported Login" } }
             items.add(
@@ -216,7 +224,7 @@ object InteropCodecs {
         }
 
         if (items.isEmpty()) throw IllegalArgumentException("No importable logins or notes found in CSV.")
-        return InteropImportResult(formatLabel, items, skipped, assignedIds)
+        return InteropImportResult(formatLabel, items, skipped, assignedIds, generatedIds)
     }
 
     fun isBitwardenJson(raw: String): Boolean {

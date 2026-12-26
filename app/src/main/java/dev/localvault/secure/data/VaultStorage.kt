@@ -312,6 +312,7 @@ class VaultStorage(
         val rawIncoming: List<VaultItem>
         val skipped: Int
         var assignedIds: Int
+        var generatedCsvIds: Set<String> = emptySet()
 
         when {
             InteropCodecs.isLikelyCsv(fileName, rawText) -> {
@@ -320,6 +321,7 @@ class VaultStorage(
                 rawIncoming = res.items
                 skipped = res.skippedCount
                 assignedIds = res.assignedIdCount
+                generatedCsvIds = res.generatedIds
             }
             InteropCodecs.isBitwardenJson(rawText) -> {
                 val res = InteropCodecs.parseBitwardenJson(rawText)
@@ -362,9 +364,36 @@ class VaultStorage(
         }
 
         val nowMs = System.currentTimeMillis()
+        // For ID-less browser/Chrome CSV logins, match unique existing logins by (host, username) so re-imports merge instead of duplicating.
+        val matchedIncoming = if (generatedCsvIds.isNotEmpty() && existingItems.isNotEmpty()) {
+            fun loginMatchKey(item: VaultItem): String? {
+                if (item.type != ItemType.LOGIN) return null
+                val user = item.username.trim().lowercase(java.util.Locale.ROOT)
+                val host = CardHelpers.displayHost(item.url).ifBlank { item.url.trim() }.lowercase(java.util.Locale.ROOT)
+                if (user.isEmpty() || host.isEmpty()) return null
+                return "$host\u0000$user"
+            }
+            val existingByKey = existingItems.mapNotNull { ex -> loginMatchKey(ex)?.let { it to ex } }
+                .groupBy({ it.first }, { it.second })
+            val claimedExistingIds = HashSet<String>()
+            rawIncoming.map { inc ->
+                if (inc.id !in generatedCsvIds) return@map inc
+                val key = loginMatchKey(inc) ?: return@map inc
+                val candidates = existingByKey[key].orEmpty()
+                if (candidates.size == 1 && claimedExistingIds.add(candidates.first().id)) {
+                    assignedIds = (assignedIds - 1).coerceAtLeast(0)
+                    inc.copy(id = candidates.first().id)
+                } else {
+                    inc
+                }
+            }
+        } else {
+            rawIncoming
+        }
+
         // Deduplicate incoming items by (id, type) using strictly parsed & skew-clamped timestamps.
         val dedupMap = LinkedHashMap<String, VaultItem>()
-        for (rawItem in rawIncoming) {
+        for (rawItem in matchedIncoming) {
             val prev = dedupMap[rawItem.id]
             val item = if (prev != null && prev.type != rawItem.type) {
                 assignedIds += 1

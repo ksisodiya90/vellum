@@ -35,8 +35,10 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import android.os.SystemClock
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Key
@@ -87,6 +89,7 @@ import dev.localvault.secure.model.CardHelpers
 import dev.localvault.secure.model.ItemGradient
 import dev.localvault.secure.model.ItemType
 import dev.localvault.secure.model.VaultItem
+import dev.localvault.secure.model.VaultSection
 import dev.localvault.secure.model.VaultSortOrder
 import dev.localvault.secure.ui.components.BankLogoBadge
 import dev.localvault.secure.ui.components.CardNetworkLogoBadge
@@ -107,6 +110,7 @@ import dev.localvault.secure.ui.theme.swatch
 fun HomeScreen(
     items: List<VaultItem>,
     audit: VaultAuditReport,
+    activeSection: VaultSection?,
     searchQuery: String,
     activeFilter: ItemType?,
     favoritesOnly: Boolean,
@@ -114,6 +118,7 @@ fun HomeScreen(
     sortOrder: VaultSortOrder,
     clipboardBanner: ClipboardBannerState,
     revealedSecrets: Map<String, Long>,
+    onSectionChange: (VaultSection?) -> Unit,
     onSearchChange: (String) -> Unit,
     onFilterChange: (ItemType?) -> Unit,
     onToggleFavoritesOnly: () -> Unit,
@@ -127,15 +132,82 @@ fun HomeScreen(
     onEdit: (VaultItem) -> Unit,
     onToggleFavorite: (String) -> Unit,
     onAddNew: () -> Unit,
+    onAddOfType: (ItemType) -> Unit,
     onScanCard: () -> Unit,
+    onOpenChromeImport: () -> Unit,
     onLoadSamples: () -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
     val extras = LocalVaultExtraColors.current
     val focusManager = LocalFocusManager.current
 
-    val counts = remember(items) { ItemType.entries.associateWith { t -> items.count { it.type == t } } }
-    val favCount = remember(items) { items.count { it.isFavorite } }
+    var cardSubFilter by remember(activeSection) { mutableStateOf("ALL") }
+    var pinSubFilter by remember(activeSection) { mutableStateOf("ALL") }
+    var loginSubFilter by remember(activeSection) { mutableStateOf("ALL") }
+
+    val cards = remember(items) { items.filter { it.type == ItemType.CARD } }
+    val logins = remember(items) { items.filter { it.type == ItemType.LOGIN } }
+    val standalonePins = remember(items) { items.filter { it.type == ItemType.PIN } }
+    val cardsWithPin = remember(cards) { cards.filter { it.pin.isNotBlank() } }
+    val keys = remember(items) { items.filter { it.type == ItemType.KEY } }
+    val notes = remember(items) { items.filter { it.type == ItemType.NOTE } }
+    val pinnedItems = remember(items) { items.filter { it.isFavorite } }
+
+    val expiringCardSet = remember(audit) { (audit.expiredCardIds + audit.expiringSoonCardIds).toSet() }
+    val flaggedLoginSet = remember(audit) {
+        (audit.weakPasswordItemIds + audit.emptyPasswordItemIds + audit.insecureHttpLoginIds + audit.reusedPasswordGroups.flatten()).toSet()
+    }
+    val weakOrReusedPinSet = remember(audit) {
+        (audit.weakPinItemIds + audit.reusedPinGroups.flatten()).toSet()
+    }
+
+    val countsBySection = remember(cards, standalonePins, cardsWithPin, logins, keys, notes, pinnedItems) {
+        mapOf(
+            VaultSection.CARDS to cards.size,
+            VaultSection.PINS to (standalonePins.size + cardsWithPin.size),
+            VaultSection.LOGINS to logins.size,
+            VaultSection.KEYS to keys.size,
+            VaultSection.NOTES to notes.size,
+            VaultSection.PINNED to pinnedItems.size,
+        )
+    }
+
+    val sectionMetas = remember(cards, standalonePins, cardsWithPin, logins, keys, notes, pinnedItems, expiringCardSet) {
+        val bankNames = cards.mapNotNull {
+            CardBranding.findBank(it.bankKey)?.shortName ?: CardBranding.detectBankFromText(it.nickname)?.shortName
+        }.distinct()
+        val cardsSub = when {
+            expiringCardSet.isNotEmpty() -> "${expiringCardSet.size} expiring soon"
+            bankNames.isNotEmpty() -> bankNames.take(3).joinToString(" · ")
+            else -> "Visa, Mastercard & RuPay"
+        }
+        val pinsSub = when {
+            standalonePins.isNotEmpty() && cardsWithPin.isNotEmpty() -> "${standalonePins.size} UPI/ATM · ${cardsWithPin.size} Card"
+            cardsWithPin.isNotEmpty() -> "${cardsWithPin.size} linked from Cards"
+            standalonePins.isNotEmpty() -> "Biometric reveal lock"
+            else -> "UPI, ATM & Card PINs"
+        }
+        val totpCount = logins.count { it.totpSecret.isNotBlank() }
+        val loginsSub = when {
+            totpCount > 0 -> "$totpCount with 2FA"
+            logins.isNotEmpty() -> "Autofill & Chrome CSV"
+            else -> "Import Chrome CSV"
+        }
+        listOf(
+            SectionMeta(VaultSection.CARDS, cards.size, cardsSub),
+            SectionMeta(VaultSection.PINS, standalonePins.size + cardsWithPin.size, pinsSub),
+            SectionMeta(VaultSection.LOGINS, logins.size, loginsSub),
+            SectionMeta(VaultSection.KEYS, keys.size, if (keys.isEmpty()) "API & recovery keys" else "Masked 1-tap copy"),
+            SectionMeta(VaultSection.NOTES, notes.size, if (notes.isEmpty()) "Wi-Fi & locker codes" else "Pastel note grid"),
+            SectionMeta(VaultSection.PINNED, pinnedItems.size, if (pinnedItems.isEmpty()) "Star favorites" else "Quick access"),
+        )
+    }
+
+    fun sortList(list: List<VaultItem>): List<VaultItem> = when (sortOrder) {
+        VaultSortOrder.FAVORITES_FIRST -> list.sortedByDescending { it.isFavorite }
+        VaultSortOrder.NAME_ASC -> list.sortedBy { displayTitle(it).lowercase() }
+        VaultSortOrder.RECENT -> list.sortedByDescending { it.updatedAt }
+    }
 
     val filtered = remember(items, searchQuery, activeFilter, favoritesOnly, auditFilterIds, sortOrder) {
         items.filter { item ->
@@ -143,23 +215,28 @@ fun HomeScreen(
                 (!favoritesOnly || item.isFavorite) &&
                 (activeFilter == null || item.type == activeFilter) &&
                 CardHelpers.matchesSearch(item, searchQuery)
-        }.let { list ->
-            when (sortOrder) {
-                VaultSortOrder.FAVORITES_FIRST -> list.sortedByDescending { it.isFavorite }
-                VaultSortOrder.NAME_ASC -> list.sortedBy { displayTitle(it).lowercase() }
-                VaultSortOrder.RECENT -> list.sortedByDescending { it.updatedAt }
-            }
-        }
+        }.let(::sortList)
     }
 
     val grouped = remember(filtered) {
         ItemType.entries.mapNotNull { t -> filtered.filter { it.type == t }.takeIf { it.isNotEmpty() }?.let { t to it } }
     }
 
-    // Distinct per-section auto gradients so the first 12 cards / passwords never share a color!
-    val colorMapByType = remember(grouped) {
-        grouped.associate { (type, groupItems) -> type to ItemGradient.assignDistinctMap(groupItems) }
+    val colorMapByType = remember(items) {
+        ItemType.entries.associateWith { t -> ItemGradient.assignDistinctMap(items.filter { it.type == t }) }
     }
+
+    val searchPlaceholder = when (activeSection) {
+        VaultSection.CARDS -> "Search cards, banks, last 4…"
+        VaultSection.PINS -> "Search UPI, ATM & card PINs…"
+        VaultSection.LOGINS -> "Search sites, usernames…"
+        VaultSection.KEYS -> "Search API & recovery keys…"
+        VaultSection.NOTES -> "Search private notes…"
+        VaultSection.PINNED -> "Search pinned favorites…"
+        null -> "Search cards, logins, PINs, keys…"
+    }
+
+    val showOverviewBento = activeSection == null && searchQuery.isBlank() && auditFilterIds == null && items.isNotEmpty()
 
     Box(modifier = Modifier.fillMaxSize()) {
         // Soft refreshing aurora wash peeking gently behind the top header
@@ -185,23 +262,49 @@ fun HomeScreen(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(top = 16.dp, bottom = 148.dp),
         ) {
-            // Calm App-Icon-Only Header (tap the Vellum shield for a playful spring bounce!)
+            // Header: Overview shows Vellum shield icon only; Dedicated section shows Back arrow + section title
             item(key = "header") {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        VellumAppIcon(size = 46.dp, cornerRadius = 15.dp, contentDescription = "Vellum")
-                        Text(
-                            "${items.size} ${if (items.size == 1) "item" else "items"} · Offline",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = cs.onSurfaceVariant,
-                        )
+                if (activeSection == null) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            VellumAppIcon(size = 46.dp, cornerRadius = 15.dp, contentDescription = "Vellum")
+                            Text(
+                                "${items.size} ${if (items.size == 1) "item" else "items"} · Offline",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = cs.onSurfaceVariant,
+                            )
+                        }
+                        FilledTonalIconButton(onClick = onLockNow) {
+                            Icon(Icons.Rounded.Lock, contentDescription = "Lock Vellum")
+                        }
                     }
-                    FilledTonalIconButton(onClick = onLockNow) {
-                        Icon(Icons.Rounded.Lock, contentDescription = "Lock Vellum")
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            FilledTonalIconButton(onClick = { onSectionChange(null) }) {
+                                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back to sections")
+                            }
+                            Spacer(Modifier.size(4.dp))
+                            Column {
+                                Text(activeSection.label, style = MaterialTheme.typography.headlineSmall, color = cs.onSurface, fontWeight = FontWeight.ExtraBold)
+                                Text(
+                                    "${countsBySection[activeSection] ?: 0} saved · Offline",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = cs.onSurfaceVariant,
+                                )
+                            }
+                        }
+                        FilledTonalIconButton(onClick = onLockNow) {
+                            Icon(Icons.Rounded.Lock, contentDescription = "Lock Vellum")
+                        }
                     }
                 }
                 Spacer(Modifier.height(12.dp))
@@ -216,7 +319,7 @@ fun HomeScreen(
                 }
             }
 
-            if (auditFilterIds != null) {
+            if (auditFilterIds != null && activeSection == null) {
                 item(key = "audit_filter") {
                     Surface(
                         shape = CircleShape,
@@ -257,7 +360,7 @@ fun HomeScreen(
                         Icon(Icons.Rounded.Search, contentDescription = null, tint = Color(0xFF0E88A8), modifier = Modifier.size(22.dp))
                         Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                             if (searchQuery.isEmpty()) {
-                                Text("Search cards, logins, keys…", color = cs.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(searchPlaceholder, color = cs.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                             BasicTextField(
                                 value = searchQuery,
@@ -284,187 +387,687 @@ fun HomeScreen(
                 Spacer(Modifier.height(12.dp))
             }
 
-            // Colorful Filter Chip Strip + Sort Pill
-            item(key = "filters") {
-                LazyRow(
-                    contentPadding = PaddingValues(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    item {
-                        ColorfulFilterChip(
-                            label = "All",
-                            count = items.size,
-                            selected = activeFilter == null && !favoritesOnly,
-                            startColor = Color(0xFF005F78),
-                            endColor = Color(0xFF4536B8),
-                        ) {
-                            onFilterChange(null)
-                            if (favoritesOnly) onToggleFavoritesOnly()
+            // ===================== DEDICATED SECTION VIEW =====================
+            if (activeSection != null) {
+                item(key = "sec_switcher") {
+                    SectionSwitcherRow(
+                        activeSection = activeSection,
+                        countsBySection = countsBySection,
+                        onSelectSection = { target ->
+                            onSearchChange("")
+                            onSectionChange(target)
+                        },
+                    )
+                    Spacer(Modifier.height(14.dp))
+                }
+
+                when (activeSection) {
+                    VaultSection.CARDS -> {
+                        val bankOpts = cards.mapNotNull {
+                            CardBranding.findBank(it.bankKey) ?: CardBranding.detectBankFromText(it.nickname)
+                        }.distinctBy { it.key }
+                        val netOpts = cards.mapNotNull { it.network.takeIf { n -> n.isNotBlank() } }.distinct()
+                        val filteredCards = sortList(
+                            cards.filter { card ->
+                                CardHelpers.matchesSearch(card, searchQuery) && when {
+                                    cardSubFilter == "EXPIRING" -> card.id in expiringCardSet
+                                    cardSubFilter.startsWith("BANK:") -> {
+                                        val bKey = cardSubFilter.removePrefix("BANK:")
+                                        (CardBranding.findBank(card.bankKey) ?: CardBranding.detectBankFromText(card.nickname))?.key == bKey
+                                    }
+                                    cardSubFilter.startsWith("NET:") -> card.network.equals(cardSubFilter.removePrefix("NET:"), ignoreCase = true)
+                                    else -> true
+                                }
+                            }
+                        )
+                        val cardColors = colorMapByType[ItemType.CARD].orEmpty()
+
+                        item(key = "hero_cards") {
+                            val badges = buildList {
+                                if (bankOpts.isNotEmpty()) add("${bankOpts.size} ${if (bankOpts.size == 1) "bank" else "banks"}")
+                                if (netOpts.isNotEmpty()) add(netOpts.take(3).joinToString(" · "))
+                                if (cardsWithPin.isNotEmpty()) add("${cardsWithPin.size} with PIN")
+                                if (expiringCardSet.isNotEmpty()) add("${expiringCardSet.size} expiring")
+                            }
+                            SectionHeroBanner(
+                                section = VaultSection.CARDS,
+                                title = "Card Wallet",
+                                subtitle = "Bank-branded cards with masked numbers & step-up CVV/PIN.",
+                                count = cards.size,
+                                badges = badges,
+                                primaryActionLabel = "Scan card",
+                                onPrimaryAction = onScanCard,
+                                secondaryActionLabel = "Add card",
+                                onSecondaryAction = { onAddOfType(ItemType.CARD) },
+                            )
+                            Spacer(Modifier.height(14.dp))
                         }
-                    }
-                    if (favCount > 0) {
-                        item {
-                            ColorfulFilterChip(
-                                label = "Pinned",
-                                count = favCount,
-                                selected = favoritesOnly,
-                                startColor = Color(0xFFB52F45),
-                                endColor = Color(0xFFC96F0A),
-                            ) { onToggleFavoritesOnly() }
+
+                        if (cards.any { it.billDate.isNotBlank() || it.dueDate.isNotBlank() }) {
+                            item(key = "card_dates") {
+                                UpcomingCardDatesStrip(cards = cards, onEditCard = onEdit)
+                                Spacer(Modifier.height(14.dp))
+                            }
                         }
-                    }
-                    for (type in ItemType.entries) {
-                        val (s, e) = typeHeaderColors(type)
-                        item(key = "chip_${type.key}") {
-                            ColorfulFilterChip(
-                                label = type.plural,
-                                count = counts[type] ?: 0,
-                                selected = activeFilter == type,
-                                startColor = s,
-                                endColor = e,
-                            ) {
-                                onFilterChange(if (activeFilter == type) null else type)
+
+                        if (cards.isNotEmpty()) {
+                            item(key = "card_filters") {
+                                LazyRow(
+                                    contentPadding = PaddingValues(horizontal = 16.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    item {
+                                        ColorfulFilterChip("All", cards.size, cardSubFilter == "ALL", Color(0xFF12429E), Color(0xFF0E88A8)) { cardSubFilter = "ALL" }
+                                    }
+                                    if (expiringCardSet.isNotEmpty()) {
+                                        item {
+                                            ColorfulFilterChip("Expiring", expiringCardSet.size, cardSubFilter == "EXPIRING", Color(0xFFB52F45), Color(0xFFC96F0A)) {
+                                                cardSubFilter = if (cardSubFilter == "EXPIRING") "ALL" else "EXPIRING"
+                                            }
+                                        }
+                                    }
+                                    bankOpts.forEach { bank ->
+                                        item(key = "cb_${bank.key}") {
+                                            ColorfulFilterChip(bank.shortName, null, cardSubFilter == "BANK:${bank.key}", Color(bank.primaryHex), Color(bank.secondaryHex)) {
+                                                cardSubFilter = if (cardSubFilter == "BANK:${bank.key}") "ALL" else "BANK:${bank.key}"
+                                            }
+                                        }
+                                    }
+                                    netOpts.forEach { net ->
+                                        item(key = "cn_$net") {
+                                            ColorfulFilterChip(net, null, cardSubFilter == "NET:$net", Color(0xFF005F78), Color(0xFF4536B8)) {
+                                                cardSubFilter = if (cardSubFilter == "NET:$net") "ALL" else "NET:$net"
+                                            }
+                                        }
+                                    }
+                                    item {
+                                        ColorfulFilterChip(sortOrder.label, null, false, Color(0xFF1D4354), Color(0xFF2E6378)) { onCycleSort() }
+                                    }
+                                }
+                                Spacer(Modifier.height(14.dp))
+                            }
+                        }
+
+                        if (filteredCards.isEmpty()) {
+                            item(key = "cards_empty") {
+                                Box(Modifier.padding(horizontal = 16.dp)) {
+                                    EmptyVaultCard(
+                                        title = if (cards.isEmpty()) "No cards yet" else "No matching cards",
+                                        subtitle = if (cards.isEmpty()) "Scan a card offline with your camera or enter details manually." else "Try clearing your search or bank filter.",
+                                        primaryLabel = if (cards.isEmpty()) "Scan card" else "Clear filter",
+                                        onPrimary = { if (cards.isEmpty()) onScanCard() else { cardSubFilter = "ALL"; onSearchChange("") } },
+                                        secondaryLabel = if (cards.isEmpty()) "Add card" else null,
+                                        onSecondary = if (cards.isEmpty()) ({ onAddOfType(ItemType.CARD) }) else null,
+                                    )
+                                }
+                            }
+                        } else {
+                            itemsIndexed(filteredCards, key = { _, it -> "sc_${it.id}" }) { idx, card ->
+                                val isExpired = card.id in audit.expiredCardIds
+                                val isSoon = card.id in audit.expiringSoonCardIds && !isExpired
+                                Box(Modifier.padding(horizontal = 16.dp)) {
+                                    Column {
+                                        CreditCardGradientTile(
+                                            item = card,
+                                            gradient = cardColors[card.id] ?: ItemGradient.pickForItem(card.colorKey, card.id, idx),
+                                            isExpired = isExpired,
+                                            isExpiringSoon = isSoon,
+                                            revealedSecrets = revealedSecrets,
+                                            onCopy = onCopy,
+                                            onRequestReveal = onRequestReveal,
+                                            onHideSecret = onHideSecret,
+                                            onEdit = { onEdit(card) },
+                                        )
+                                        if (idx < filteredCards.lastIndex) Spacer(Modifier.height(12.dp))
+                                    }
+                                }
                             }
                         }
                     }
-                    item {
-                        ColorfulFilterChip(
-                            label = sortOrder.label,
-                            count = null,
-                            selected = false,
-                            startColor = Color(0xFF1D4354),
-                            endColor = Color(0xFF2E6378),
-                        ) { onCycleSort() }
-                    }
-                }
-                Spacer(Modifier.height(18.dp))
-            }
 
-            if (items.isEmpty()) {
-                item(key = "empty") {
-                    Box(modifier = Modifier.padding(horizontal = 16.dp)) {
-                        EmptyVaultCard(
-                            title = "Your space is ready",
-                            subtitle = "Scan a card offline, save colorful logins, or load dummy samples to see every gradient card.",
-                            primaryLabel = "Scan card",
-                            onPrimary = onScanCard,
-                            secondaryLabel = "Load samples",
-                            onSecondary = onLoadSamples,
-                        )
+                    VaultSection.PINS -> {
+                        val filteredStandalone = sortList(standalonePins.filter { CardHelpers.matchesSearch(it, searchQuery) })
+                        val filteredCardPins = sortList(cardsWithPin.filter { CardHelpers.matchesSearch(it, searchQuery) })
+                        val showStandalone = pinSubFilter == "ALL" || pinSubFilter == "STANDALONE"
+                        val showLinkedCards = pinSubFilter == "ALL" || pinSubFilter == "CARD_PINS"
+                        val pinColors = colorMapByType[ItemType.PIN].orEmpty()
+                        val cardColors = colorMapByType[ItemType.CARD].orEmpty()
+
+                        item(key = "hero_pins") {
+                            val badges = buildList {
+                                add("Fresh auth · 20s hide")
+                                if (standalonePins.isNotEmpty()) add("${standalonePins.size} UPI / ATM")
+                                if (cardsWithPin.isNotEmpty()) add("${cardsWithPin.size} Card PINs")
+                                if (weakOrReusedPinSet.isNotEmpty()) add("${weakOrReusedPinSet.size} weak / reused")
+                            }
+                            SectionHeroBanner(
+                                section = VaultSection.PINS,
+                                title = "PIN Vault",
+                                subtitle = "UPI, ATM, mPINs & card PINs — all hidden behind biometric or 6-digit PIN verification.",
+                                count = standalonePins.size + cardsWithPin.size,
+                                badges = badges,
+                                primaryActionLabel = "Add PIN",
+                                onPrimaryAction = { onAddOfType(ItemType.PIN) },
+                            )
+                            Spacer(Modifier.height(14.dp))
+                        }
+
+                        item(key = "pin_filters") {
+                            LazyRow(
+                                contentPadding = PaddingValues(horizontal = 16.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                item {
+                                    ColorfulFilterChip("All", standalonePins.size + cardsWithPin.size, pinSubFilter == "ALL", Color(0xFF212D7D), Color(0xFF007799)) { pinSubFilter = "ALL" }
+                                }
+                                item {
+                                    ColorfulFilterChip("UPI & Bank", standalonePins.size, pinSubFilter == "STANDALONE", Color(0xFF005F78), Color(0xFF0E88A8)) { pinSubFilter = "STANDALONE" }
+                                }
+                                item {
+                                    ColorfulFilterChip("Card PINs", cardsWithPin.size, pinSubFilter == "CARD_PINS", Color(0xFF12429E), Color(0xFF4536B8)) { pinSubFilter = "CARD_PINS" }
+                                }
+                            }
+                            Spacer(Modifier.height(14.dp))
+                        }
+
+                        val anyVisible = (showStandalone && filteredStandalone.isNotEmpty()) || (showLinkedCards && filteredCardPins.isNotEmpty())
+                        if (!anyVisible) {
+                            item(key = "pins_empty") {
+                                Box(Modifier.padding(horizontal = 16.dp)) {
+                                    EmptyVaultCard(
+                                        title = if (standalonePins.isEmpty() && cardsWithPin.isEmpty()) "No PINs saved yet" else "No matching PINs",
+                                        subtitle = if (standalonePins.isEmpty() && cardsWithPin.isEmpty()) "Store UPI, ATM, locker & mPINs safely — or add a PIN inside any card." else "Try switching the filter or clearing search.",
+                                        primaryLabel = "Add UPI / ATM PIN",
+                                        onPrimary = { onAddOfType(ItemType.PIN) },
+                                        secondaryLabel = if (cards.isNotEmpty() && cardsWithPin.isEmpty()) "Open Cards" else null,
+                                        onSecondary = if (cards.isNotEmpty() && cardsWithPin.isEmpty()) ({ onSectionChange(VaultSection.CARDS) }) else null,
+                                    )
+                                }
+                            }
+                        } else {
+                            if (showStandalone && filteredStandalone.isNotEmpty()) {
+                                item(key = "pin_hdr_standalone") {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Text("UPI, ATM & Standalone PINs", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.ExtraBold, color = cs.onSurface)
+                                        Text(filteredStandalone.size.toString(), style = MaterialTheme.typography.labelMedium.copy(fontFamily = FontFamily.Monospace), color = Color(0xFF007799), fontWeight = FontWeight.ExtraBold)
+                                    }
+                                    Spacer(Modifier.height(6.dp))
+                                }
+                                itemsIndexed(filteredStandalone, key = { _, it -> "sp_${it.id}" }) { idx, item ->
+                                    Box(Modifier.padding(horizontal = 16.dp)) {
+                                        Column {
+                                            PinGradientCard(
+                                                item = item,
+                                                gradient = pinColors[item.id] ?: ItemGradient.pickForItem(item.colorKey, item.id, idx),
+                                                revealedSecrets = revealedSecrets,
+                                                onCopy = onCopy,
+                                                onRequestReveal = onRequestReveal,
+                                                onHideSecret = onHideSecret,
+                                                onEdit = { onEdit(item) },
+                                            )
+                                            if (idx < filteredStandalone.lastIndex) Spacer(Modifier.height(10.dp))
+                                        }
+                                    }
+                                }
+                            }
+
+                            if (showLinkedCards && filteredCardPins.isNotEmpty()) {
+                                if (showStandalone && filteredStandalone.isNotEmpty()) {
+                                    item(key = "pin_grp_gap") { Spacer(Modifier.height(20.dp)) }
+                                }
+                                item(key = "pin_hdr_cards") {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Text("Card PINs (from your Cards)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.ExtraBold, color = cs.onSurface)
+                                        Text(filteredCardPins.size.toString(), style = MaterialTheme.typography.labelMedium.copy(fontFamily = FontFamily.Monospace), color = Color(0xFF12429E), fontWeight = FontWeight.ExtraBold)
+                                    }
+                                    Spacer(Modifier.height(6.dp))
+                                }
+                                itemsIndexed(filteredCardPins, key = { _, it -> "scp_${it.id}" }) { idx, card ->
+                                    Box(Modifier.padding(horizontal = 16.dp)) {
+                                        Column {
+                                            LinkedCardPinTile(
+                                                card = card,
+                                                gradient = cardColors[card.id] ?: ItemGradient.pickForItem(card.colorKey, card.id, idx),
+                                                revealedSecrets = revealedSecrets,
+                                                onCopy = onCopy,
+                                                onRequestReveal = onRequestReveal,
+                                                onHideSecret = onHideSecret,
+                                                onEditCard = { onEdit(card) },
+                                            )
+                                            if (idx < filteredCardPins.lastIndex) Spacer(Modifier.height(10.dp))
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
-                }
-            } else if (filtered.isEmpty()) {
-                item(key = "no_match") {
-                    Box(modifier = Modifier.padding(horizontal = 16.dp)) {
-                        EmptyVaultCard(
-                            title = "No matching items",
-                            subtitle = if (searchQuery.isNotBlank()) "Nothing matched “${searchQuery.trim()}”." else "No items match the current filter.",
-                            primaryLabel = if (searchQuery.isNotBlank()) "Clear search" else "Show all",
-                            onPrimary = {
-                                if (searchQuery.isNotBlank()) onSearchChange("")
-                                else { onFilterChange(null); onClearAuditFilter() }
-                            },
+
+                    VaultSection.LOGINS -> {
+                        val totpLoginsCount = logins.count { it.totpSecret.isNotBlank() }
+                        val filteredLogins = sortList(
+                            logins.filter { login ->
+                                CardHelpers.matchesSearch(login, searchQuery) && when (loginSubFilter) {
+                                    "2FA" -> login.totpSecret.isNotBlank()
+                                    "FLAGGED" -> login.id in flaggedLoginSet
+                                    "PINNED" -> login.isFavorite
+                                    else -> true
+                                }
+                            }
                         )
+                        val loginColors = colorMapByType[ItemType.LOGIN].orEmpty()
+
+                        item(key = "hero_logins") {
+                            val badges = buildList {
+                                if (totpLoginsCount > 0) add("$totpLoginsCount with 2FA")
+                                if (flaggedLoginSet.isNotEmpty()) add("${flaggedLoginSet.size} flagged")
+                                add("Autofill & Chrome CSV")
+                            }
+                            SectionHeroBanner(
+                                section = VaultSection.LOGINS,
+                                title = "Logins",
+                                subtitle = "Websites, app passwords & live 2FA codes ready for offline autofill.",
+                                count = logins.size,
+                                badges = badges,
+                                primaryActionLabel = "Add login",
+                                onPrimaryAction = { onAddOfType(ItemType.LOGIN) },
+                                secondaryActionLabel = "Import Chrome CSV",
+                                onSecondaryAction = onOpenChromeImport,
+                            )
+                            Spacer(Modifier.height(14.dp))
+                        }
+
+                        if (logins.isNotEmpty()) {
+                            item(key = "login_filters") {
+                                LazyRow(
+                                    contentPadding = PaddingValues(horizontal = 16.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    item { ColorfulFilterChip("All", logins.size, loginSubFilter == "ALL", Color(0xFF4536B8), Color(0xFFC23676)) { loginSubFilter = "ALL" } }
+                                    if (totpLoginsCount > 0) {
+                                        item { ColorfulFilterChip("2FA", totpLoginsCount, loginSubFilter == "2FA", Color(0xFF0A6048), Color(0xFF13866B)) { loginSubFilter = if (loginSubFilter == "2FA") "ALL" else "2FA" } }
+                                    }
+                                    if (flaggedLoginSet.isNotEmpty()) {
+                                        item { ColorfulFilterChip("Flagged", flaggedLoginSet.size, loginSubFilter == "FLAGGED", Color(0xFFB52F45), Color(0xFFC96F0A)) { loginSubFilter = if (loginSubFilter == "FLAGGED") "ALL" else "FLAGGED" } }
+                                    }
+                                    item { ColorfulFilterChip("Pinned", logins.count { it.isFavorite }, loginSubFilter == "PINNED", Color(0xFFA84705), Color(0xFFC96F0A)) { loginSubFilter = if (loginSubFilter == "PINNED") "ALL" else "PINNED" } }
+                                    item { ColorfulFilterChip(sortOrder.label, null, false, Color(0xFF1D4354), Color(0xFF2E6378)) { onCycleSort() } }
+                                }
+                                Spacer(Modifier.height(14.dp))
+                            }
+                        }
+
+                        if (filteredLogins.isEmpty()) {
+                            item(key = "logins_empty") {
+                                Box(Modifier.padding(horizontal = 16.dp)) {
+                                    EmptyVaultCard(
+                                        title = if (logins.isEmpty()) "No logins yet" else "No matching logins",
+                                        subtitle = if (logins.isEmpty()) "Add a login manually or import your Chrome Passwords CSV in seconds." else "Try clearing search or filters.",
+                                        primaryLabel = if (logins.isEmpty()) "Import Chrome CSV" else "Clear filter",
+                                        onPrimary = { if (logins.isEmpty()) onOpenChromeImport() else { loginSubFilter = "ALL"; onSearchChange("") } },
+                                        secondaryLabel = if (logins.isEmpty()) "Add login" else null,
+                                        onSecondary = if (logins.isEmpty()) ({ onAddOfType(ItemType.LOGIN) }) else null,
+                                    )
+                                }
+                            }
+                        } else {
+                            itemsIndexed(filteredLogins, key = { _, it -> "sl_${it.id}" }) { idx, item ->
+                                Box(Modifier.padding(horizontal = 16.dp)) {
+                                    Column {
+                                        LoginGradientCard(
+                                            item = item,
+                                            gradient = loginColors[item.id] ?: ItemGradient.pickForItem(item.colorKey, item.id, idx),
+                                            onCopy = onCopy,
+                                            onEdit = { onEdit(item) },
+                                        )
+                                        if (idx < filteredLogins.lastIndex) Spacer(Modifier.height(10.dp))
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    VaultSection.KEYS -> {
+                        val filteredKeys = sortList(keys.filter { CardHelpers.matchesSearch(it, searchQuery) })
+                        val keyColors = colorMapByType[ItemType.KEY].orEmpty()
+
+                        item(key = "hero_keys") {
+                            SectionHeroBanner(
+                                section = VaultSection.KEYS,
+                                title = "Keys & Tokens",
+                                subtitle = "API keys, recovery codes & sensitive tokens with masked preview.",
+                                count = keys.size,
+                                badges = listOf("Encrypted offline", "1-tap copy"),
+                                primaryActionLabel = "Add key",
+                                onPrimaryAction = { onAddOfType(ItemType.KEY) },
+                            )
+                            Spacer(Modifier.height(14.dp))
+                        }
+
+                        if (filteredKeys.isEmpty()) {
+                            item(key = "keys_empty") {
+                                Box(Modifier.padding(horizontal = 16.dp)) {
+                                    EmptyVaultCard(
+                                        title = if (keys.isEmpty()) "No keys yet" else "No matching keys",
+                                        subtitle = "Save backup recovery codes, SSH passphrases, or API tokens.",
+                                        primaryLabel = "Add key",
+                                        onPrimary = { onAddOfType(ItemType.KEY) },
+                                    )
+                                }
+                            }
+                        } else {
+                            itemsIndexed(filteredKeys, key = { _, it -> "sk_${it.id}" }) { idx, item ->
+                                Box(Modifier.padding(horizontal = 16.dp)) {
+                                    Column {
+                                        KeyGradientCard(
+                                            item = item,
+                                            gradient = keyColors[item.id] ?: ItemGradient.pickForItem(item.colorKey, item.id, idx),
+                                            onCopy = onCopy,
+                                            onEdit = { onEdit(item) },
+                                        )
+                                        if (idx < filteredKeys.lastIndex) Spacer(Modifier.height(10.dp))
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    VaultSection.NOTES -> {
+                        val filteredNotes = sortList(notes.filter { CardHelpers.matchesSearch(it, searchQuery) })
+                        val noteColors = colorMapByType[ItemType.NOTE].orEmpty()
+                        val pairs = filteredNotes.mapIndexed { idx, item ->
+                            item to (noteColors[item.id] ?: ItemGradient.pickForItem(item.colorKey, item.id, idx))
+                        }.chunked(2)
+
+                        item(key = "hero_notes") {
+                            SectionHeroBanner(
+                                section = VaultSection.NOTES,
+                                title = "Private Notes",
+                                subtitle = "Wi-Fi passwords, locker codes & quick snippets in a pastel grid.",
+                                count = notes.size,
+                                badges = listOf("2-col grid", "Instant copy"),
+                                primaryActionLabel = "Add note",
+                                onPrimaryAction = { onAddOfType(ItemType.NOTE) },
+                            )
+                            Spacer(Modifier.height(14.dp))
+                        }
+
+                        if (pairs.isEmpty()) {
+                            item(key = "notes_empty") {
+                                Box(Modifier.padding(horizontal = 16.dp)) {
+                                    EmptyVaultCard(
+                                        title = if (notes.isEmpty()) "No notes yet" else "No matching notes",
+                                        subtitle = "Jot down home Wi-Fi, gate codes, or insurance details privately.",
+                                        primaryLabel = "Add note",
+                                        onPrimary = { onAddOfType(ItemType.NOTE) },
+                                    )
+                                }
+                            }
+                        } else {
+                            itemsIndexed(pairs, key = { idx, pair -> "np_${pair.first().first.id}_$idx" }) { idx, pair ->
+                                Column {
+                                    NoteGridPairRow(
+                                        pair = pair,
+                                        isDark = extras.isDark,
+                                        onCopy = onCopy,
+                                        onEdit = onEdit,
+                                    )
+                                    if (idx < pairs.lastIndex) Spacer(Modifier.height(10.dp))
+                                }
+                            }
+                        }
+                    }
+
+                    VaultSection.PINNED -> {
+                        val filteredPinned = sortList(pinnedItems.filter { CardHelpers.matchesSearch(it, searchQuery) })
+
+                        item(key = "hero_pinned") {
+                            SectionHeroBanner(
+                                section = VaultSection.PINNED,
+                                title = "Pinned Favorites",
+                                subtitle = "Your most-used cards, logins, PINs, keys & notes in one quick spot.",
+                                count = pinnedItems.size,
+                                badges = listOf("Star any item to pin"),
+                            )
+                            Spacer(Modifier.height(14.dp))
+                        }
+
+                        if (filteredPinned.isEmpty()) {
+                            item(key = "pinned_empty") {
+                                Box(Modifier.padding(horizontal = 16.dp)) {
+                                    EmptyVaultCard(
+                                        title = "Nothing pinned yet",
+                                        subtitle = "Tap the star inside any card, login, PIN, key, or note to pin it here.",
+                                        primaryLabel = "Back to Home",
+                                        onPrimary = { onSectionChange(null) },
+                                    )
+                                }
+                            }
+                        } else {
+                            itemsIndexed(filteredPinned, key = { _, it -> "sf_${it.id}" }) { idx, item ->
+                                val mapForType = colorMapByType[item.type].orEmpty()
+                                val gradient = mapForType[item.id] ?: ItemGradient.pickForItem(item.colorKey, item.id, idx)
+                                Box(Modifier.padding(horizontal = 16.dp)) {
+                                    Column {
+                                        when (item.type) {
+                                            ItemType.CARD -> CreditCardGradientTile(
+                                                item = item,
+                                                gradient = gradient,
+                                                isExpired = item.id in audit.expiredCardIds,
+                                                isExpiringSoon = item.id in audit.expiringSoonCardIds && item.id !in audit.expiredCardIds,
+                                                revealedSecrets = revealedSecrets,
+                                                onCopy = onCopy,
+                                                onRequestReveal = onRequestReveal,
+                                                onHideSecret = onHideSecret,
+                                                onEdit = { onEdit(item) },
+                                            )
+                                            ItemType.LOGIN -> LoginGradientCard(item, gradient, onCopy) { onEdit(item) }
+                                            ItemType.PIN -> PinGradientCard(item, gradient, revealedSecrets, onCopy, onRequestReveal, onHideSecret) { onEdit(item) }
+                                            ItemType.KEY -> KeyGradientCard(item, gradient, onCopy) { onEdit(item) }
+                                            ItemType.NOTE -> NoteGradientCard(item, gradient, extras.isDark, onCopy) { onEdit(item) }
+                                        }
+                                        if (idx < filteredPinned.lastIndex) Spacer(Modifier.height(10.dp))
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             } else {
-                grouped.forEachIndexed { groupIdx, (type, groupItems) ->
-                    val (hdrStart, hdrEnd) = typeHeaderColors(type)
-                    val groupColorMap = colorMapByType[type].orEmpty()
-
-                    if (groupIdx > 0) {
-                        item(key = "grp_gap_${type.key}") { Spacer(Modifier.height(22.dp)) }
-                    }
-                    item(key = "hdr_${type.key}") {
+                // ===================== OVERVIEW HUB + ALL ITEMS =====================
+                if (showOverviewBento) {
+                    item(key = "bento_hdr") {
                         Row(
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                VibrantIconTile(
-                                    icon = itemTypeIcon(type),
-                                    startColor = hdrStart,
-                                    endColor = hdrEnd,
-                                    size = 30.dp,
-                                    corner = 10.dp,
-                                )
-                                Text(type.plural, style = MaterialTheme.typography.titleMedium, color = cs.onSurface)
+                            Text("Sections", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold, color = cs.onSurface)
+                            Text("Tap to open", style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
+                        }
+                        Spacer(Modifier.height(8.dp))
+                    }
+                    item(key = "bento_grid") {
+                        Box(modifier = Modifier.padding(horizontal = 16.dp)) {
+                            SectionBentoGrid(
+                                metas = sectionMetas,
+                                onSelectSection = { target ->
+                                    onSearchChange("")
+                                    onSectionChange(target)
+                                },
+                            )
+                        }
+                        Spacer(Modifier.height(22.dp))
+                    }
+                }
+
+                // Empty state vs Search / Grouped All-Items list
+                if (items.isEmpty()) {
+                    item(key = "empty") {
+                        Box(modifier = Modifier.padding(horizontal = 16.dp)) {
+                            EmptyVaultCard(
+                                title = "Your space is ready",
+                                subtitle = "Scan a card offline, import Chrome passwords CSV, or load dummy samples to preview every colorful section.",
+                                primaryLabel = "Scan card",
+                                onPrimary = onScanCard,
+                                secondaryLabel = "Import Chrome CSV",
+                                onSecondary = onOpenChromeImport,
+                            )
+                        }
+                        Spacer(Modifier.height(12.dp))
+                        Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                            TextButton(onClick = onLoadSamples) { Text("Load sample items") }
+                        }
+                    }
+                } else if (filtered.isEmpty()) {
+                    item(key = "no_match") {
+                        Box(modifier = Modifier.padding(horizontal = 16.dp)) {
+                            EmptyVaultCard(
+                                title = "No matching items",
+                                subtitle = if (searchQuery.isNotBlank()) "Nothing matched “${searchQuery.trim()}”." else "No items match the current filter.",
+                                primaryLabel = if (searchQuery.isNotBlank()) "Clear search" else "Show all",
+                                onPrimary = {
+                                    if (searchQuery.isNotBlank()) onSearchChange("")
+                                    else { onFilterChange(null); onClearAuditFilter() }
+                                },
+                            )
+                        }
+                    }
+                } else {
+                    if (showOverviewBento) {
+                        item(key = "all_items_hdr") {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text("Browse all", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold, color = cs.onSurface)
+                                ColorfulFilterChip(
+                                    label = sortOrder.label,
+                                    count = null,
+                                    selected = false,
+                                    startColor = Color(0xFF1D4354),
+                                    endColor = Color(0xFF2E6378),
+                                ) { onCycleSort() }
                             }
+                            Spacer(Modifier.height(10.dp))
+                        }
+                    }
+                    grouped.forEachIndexed { groupIdx, (type, groupItems) ->
+                        val (hdrStart, hdrEnd) = typeHeaderColors(type)
+                        val groupColorMap = colorMapByType[type].orEmpty()
+
+                        if (groupIdx > 0) {
+                            item(key = "grp_gap_${type.key}") { Spacer(Modifier.height(22.dp)) }
+                        }
+                        item(key = "hdr_${type.key}") {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    VibrantIconTile(
+                                        icon = itemTypeIcon(type),
+                                        startColor = hdrStart,
+                                        endColor = hdrEnd,
+                                        size = 30.dp,
+                                        corner = 10.dp,
+                                    )
+                                    Text(type.plural, style = MaterialTheme.typography.titleMedium, color = cs.onSurface)
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(CircleShape)
+                                            .background(hdrStart.copy(alpha = if (extras.isDark) 0.28f else 0.14f))
+                                            .padding(horizontal = 9.dp, vertical = 2.dp),
+                                    ) {
+                                        Text(
+                                            groupItems.size.toString(),
+                                            style = MaterialTheme.typography.labelMedium.copy(fontFamily = FontFamily.Monospace, fontFeatureSettings = "tnum"),
+                                            color = if (extras.isDark) Color.White else hdrStart,
+                                            fontWeight = FontWeight.ExtraBold,
+                                        )
+                                    }
+                                }
+                                Row(
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .clickable { onSectionChange(itemTypeToSection(type)) }
+                                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text("View all", style = MaterialTheme.typography.labelMedium, color = hdrStart, fontWeight = FontWeight.Bold)
+                                    Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = hdrStart, modifier = Modifier.size(16.dp))
+                                }
+                            }
+                            Spacer(Modifier.height(6.dp))
+                        }
+                        itemsIndexed(groupItems, key = { _, it -> it.id }) { idx, item ->
+                            val isExpiring = item.id in audit.expiredCardIds || item.id in audit.expiringSoonCardIds
+                            val isExpired = item.id in audit.expiredCardIds
+                            val gradient = groupColorMap[item.id] ?: ItemGradient.pickForItem(item.colorKey, item.id, idx)
+
                             Box(
                                 modifier = Modifier
-                                    .clip(CircleShape)
-                                    .background(hdrStart.copy(alpha = if (extras.isDark) 0.28f else 0.14f))
-                                    .padding(horizontal = 10.dp, vertical = 3.dp),
+                                    .animateItem(
+                                        fadeInSpec = ExpressiveMotion.defaultEffects(),
+                                        placementSpec = ExpressiveMotion.defaultSpatial(),
+                                        fadeOutSpec = ExpressiveMotion.fastEffects(),
+                                    )
+                                    .padding(horizontal = 16.dp),
                             ) {
-                                Text(
-                                    groupItems.size.toString(),
-                                    style = MaterialTheme.typography.labelMedium.copy(fontFamily = FontFamily.Monospace, fontFeatureSettings = "tnum"),
-                                    color = if (extras.isDark) Color.White else hdrStart,
-                                    fontWeight = FontWeight.ExtraBold,
-                                )
-                            }
-                        }
-                        Spacer(Modifier.height(6.dp))
-                    }
-                    itemsIndexed(groupItems, key = { _, it -> it.id }) { idx, item ->
-                        val isExpiring = item.id in audit.expiredCardIds || item.id in audit.expiringSoonCardIds
-                        val isExpired = item.id in audit.expiredCardIds
-                        val gradient = groupColorMap[item.id] ?: ItemGradient.pickForItem(item.colorKey, item.id, idx)
-
-                        Box(
-                            modifier = Modifier
-                                .animateItem(
-                                    fadeInSpec = ExpressiveMotion.defaultEffects(),
-                                    placementSpec = ExpressiveMotion.defaultSpatial(),
-                                    fadeOutSpec = ExpressiveMotion.fastEffects(),
-                                )
-                                .padding(horizontal = 16.dp),
-                        ) {
-                            Column {
-                                when (item.type) {
-                                    ItemType.CARD -> CreditCardGradientTile(
-                                        item = item,
-                                        gradient = gradient,
-                                        isExpired = isExpired,
-                                        isExpiringSoon = isExpiring && !isExpired,
-                                        revealedSecrets = revealedSecrets,
-                                        onCopy = onCopy,
-                                        onRequestReveal = onRequestReveal,
-                                        onHideSecret = onHideSecret,
-                                        onEdit = { onEdit(item) },
-                                    )
-                                    ItemType.LOGIN -> LoginGradientCard(
-                                        item = item,
-                                        gradient = gradient,
-                                        onCopy = onCopy,
-                                        onEdit = { onEdit(item) },
-                                    )
-                                    ItemType.PIN -> PinGradientCard(
-                                        item = item,
-                                        gradient = gradient,
-                                        revealedSecrets = revealedSecrets,
-                                        onCopy = onCopy,
-                                        onRequestReveal = onRequestReveal,
-                                        onHideSecret = onHideSecret,
-                                        onEdit = { onEdit(item) },
-                                    )
-                                    ItemType.KEY -> KeyGradientCard(
-                                        item = item,
-                                        gradient = gradient,
-                                        onCopy = onCopy,
-                                        onEdit = { onEdit(item) },
-                                    )
-                                    ItemType.NOTE -> NoteGradientCard(
-                                        item = item,
-                                        gradient = gradient,
-                                        isDark = extras.isDark,
-                                        onCopy = onCopy,
-                                        onEdit = { onEdit(item) },
-                                    )
-                                }
-                                if (idx < groupItems.lastIndex) {
-                                    Spacer(Modifier.height(if (item.type == ItemType.CARD) 12.dp else 10.dp))
+                                Column {
+                                    when (item.type) {
+                                        ItemType.CARD -> CreditCardGradientTile(
+                                            item = item,
+                                            gradient = gradient,
+                                            isExpired = isExpired,
+                                            isExpiringSoon = isExpiring && !isExpired,
+                                            revealedSecrets = revealedSecrets,
+                                            onCopy = onCopy,
+                                            onRequestReveal = onRequestReveal,
+                                            onHideSecret = onHideSecret,
+                                            onEdit = { onEdit(item) },
+                                        )
+                                        ItemType.LOGIN -> LoginGradientCard(
+                                            item = item,
+                                            gradient = gradient,
+                                            onCopy = onCopy,
+                                            onEdit = { onEdit(item) },
+                                        )
+                                        ItemType.PIN -> PinGradientCard(
+                                            item = item,
+                                            gradient = gradient,
+                                            revealedSecrets = revealedSecrets,
+                                            onCopy = onCopy,
+                                            onRequestReveal = onRequestReveal,
+                                            onHideSecret = onHideSecret,
+                                            onEdit = { onEdit(item) },
+                                        )
+                                        ItemType.KEY -> KeyGradientCard(
+                                            item = item,
+                                            gradient = gradient,
+                                            onCopy = onCopy,
+                                            onEdit = { onEdit(item) },
+                                        )
+                                        ItemType.NOTE -> NoteGradientCard(
+                                            item = item,
+                                            gradient = gradient,
+                                            isDark = extras.isDark,
+                                            onCopy = onCopy,
+                                            onEdit = { onEdit(item) },
+                                        )
+                                    }
+                                    if (idx < groupItems.lastIndex) {
+                                        Spacer(Modifier.height(if (item.type == ItemType.CARD) 12.dp else 10.dp))
+                                    }
                                 }
                             }
                         }
@@ -475,7 +1078,7 @@ fun HomeScreen(
     }
 }
 
-private fun typeHeaderColors(type: ItemType): Pair<Color, Color> = when (type) {
+internal fun typeHeaderColors(type: ItemType): Pair<Color, Color> = when (type) {
     ItemType.CARD -> Color(0xFF12429E) to Color(0xFF0E88A8)
     ItemType.LOGIN -> Color(0xFF4536B8) to Color(0xFFC23676)
     ItemType.PIN -> Color(0xFF212D7D) to Color(0xFF0E88A8)
@@ -483,7 +1086,7 @@ private fun typeHeaderColors(type: ItemType): Pair<Color, Color> = when (type) {
     ItemType.NOTE -> Color(0xFF0A6048) to Color(0xFF2E8540)
 }
 
-private fun displayTitle(item: VaultItem): String = when (item.type) {
+internal fun displayTitle(item: VaultItem): String = when (item.type) {
     ItemType.CARD -> item.nickname.ifBlank { item.network.ifBlank { "Untitled card" } }
     ItemType.LOGIN -> item.site.ifBlank { CardHelpers.displayHost(item.url).ifBlank { "Untitled login" } }
     ItemType.PIN -> item.label.ifBlank { item.pinApp.ifBlank { "Untitled PIN" } }
@@ -492,7 +1095,7 @@ private fun displayTitle(item: VaultItem): String = when (item.type) {
 }
 
 @Composable
-private fun ColorfulFilterChip(
+internal fun ColorfulFilterChip(
     label: String,
     count: Int?,
     selected: Boolean,
@@ -541,7 +1144,7 @@ private fun ColorfulFilterChip(
 /** Standalone tactile credit card gradient tile with interactive number peek & frosted copy pills. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun CreditCardGradientTile(
+internal fun CreditCardGradientTile(
     item: VaultItem,
     gradient: ItemGradient,
     isExpired: Boolean,
@@ -861,7 +1464,7 @@ private fun ProtectedSecretChip(
 
 /** Standalone gradient card for UPI, ATM, mPIN, locker & other 4–12 digit PINs with in-place step-up reveal. */
 @Composable
-private fun PinGradientCard(
+internal fun PinGradientCard(
     item: VaultItem,
     gradient: ItemGradient,
     revealedSecrets: Map<String, Long>,
@@ -1029,7 +1632,7 @@ private fun PinGradientCard(
 /** Individual single-color gradient card for each Password / Login! */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun LoginGradientCard(
+internal fun LoginGradientCard(
     item: VaultItem,
     gradient: ItemGradient,
     onCopy: (String, String) -> Unit,
@@ -1097,7 +1700,7 @@ private fun LoginGradientCard(
 
 /** Individual single-color gradient card for API / recovery keys. */
 @Composable
-private fun KeyGradientCard(
+internal fun KeyGradientCard(
     item: VaultItem,
     gradient: ItemGradient,
     onCopy: (String, String) -> Unit,
@@ -1145,7 +1748,7 @@ private fun KeyGradientCard(
 
 /** Cheerful pastel-rich note card with crisp high-contrast ink in both light and dark modes. */
 @Composable
-private fun NoteGradientCard(
+internal fun NoteGradientCard(
     item: VaultItem,
     gradient: ItemGradient,
     isDark: Boolean,

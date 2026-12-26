@@ -16,6 +16,15 @@ enum class ItemType(val key: String, val plural: String, val singular: String) {
     }
 }
 
+enum class VaultSection(val key: String, val label: String) {
+    CARDS("cards", "Cards"),
+    PINS("pins", "PINs"),
+    LOGINS("logins", "Logins"),
+    KEYS("keys", "Keys"),
+    NOTES("notes", "Notes"),
+    PINNED("pinned", "Pinned"),
+}
+
 enum class ThemeMode(val key: String, val label: String) {
     SYSTEM("system", "System"),
     LIGHT("light", "Light"),

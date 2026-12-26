@@ -224,8 +224,25 @@ fun BackupScreen(
                                 size = 44.dp,
                                 corner = 22.dp,
                             )
-                            Text("Choose JSON or CSV file", style = MaterialTheme.typography.titleMedium)
-                            Text("Merges by ID · Never deletes existing items", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                            Text("Choose Chrome CSV or Vault file", style = MaterialTheme.typography.titleMedium)
+                            Text("Smart-matches logins on re-import · Never deletes items", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                        }
+                    }
+
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = cs.surfaceContainerLow,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                            Text("Import from Chrome", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.ExtraBold, color = cs.onSurface)
+                            Text(
+                                "1. Chrome → Settings → Password Manager → Settings → Export passwords.\n" +
+                                    "2. Pick the saved CSV file above (re-imports update matched logins without duplicating).\n" +
+                                    "3. Delete the CSV file afterwards. Chrome only exports passwords — scan or add credit cards in Cards.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = cs.onSurfaceVariant,
+                            )
                         }
                     }
 

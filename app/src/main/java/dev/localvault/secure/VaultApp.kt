@@ -192,6 +192,7 @@ fun SecureVaultApp(
     if (toastState != null) lastToast = toastState
 
     var activeTab by remember { mutableStateOf(SecureTab.VAULT) }
+    var activeSection by remember { mutableStateOf<dev.localvault.secure.model.VaultSection?>(null) }
     var searchQuery by remember { mutableStateOf("") }
     var activeFilter by remember { mutableStateOf<ItemType?>(null) }
     var favoritesOnly by remember { mutableStateOf(false) }
@@ -243,6 +244,7 @@ fun SecureVaultApp(
             showSetStepUpPinDialog = false
             pendingStepUpAction = null
             lastToast = null
+            activeSection = null
             searchQuery = ""
             activeFilter = null
             favoritesOnly = false
@@ -493,6 +495,10 @@ fun SecureVaultApp(
                 VaultLoadState.Unlocked -> {
                     val audit = remember(ui.items) { SecurityAudit.analyzeVault(ui.items) }
 
+                    BackHandler(enabled = activeSection != null && !fabMenuExpanded && !scannerOpen) {
+                        searchQuery = ""
+                        activeSection = null
+                    }
                     BackHandler(enabled = fabMenuExpanded && !scannerOpen) {
                         fabMenuExpanded = false
                     }
@@ -548,6 +554,7 @@ fun SecureVaultApp(
                                     SecureTab.VAULT -> HomeScreen(
                                         items = ui.items,
                                         audit = audit,
+                                        activeSection = activeSection,
                                         searchQuery = searchQuery,
                                         activeFilter = activeFilter,
                                         favoritesOnly = favoritesOnly,
@@ -555,6 +562,7 @@ fun SecureVaultApp(
                                         sortOrder = ui.prefs.sortOrder,
                                         clipboardBanner = clipboardBanner,
                                         revealedSecrets = ui.revealedSecrets,
+                                        onSectionChange = { activeSection = it },
                                         onSearchChange = { searchQuery = it },
                                         onFilterChange = { activeFilter = it },
                                         onToggleFavoritesOnly = { favoritesOnly = !favoritesOnly },
@@ -565,7 +573,7 @@ fun SecureVaultApp(
                                             vm.updatePrefs { it.copy(sortOrder = next) }
                                         },
                                         onLockNow = {
-                                            searchQuery = ""; activeFilter = null; favoritesOnly = false; auditFilterIds = null
+                                            activeSection = null; searchQuery = ""; activeFilter = null; favoritesOnly = false; auditFilterIds = null
                                             fabMenuExpanded = false; editorOpen = false
                                             vm.lockVault()
                                         },
@@ -580,7 +588,15 @@ fun SecureVaultApp(
                                         },
                                         onToggleFavorite = vm::toggleFavorite,
                                         onAddNew = { editingItem = null; prefillScan = null; prefillPassword = null; editorOpen = true },
+                                        onAddOfType = { type ->
+                                            editingItem = null; prefillScan = null; prefillPassword = null
+                                            editorDefaultType = type; editorOpen = true
+                                        },
                                         onScanCard = { editingItem = null; returnToEditorOnScanCancel = false; scannerOpen = true },
+                                        onOpenChromeImport = {
+                                            activeSection = null
+                                            activeTab = SecureTab.BACKUP
+                                        },
                                         onLoadSamples = vm::loadSamples,
                                     )
 
@@ -600,7 +616,7 @@ fun SecureVaultApp(
                                         posture = ui.posture,
                                         clipboardBanner = clipboardBanner,
                                         onJumpToAuditItems = { ids ->
-                                            auditFilterIds = ids; activeFilter = null; favoritesOnly = false
+                                            activeSection = null; auditFilterIds = ids; activeFilter = null; favoritesOnly = false
                                             activeTab = SecureTab.VAULT
                                         },
                                         onToggleBiometric = { enable -> if (enable) enrollBiometric() else vm.disableBiometric() },
@@ -626,7 +642,7 @@ fun SecureVaultApp(
                                         onPaletteChange = { p -> vm.updatePrefs { it.copy(palette = p) } },
                                         onDynamicColorChange = { d -> vm.updatePrefs { it.copy(dynamicColor = d) } },
                                         onResetVault = {
-                                            activeTab = SecureTab.VAULT; searchQuery = ""; activeFilter = null; auditFilterIds = null
+                                            activeTab = SecureTab.VAULT; activeSection = null; searchQuery = ""; activeFilter = null; auditFilterIds = null
                                             vm.wipeAndReset()
                                         },
                                         autofillEnabled = autofillEnabled,
@@ -830,6 +846,10 @@ fun SecureVaultApp(
                                         onSelectTab = { tab ->
                                             if (activeTab != tab) {
                                                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            } else if (tab == SecureTab.VAULT && activeSection != null) {
+                                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                activeSection = null
+                                                searchQuery = ""
                                             }
                                             activeTab = tab
                                             fabMenuExpanded = false
