@@ -211,6 +211,14 @@ fun SecureVaultApp(
     var pendingExportFormat by remember { mutableStateOf(ExportFormat.SECURE_VAULT_ENC) }
     var lockoutRemainingMs by remember { mutableLongStateOf(vm.remainingLockoutMs()) }
     var privacyCoverVisible by remember { mutableStateOf(false) }
+    var autofillEnabled by remember {
+        mutableStateOf(
+            runCatching {
+                context.getSystemService(android.view.autofill.AutofillManager::class.java)
+                    ?.hasEnabledAutofillServices() == true
+            }.getOrDefault(false)
+        )
+    }
 
     // Step-up Reveal Lock UI state (for CVV, Card PIN, standalone PIN & Security PIN management)
     var showStepUpDialog by remember { mutableStateOf(false) }
@@ -280,6 +288,10 @@ fun SecureVaultApp(
                 }
                 Lifecycle.Event.ON_RESUME -> {
                     privacyCoverVisible = false
+                    autofillEnabled = runCatching {
+                        context.getSystemService(android.view.autofill.AutofillManager::class.java)
+                            ?.hasEnabledAutofillServices() == true
+                    }.getOrDefault(false)
                 }
                 Lifecycle.Event.ON_STOP -> vm.onAppBackground()
                 Lifecycle.Event.ON_START -> vm.onAppForeground()
@@ -617,6 +629,27 @@ fun SecureVaultApp(
                                             activeTab = SecureTab.VAULT; searchQuery = ""; activeFilter = null; auditFilterIds = null
                                             vm.wipeAndReset()
                                         },
+                                        autofillEnabled = autofillEnabled,
+                                        onOpenAutofillSettings = {
+                                            val req = android.content.Intent(
+                                                android.provider.Settings.ACTION_REQUEST_SET_AUTOFILL_SERVICE,
+                                                android.net.Uri.parse("package:${context.packageName}"),
+                                            )
+                                            runCatching { context.startActivity(req) }
+                                                .onFailure {
+                                                    runCatching {
+                                                        context.startActivity(android.content.Intent(android.provider.Settings.ACTION_SETTINGS))
+                                                    }
+                                                    vm.clipboard.showToast(
+                                                        "Open Autofill settings",
+                                                        "Settings → Passwords & accounts → Autofill service → Vellum",
+                                                        durationMs = 4000L,
+                                                    )
+                                                }
+                                        },
+                                        onToggleAutofillSavePrompt = { v -> vm.updatePrefs { it.copy(autofillSavePrompt = v) } },
+                                        onToggleAutofillStepUpCvv = { v -> vm.updatePrefs { it.copy(autofillRequireStepUpForCvv = v) } },
+                                        onToggleAutofillCopyTotp = { v -> vm.updatePrefs { it.copy(autofillCopyTotp = v) } },
                                     )
 
                                     SecureTab.BACKUP -> BackupScreen(

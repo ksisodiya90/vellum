@@ -109,6 +109,11 @@ fun SecurityScreen(
     onPaletteChange: (SeedPalette) -> Unit,
     onDynamicColorChange: (Boolean) -> Unit,
     onResetVault: () -> Unit,
+    autofillEnabled: Boolean = false,
+    onOpenAutofillSettings: () -> Unit = {},
+    onToggleAutofillSavePrompt: (Boolean) -> Unit = {},
+    onToggleAutofillStepUpCvv: (Boolean) -> Unit = {},
+    onToggleAutofillCopyTotp: (Boolean) -> Unit = {},
 ) {
     val cs = MaterialTheme.colorScheme
     val extras = LocalVaultExtraColors.current
@@ -349,6 +354,68 @@ fun SecurityScreen(
                         }
                     }
                 }
+            }
+        }
+
+        // Segmented Group: System Autofill (Passwords & Cards)
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                GroupLabel("AUTOFILL (PASSWORDS & CARDS)")
+                Spacer(Modifier.height(4.dp))
+                Surface(shape = segmentedRowShape(0, 4), color = extras.cardSurface, modifier = Modifier.fillMaxWidth()) {
+                    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            VibrantIconTile(Icons.Rounded.VerifiedUser, Color(0xFF005F78), Color(0xFF0E88A8), size = 38.dp, corner = 12.dp)
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Android Autofill Service", style = MaterialTheme.typography.titleMedium)
+                                Text(
+                                    if (autofillEnabled) "Vellum is active for passwords & cards."
+                                    else "Not selected yet · enable to see Vellum suggestions in apps & browsers.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = if (autofillEnabled) extras.success else cs.onSurfaceVariant,
+                                )
+                            }
+                        }
+                        StatusLine(
+                            autofillEnabled,
+                            if (autofillEnabled) "Active · Chrome also needs: Settings → Autofill services → Autofill using another service."
+                            else "Tip: In Chrome, switch Settings → Autofill services → Autofill using another service.",
+                        )
+                        FilledTonalButton(onClick = onOpenAutofillSettings, shape = CircleShape) {
+                            Text(if (autofillEnabled) "Change Autofill Service" else "Enable Vellum Autofill")
+                        }
+                    }
+                }
+                GroupedSwitchItem(
+                    shape = segmentedRowShape(1, 4),
+                    icon = Icons.Rounded.Lock,
+                    iconStart = Color(0xFF212D7D),
+                    iconEnd = Color(0xFF4536B8),
+                    title = "Verify before filling CVV",
+                    desc = "Requires fresh step-up auth before filling card CVV.",
+                    checked = prefs.autofillRequireStepUpForCvv,
+                    onCheckedChange = onToggleAutofillStepUpCvv,
+                )
+                GroupedSwitchItem(
+                    shape = segmentedRowShape(2, 4),
+                    icon = Icons.Rounded.Key,
+                    iconStart = Color(0xFF0A6048),
+                    iconEnd = Color(0xFF13866B),
+                    title = "Auto-copy 2FA code on fill",
+                    desc = "Copies live TOTP code to sensitive clipboard when filling a login.",
+                    checked = prefs.autofillCopyTotp,
+                    onCheckedChange = onToggleAutofillCopyTotp,
+                )
+                GroupedSwitchItem(
+                    shape = segmentedRowShape(3, 4),
+                    icon = Icons.Rounded.ContentPaste,
+                    iconStart = Color(0xFFA84705),
+                    iconEnd = Color(0xFFC96F0A),
+                    title = "Prompt to save new items",
+                    desc = "Offers to save submitted logins and cards encrypted in memory.",
+                    checked = prefs.autofillSavePrompt,
+                    onCheckedChange = onToggleAutofillSavePrompt,
+                )
             }
         }
 

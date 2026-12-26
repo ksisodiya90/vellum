@@ -146,6 +146,9 @@ class VaultStorage(
                 lastBackupEpochMs = o.optLong("lastBackupEpochMs", 0L).coerceAtLeast(0L),
                 sortOrder = VaultSortOrder.entries.firstOrNull { it.name == o.optClean("sortOrder") }
                     ?: VaultSortOrder.FAVORITES_FIRST,
+                autofillSavePrompt = o.optBoolean("autofillSavePrompt", true),
+                autofillRequireStepUpForCvv = o.optBoolean("autofillRequireStepUpForCvv", true),
+                autofillCopyTotp = o.optBoolean("autofillCopyTotp", true),
             )
         } catch (_: Exception) {
             AppPrefs()
@@ -172,6 +175,9 @@ class VaultStorage(
         o.put("stepUpLockoutBootCount", prefs.stepUpLockoutBootCount)
         o.put("lastBackupEpochMs", prefs.lastBackupEpochMs)
         o.put("sortOrder", prefs.sortOrder.name)
+        o.put("autofillSavePrompt", prefs.autofillSavePrompt)
+        o.put("autofillRequireStepUpForCvv", prefs.autofillRequireStepUpForCvv)
+        o.put("autofillCopyTotp", prefs.autofillCopyTotp)
         atomicWrite(prefsFile, o.toString(2))
     }
 

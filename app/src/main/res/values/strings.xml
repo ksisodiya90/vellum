@@ -1,4 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Vellum</string>
+    <string name="autofill_service_label">Vellum (Offline Vault)</string>
+    <string name="autofill_unlock_title">Unlock Vellum</string>
+    <string name="autofill_unlock_subtitle">Fill login or card offline</string>
 </resources>

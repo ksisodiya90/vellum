@@ -161,6 +161,9 @@ data class AppPrefs(
     val stepUpLockoutBootCount: Int = -1,
     val lastBackupEpochMs: Long = 0L,
     val sortOrder: VaultSortOrder = VaultSortOrder.FAVORITES_FIRST,
+    val autofillSavePrompt: Boolean = true,
+    val autofillRequireStepUpForCvv: Boolean = true,
+    val autofillCopyTotp: Boolean = true,
 )
 
 data class VaultItem(

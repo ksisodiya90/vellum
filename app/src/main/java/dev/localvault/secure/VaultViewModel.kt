@@ -5,6 +5,7 @@ import android.os.SystemClock
 import android.provider.Settings
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import dev.localvault.secure.autofill.VaultEnvelopeRevision
 import dev.localvault.secure.clipboard.VaultClipboardManager
 import dev.localvault.secure.crypto.BIO_KEY_ALIAS
 import dev.localvault.secure.crypto.BiometricCapability
@@ -96,6 +97,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
     private var backgroundedForSaf: Boolean = false
     private var autoLockJob: Job? = null
     private var undoExpiryJob: Job? = null
+    private var lastSeenEnvelopeRev: Long = VaultEnvelopeRevision.current()
 
     // One-shot master-auth grant required before creating an encrypted backup export.
     @Volatile private var encryptedExportAuthDeadlineElapsedMs: Long = 0L
@@ -272,6 +274,32 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         suppressAutoLockOnce = false
         clipboard.onForeground()
         refreshDevicePosture()
+        val curRev = VaultEnvelopeRevision.current()
+        if (curRev != lastSeenEnvelopeRev) {
+            lastSeenEnvelopeRev = curRev
+            val reloadedPrefs = normalizeLockoutOnBoot(storage.loadPrefs())
+            val envRes = storage.loadEnvelopeResult()
+            when (envRes) {
+                EnvelopeLoadResult.Missing -> {
+                    envelope = null
+                    lockVault()
+                    _ui.update { it.copy(loadState = VaultLoadState.NeedsOnboarding, prefs = reloadedPrefs, biometricEnrolled = false) }
+                }
+                is EnvelopeLoadResult.Corrupt -> {
+                    envelope = null
+                    lockVault()
+                    _ui.update { it.copy(loadState = VaultLoadState.Corrupt(envRes.reason), prefs = reloadedPrefs, biometricEnrolled = false) }
+                }
+                is EnvelopeLoadResult.Loaded -> {
+                    envelope = envRes.envelope
+                    val wasUnlocked = _ui.value.loadState == VaultLoadState.Unlocked
+                    _ui.update { it.copy(prefs = reloadedPrefs, biometricEnrolled = envRes.envelope.biometricSlot != null) }
+                    if (wasUnlocked) lockVault()
+                }
+            }
+            lastBackgroundElapsedMs = 0L
+            return
+        }
         if (_ui.value.loadState == VaultLoadState.Unlocked && lastBackgroundElapsedMs > 0L) {
             val elapsed = SystemClock.elapsedRealtime() - lastBackgroundElapsedMs
             val thresholdMs = if (wasSaf) maxOf(_ui.value.prefs.autoLock.timeoutMs, 120_000L) else _ui.value.prefs.autoLock.timeoutMs
