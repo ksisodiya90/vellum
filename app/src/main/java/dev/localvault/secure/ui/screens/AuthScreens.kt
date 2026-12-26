@@ -95,33 +95,12 @@ fun OnboardingCreateVaultScreen(
     }
 
     Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(cs.background),
+        modifier = Modifier.fillMaxSize(),
         contentAlignment = Alignment.Center,
     ) {
-        androidx.compose.foundation.Canvas(modifier = Modifier.fillMaxSize()) {
-            drawCircle(
-                color = androidx.compose.ui.graphics.Color(0xFF19A7CE).copy(alpha = if (extras.isDark) 0.16f else 0.13f),
-                radius = size.width * 0.62f,
-                center = androidx.compose.ui.geometry.Offset(size.width * 0.12f, size.height * 0.14f),
-            )
-            drawCircle(
-                color = androidx.compose.ui.graphics.Color(0xFF6B5CE0).copy(alpha = if (extras.isDark) 0.18f else 0.12f),
-                radius = size.width * 0.56f,
-                center = androidx.compose.ui.geometry.Offset(size.width * 0.92f, size.height * 0.28f),
-            )
-            drawCircle(
-                color = androidx.compose.ui.graphics.Color(0xFFF4845F).copy(alpha = if (extras.isDark) 0.14f else 0.11f),
-                radius = size.width * 0.54f,
-                center = androidx.compose.ui.geometry.Offset(size.width * 0.85f, size.height * 0.88f),
-            )
-            drawCircle(
-                color = androidx.compose.ui.graphics.Color(0xFF2CB58B).copy(alpha = if (extras.isDark) 0.14f else 0.11f),
-                radius = size.width * 0.52f,
-                center = androidx.compose.ui.geometry.Offset(size.width * 0.12f, size.height * 0.86f),
-            )
-        }
+        dev.localvault.secure.ui.components.DynamicAuroraBackdrop(
+            mood = dev.localvault.secure.ui.components.AuroraMood.AUTH,
+        )
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -133,11 +112,14 @@ fun OnboardingCreateVaultScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
-            dev.localvault.secure.ui.components.VellumAppIcon(
-                size = 76.dp,
-                cornerRadius = 24.dp,
-                contentDescription = "Vellum",
-            )
+            Box(contentAlignment = Alignment.Center) {
+                dev.localvault.secure.ui.components.BreathingIconHalo(modifier = Modifier.size(128.dp))
+                dev.localvault.secure.ui.components.VellumAppIcon(
+                    size = 76.dp,
+                    cornerRadius = 24.dp,
+                    contentDescription = "Vellum",
+                )
+            }
 
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text("Create Vellum", style = MaterialTheme.typography.headlineMedium, color = cs.onSurface)
@@ -265,33 +247,12 @@ fun UnlockVaultScreen(
     }
 
     Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(cs.background),
+        modifier = Modifier.fillMaxSize(),
         contentAlignment = Alignment.Center,
     ) {
-        androidx.compose.foundation.Canvas(modifier = Modifier.fillMaxSize()) {
-            drawCircle(
-                color = androidx.compose.ui.graphics.Color(0xFF19A7CE).copy(alpha = if (extras.isDark) 0.16f else 0.13f),
-                radius = size.width * 0.60f,
-                center = androidx.compose.ui.geometry.Offset(size.width * 0.10f, size.height * 0.16f),
-            )
-            drawCircle(
-                color = androidx.compose.ui.graphics.Color(0xFF6B5CE0).copy(alpha = if (extras.isDark) 0.18f else 0.12f),
-                radius = size.width * 0.54f,
-                center = androidx.compose.ui.geometry.Offset(size.width * 0.90f, size.height * 0.24f),
-            )
-            drawCircle(
-                color = androidx.compose.ui.graphics.Color(0xFFF4845F).copy(alpha = if (extras.isDark) 0.14f else 0.10f),
-                radius = size.width * 0.52f,
-                center = androidx.compose.ui.geometry.Offset(size.width * 0.86f, size.height * 0.86f),
-            )
-            drawCircle(
-                color = androidx.compose.ui.graphics.Color(0xFF2CB58B).copy(alpha = if (extras.isDark) 0.14f else 0.10f),
-                radius = size.width * 0.50f,
-                center = androidx.compose.ui.geometry.Offset(size.width * 0.14f, size.height * 0.88f),
-            )
-        }
+        dev.localvault.secure.ui.components.DynamicAuroraBackdrop(
+            mood = dev.localvault.secure.ui.components.AuroraMood.AUTH,
+        )
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -304,11 +265,14 @@ fun UnlockVaultScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
-            dev.localvault.secure.ui.components.VellumAppIcon(
-                size = 76.dp,
-                cornerRadius = 24.dp,
-                contentDescription = "Vellum",
-            )
+            Box(contentAlignment = Alignment.Center) {
+                dev.localvault.secure.ui.components.BreathingIconHalo(modifier = Modifier.size(128.dp))
+                dev.localvault.secure.ui.components.VellumAppIcon(
+                    size = 76.dp,
+                    cornerRadius = 24.dp,
+                    contentDescription = "Vellum",
+                )
+            }
 
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text("Unlock Vellum", style = MaterialTheme.typography.headlineMedium, color = cs.onSurface)

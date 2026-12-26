@@ -81,6 +81,8 @@ import dev.localvault.secure.model.VaultSection
 import dev.localvault.secure.ui.components.BankLogoBadge
 import dev.localvault.secure.ui.components.CardNetworkLogoBadge
 import dev.localvault.secure.ui.components.MorphCopyIconButton
+import dev.localvault.secure.ui.components.expressiveEntrance
+import dev.localvault.secure.ui.components.heroGlassShimmer
 import dev.localvault.secure.ui.components.itemTypeIcon
 import dev.localvault.secure.ui.theme.ExpressiveMotion
 import dev.localvault.secure.ui.theme.LocalVaultExtraColors
@@ -139,16 +141,18 @@ internal fun SectionBentoGrid(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        metas.chunked(2).forEach { pair ->
+        metas.chunked(2).forEachIndexed { rowIdx, pair ->
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                pair.forEach { meta ->
+                pair.forEachIndexed { colIdx, meta ->
                     SectionBentoTile(
                         meta = meta,
                         onClick = { onSelectSection(meta.section) },
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier
+                            .weight(1f)
+                            .expressiveEntrance(index = rowIdx * 2 + colIdx),
                     )
                 }
                 if (pair.size == 1) {
@@ -387,7 +391,8 @@ internal fun SectionHeroBanner(
             .fillMaxWidth()
             .padding(horizontal = 16.dp)
             .clip(RoundedCornerShape(28.dp))
-            .background(Brush.linearGradient(listOf(start, end))),
+            .background(Brush.linearGradient(listOf(start, end)))
+            .heroGlassShimmer(),
     ) {
         Canvas(modifier = Modifier.matchParentSize()) {
             drawCircle(Color.White.copy(alpha = 0.11f), radius = size.height * 0.65f, center = Offset(size.width * 0.92f, size.height * 0.12f))

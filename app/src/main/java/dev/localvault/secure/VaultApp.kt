@@ -534,8 +534,24 @@ fun SecureVaultApp(
 
                     val extras = LocalVaultExtraColors.current
                     val haptics = LocalHapticFeedback.current
+                    val currentMood = when (activeTab) {
+                        SecureTab.VAULT -> when (activeSection) {
+                            dev.localvault.secure.model.VaultSection.CARDS -> dev.localvault.secure.ui.components.AuroraMood.CARDS
+                            dev.localvault.secure.model.VaultSection.PINS -> dev.localvault.secure.ui.components.AuroraMood.PINS
+                            dev.localvault.secure.model.VaultSection.LOGINS -> dev.localvault.secure.ui.components.AuroraMood.LOGINS
+                            dev.localvault.secure.model.VaultSection.KEYS -> dev.localvault.secure.ui.components.AuroraMood.KEYS
+                            dev.localvault.secure.model.VaultSection.NOTES -> dev.localvault.secure.ui.components.AuroraMood.NOTES
+                            dev.localvault.secure.model.VaultSection.PINNED -> dev.localvault.secure.ui.components.AuroraMood.PINNED
+                            null -> dev.localvault.secure.ui.components.AuroraMood.VAULT
+                        }
+                        SecureTab.GENERATOR -> dev.localvault.secure.ui.components.AuroraMood.GENERATOR
+                        SecureTab.SECURITY -> dev.localvault.secure.ui.components.AuroraMood.SECURITY
+                        SecureTab.BACKUP -> dev.localvault.secure.ui.components.AuroraMood.BACKUP
+                    }
 
-                    Scaffold(containerColor = cs.background) { innerPadding ->
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        dev.localvault.secure.ui.components.DynamicAuroraBackdrop(mood = currentMood)
+                        Scaffold(containerColor = Color.Transparent) { innerPadding ->
                         Box(modifier = Modifier.fillMaxSize()) {
                             // 1. Scrollable tab content (respects top status bar, flows edge-to-edge behind floating dock)
                             AnimatedContent(
@@ -545,8 +561,12 @@ fun SecureVaultApp(
                                     .padding(top = innerPadding.calculateTopPadding()),
                                 transitionSpec = {
                                     val dir = if (targetState.ordinal >= initialState.ordinal) 1 else -1
-                                    (slideInHorizontally(ExpressiveMotion.defaultSpatial()) { dir * it / 6 } + fadeIn(ExpressiveMotion.fastEffects())) togetherWith
-                                        (slideOutHorizontally(ExpressiveMotion.defaultSpatial()) { -dir * it / 6 } + fadeOut(ExpressiveMotion.fastEffects()))
+                                    (slideInHorizontally(ExpressiveMotion.defaultSpatial()) { dir * it / 7 } +
+                                        androidx.compose.animation.scaleIn(ExpressiveMotion.defaultSpatial(), initialScale = 0.97f) +
+                                        fadeIn(ExpressiveMotion.fastEffects())) togetherWith
+                                        (slideOutHorizontally(ExpressiveMotion.defaultSpatial()) { -dir * it / 7 } +
+                                            androidx.compose.animation.scaleOut(ExpressiveMotion.fastEffects(), targetScale = 0.97f) +
+                                            fadeOut(ExpressiveMotion.fastEffects()))
                                 },
                                 label = "tabSharedAxis",
                             ) { tab ->
@@ -865,6 +885,7 @@ fun SecureVaultApp(
                                 }
                             }
                         }
+                    }
                     }
 
                     if (offerBioAfterCreate) {

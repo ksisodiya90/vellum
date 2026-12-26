@@ -3,10 +3,11 @@
 A colorful, offline-only encrypted vault for Android (Kotlin, Jetpack Compose, Material 3 Expressive). Store cards, logins, PINs, recovery/API keys, and notes with zero cloud and zero `INTERNET` permission.
 
 ## Download
-- **[Download Vellum.apk (v3.7.0)](https://github.com/ksisodiya90/vellum/raw/apk/Vellum.apk)** — Android 8.0+ (`~44.5 MB`, `versionCode 10`) · [Browse `apk` branch](https://github.com/ksisodiya90/vellum/tree/apk)
-- SHA-256: `d52aac348ecfe293c456e5f1c06fb51a4dd8aea5ca39e9cddbe47487c0b5bcbe`
+- **[Download Vellum.apk (v3.8.0)](https://github.com/ksisodiya90/vellum/raw/apk/Vellum.apk)** — Android 8.0+ (`~11.1 MB`, `versionCode 11`, **75% smaller**) · [Browse `apk` branch](https://github.com/ksisodiya90/vellum/tree/apk)
+- SHA-256: `bedcae597bc5e30003802b2e3af9a275d4c6f798ac89da398ed304e9c6801808`
 
 ## Highlights
+- **Living aurora & silky motion (v3.8.0):** Mood-reactive drifting radial aurora backdrop, breathing shield halo, subtle hero glass shimmer, staggered Bento entrances, and directional slide/scale transitions (all GPU draw-phase & Reduced-Motion-aware). APK shrunk **44.5 MB → 11.1 MB** (`arm64-v8a` + `armeabi-v7a`, compressed native libs, English resources, unused BouncyCastle tables stripped) with zero features lost.
 - **Dedicated sections (v3.7.0):** Colorful 2-column Bento Hub with full-screen views for **Cards** (bank/network filters & billing dates), **PINs** (UPI/ATM + linked Card PINs behind step-up reveal), **Logins** (2FA/audit filters & Chrome CSV shortcut), **Keys**, **Notes** (2-column pastel grid), and **Pinned**.
 - **Smart Chrome CSV import:** Auto-detects Chrome `Passwords.csv` (including `android://` app URIs) and matches unique existing logins by `(host, username)` so re-imports update without duplicating. *(Chrome exports passwords only, not cards.)*
 - **Encrypted & offline:** AES-256-GCM envelope encryption, Argon2id KDF (`46 MiB`), `BiometricPrompt` + Keystore `CryptoObject`, `FLAG_SECURE`, `HIDE_OVERLAY_WINDOWS`, `usesCleartextTraffic="false"`, and `allowBackup="false"`.

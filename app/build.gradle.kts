@@ -12,10 +12,17 @@ android {
         applicationId = "dev.localvault.secure"
         minSdk = 26
         targetSdk = 35
-        versionCode = 10
-        versionName = "3.7.0"
+        versionCode = 11
+        versionName = "3.8.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+        // Target real-phone ARM ABIs (drops ~23 MB of emulator-only x86/x86_64 OCR libs).
+        ndk {
+            abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+        }
+        // Keep only bundled app locale resources to shrink resources.arsc.
+        resourceConfigurations += listOf("en")
     }
 
     val releaseStorePath = System.getenv("VELLUM_KEYSTORE_PATH")
@@ -74,10 +81,19 @@ android {
     }
 
     packaging {
+        // Compress native .so libraries inside the APK (cuts ML Kit OCR download footprint by ~10 MB).
+        jniLibs {
+            useLegacyPackaging = true
+        }
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
             excludes += "/META-INF/versions/9/OSGI-INF/MANIFEST.MF"
             excludes += "META-INF/DEPENDENCIES"
+            excludes += "META-INF/androidx/**/LICENSE.txt"
+            excludes += "META-INF/*.version"
+            // Unused BouncyCastle resources (Vellum uses Argon2id only).
+            excludes += "org/bouncycastle/pqc/**"
+            excludes += "org/bouncycastle/x509/**"
         }
     }
 }

@@ -65,6 +65,7 @@ import dev.localvault.secure.model.MergePreview
 import dev.localvault.secure.model.VaultItem
 import dev.localvault.secure.ui.components.ExpressiveSegmentedControl
 import dev.localvault.secure.ui.components.VibrantIconTile
+import dev.localvault.secure.ui.components.heroGlassShimmer
 import dev.localvault.secure.ui.theme.LocalVaultExtraColors
 import dev.localvault.secure.ui.theme.PlayfulColors
 import java.text.DateFormat
@@ -121,7 +122,8 @@ fun BackupScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(28.dp))
-                    .background(Brush.linearGradient(listOf(PlayfulColors.backupStart, PlayfulColors.backupEnd))),
+                    .background(Brush.linearGradient(listOf(PlayfulColors.backupStart, PlayfulColors.backupEnd)))
+                    .heroGlassShimmer(),
             ) {
                 Canvas(modifier = Modifier.matchParentSize()) {
                     drawCircle(Color.White.copy(alpha = 0.09f), radius = size.height * 0.62f, center = Offset(size.width * 0.90f, size.height * 0.14f))

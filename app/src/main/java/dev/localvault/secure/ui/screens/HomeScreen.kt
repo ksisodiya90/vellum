@@ -1,6 +1,14 @@
 package dev.localvault.secure.ui.screens
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -226,37 +234,32 @@ fun HomeScreen(
         ItemType.entries.associateWith { t -> ItemGradient.assignDistinctMap(items.filter { it.type == t }) }
     }
 
-    val searchPlaceholder = when (activeSection) {
-        VaultSection.CARDS -> "Search cards, banks, last 4…"
-        VaultSection.PINS -> "Search UPI, ATM & card PINs…"
-        VaultSection.LOGINS -> "Search sites, usernames…"
-        VaultSection.KEYS -> "Search API & recovery keys…"
-        VaultSection.NOTES -> "Search private notes…"
-        VaultSection.PINNED -> "Search pinned favorites…"
-        null -> "Search cards, logins, PINs, keys…"
-    }
-
-    val showOverviewBento = activeSection == null && searchQuery.isBlank() && auditFilterIds == null && items.isNotEmpty()
-
-    Box(modifier = Modifier.fillMaxSize()) {
-        // Soft refreshing aurora wash peeking gently behind the top header
-        Canvas(modifier = Modifier.fillMaxWidth().height(260.dp)) {
-            drawCircle(
-                color = Color(0xFF19A7CE).copy(alpha = if (extras.isDark) 0.14f else 0.11f),
-                radius = size.width * 0.48f,
-                center = Offset(size.width * 0.10f, size.height * 0.18f),
-            )
-            drawCircle(
-                color = Color(0xFF6B5CE0).copy(alpha = if (extras.isDark) 0.14f else 0.09f),
-                radius = size.width * 0.42f,
-                center = Offset(size.width * 0.88f, size.height * 0.10f),
-            )
-            drawCircle(
-                color = Color(0xFFF4845F).copy(alpha = if (extras.isDark) 0.10f else 0.08f),
-                radius = size.width * 0.34f,
-                center = Offset(size.width * 0.56f, size.height * 0.52f),
-            )
+    AnimatedContent(
+        targetState = activeSection,
+        modifier = Modifier.fillMaxSize(),
+        transitionSpec = {
+            val fromIdx = initialState?.ordinal ?: -1
+            val toIdx = targetState?.ordinal ?: -1
+            val dir = if (toIdx >= fromIdx) 1 else -1
+            (slideInHorizontally(ExpressiveMotion.defaultSpatial()) { dir * it / 6 } +
+                scaleIn(ExpressiveMotion.defaultSpatial(), initialScale = 0.96f) +
+                fadeIn(ExpressiveMotion.fastEffects())) togetherWith
+                (slideOutHorizontally(ExpressiveMotion.defaultSpatial()) { -dir * it / 6 } +
+                    scaleOut(ExpressiveMotion.fastEffects(), targetScale = 0.96f) +
+                    fadeOut(ExpressiveMotion.fastEffects()))
+        },
+        label = "sectionSharedAxis",
+    ) { curSection ->
+        val curPlaceholder = when (curSection) {
+            VaultSection.CARDS -> "Search cards, banks, last 4…"
+            VaultSection.PINS -> "Search UPI, ATM & card PINs…"
+            VaultSection.LOGINS -> "Search sites, usernames…"
+            VaultSection.KEYS -> "Search API & recovery keys…"
+            VaultSection.NOTES -> "Search private notes…"
+            VaultSection.PINNED -> "Search pinned favorites…"
+            null -> "Search cards, logins, PINs, keys…"
         }
+        val curShowOverviewBento = curSection == null && searchQuery.isBlank() && auditFilterIds == null && items.isNotEmpty()
 
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
@@ -264,7 +267,7 @@ fun HomeScreen(
         ) {
             // Header: Overview shows Vellum shield icon only; Dedicated section shows Back arrow + section title
             item(key = "header") {
-                if (activeSection == null) {
+                if (curSection == null) {
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -294,9 +297,9 @@ fun HomeScreen(
                             }
                             Spacer(Modifier.size(4.dp))
                             Column {
-                                Text(activeSection.label, style = MaterialTheme.typography.headlineSmall, color = cs.onSurface, fontWeight = FontWeight.ExtraBold)
+                                Text(curSection.label, style = MaterialTheme.typography.headlineSmall, color = cs.onSurface, fontWeight = FontWeight.ExtraBold)
                                 Text(
-                                    "${countsBySection[activeSection] ?: 0} saved · Offline",
+                                    "${countsBySection[curSection] ?: 0} saved · Offline",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = cs.onSurfaceVariant,
                                 )
@@ -319,7 +322,7 @@ fun HomeScreen(
                 }
             }
 
-            if (auditFilterIds != null && activeSection == null) {
+            if (auditFilterIds != null && curSection == null) {
                 item(key = "audit_filter") {
                     Surface(
                         shape = CircleShape,
@@ -360,7 +363,7 @@ fun HomeScreen(
                         Icon(Icons.Rounded.Search, contentDescription = null, tint = Color(0xFF0E88A8), modifier = Modifier.size(22.dp))
                         Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                             if (searchQuery.isEmpty()) {
-                                Text(searchPlaceholder, color = cs.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(curPlaceholder, color = cs.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                             BasicTextField(
                                 value = searchQuery,
@@ -388,10 +391,10 @@ fun HomeScreen(
             }
 
             // ===================== DEDICATED SECTION VIEW =====================
-            if (activeSection != null) {
+            if (curSection != null) {
                 item(key = "sec_switcher") {
                     SectionSwitcherRow(
-                        activeSection = activeSection,
+                        activeSection = curSection,
                         countsBySection = countsBySection,
                         onSelectSection = { target ->
                             onSearchChange("")
@@ -401,7 +404,7 @@ fun HomeScreen(
                     Spacer(Modifier.height(14.dp))
                 }
 
-                when (activeSection) {
+                when (curSection) {
                     VaultSection.CARDS -> {
                         val bankOpts = cards.mapNotNull {
                             CardBranding.findBank(it.bankKey) ?: CardBranding.detectBankFromText(it.nickname)
@@ -882,7 +885,7 @@ fun HomeScreen(
                 }
             } else {
                 // ===================== OVERVIEW HUB + ALL ITEMS =====================
-                if (showOverviewBento) {
+                if (curShowOverviewBento) {
                     item(key = "bento_hdr") {
                         Row(
                             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
@@ -941,7 +944,7 @@ fun HomeScreen(
                         }
                     }
                 } else {
-                    if (showOverviewBento) {
+                    if (curShowOverviewBento) {
                         item(key = "all_items_hdr") {
                             Row(
                                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
