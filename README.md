@@ -1,9 +1,10 @@
 # Vellum APK Downloads
 
-- **File:** [Vellum.apk](./Vellum.apk) (`v3.4.0`, `versionCode 7`, Android 8.0+)
-- **Size:** 46,600,634 bytes (~44.4 MiB)
-- **SHA-256:** `b93cf3cbcf782b7d5b83d4e01a0634dccd466a2117ecb6fb3dd617eabda404a9`
-- **Permissions:** Zero `INTERNET` / `ACCESS_NETWORK_STATE`; `allowBackup="false"`
-- **Signing:** APK Signature Scheme v2 (debug key for sideloading)
+Direct downloads for the latest offline-only Vellum release (**v4.0.0**, `versionCode 13`, Android 8.0+):
 
-Source code lives on the [`main`](https://github.com/ksisodiya90/vellum/tree/main) branch.
+- **[Vellum.apk (arm64-v8a — most modern Android phones)](https://github.com/ksisodiya90/vellum/raw/apk/Vellum.apk)** — `8,479,146` bytes (`8.1 MB`)
+  - SHA-256: `f41176fd7ac4a75c22a69a998bad0a25d3bcdd88fa660d51a49e6645f8901323`
+- **[Vellum-armeabi-v7a.apk (32-bit ARM — older phones)](https://github.com/ksisodiya90/vellum/raw/apk/Vellum-armeabi-v7a.apk)** — `7,584,540` bytes (`7.2 MB`)
+  - SHA-256: `0e5c7bcfabbc814b889fdb9fa0b47651831434e2abd6c6c794b3864677b7a73b`
+
+Source code lives on the [`main`](https://github.com/ksisodiya90/vellum) branch.
