@@ -26,14 +26,18 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CloudDownload
+import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -79,10 +83,14 @@ fun BackupScreen(
     mergePreview: MergePreview?,
     importError: String?,
     onExportEncryptedClick: () -> Unit,
+    onSaveToGoogleDriveClick: () -> Unit = onExportEncryptedClick,
+    onShareToGoogleDriveClick: () -> Unit = onExportEncryptedClick,
     onExportFormatClick: (ExportFormat) -> Unit,
     onPickImportClick: () -> Unit,
     onConfirmMerge: (ConflictMode) -> Unit,
     onCancelMerge: () -> Unit,
+    showScreenHeader: Boolean = true,
+    bottomContentPaddingDp: Int = 148,
 ) {
     val cs = MaterialTheme.colorScheme
     val extras = LocalVaultExtraColors.current
@@ -94,24 +102,29 @@ fun BackupScreen(
         if (lastBackupEpochMs <= 0L) "Not backed up yet"
         else "Last backup: ${DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(lastBackupEpochMs))}"
     }
+    val backupOverdue = remember(lastBackupEpochMs) {
+        lastBackupEpochMs <= 0L || (System.currentTimeMillis() - lastBackupEpochMs) > 30L * 24 * 60 * 60 * 1000
+    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 148.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = if (showScreenHeader) 16.dp else 8.dp, bottom = bottomContentPaddingDp.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        item {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                VibrantIconTile(
-                    icon = Icons.Rounded.Lock,
-                    startColor = Color(0xFFB52F45),
-                    endColor = Color(0xFFC96F0A),
-                    size = 46.dp,
-                    corner = 15.dp,
-                )
-                Column {
-                    Text("Backup", style = MaterialTheme.typography.displaySmall, color = cs.onSurface)
-                    Text(backupStatus, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+        if (showScreenHeader) {
+            item {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    VibrantIconTile(
+                        icon = Icons.Rounded.Lock,
+                        startColor = Color(0xFFB52F45),
+                        endColor = Color(0xFFC96F0A),
+                        size = 46.dp,
+                        corner = 15.dp,
+                    )
+                    Column {
+                        Text("Backup", style = MaterialTheme.typography.displaySmall, color = cs.onSurface)
+                        Text(backupStatus, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                    }
                 }
             }
         }
@@ -139,7 +152,7 @@ fun BackupScreen(
                         }
                         Column(modifier = Modifier.weight(1f)) {
                             Text("Encrypted backup", style = MaterialTheme.typography.titleLarge, color = Color.White)
-                            Text("Recommended · Safe for cloud storage or USB", style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.86f))
+                            Text("$backupStatus · Argon2id + AES-256-GCM", style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.88f))
                         }
                     }
 
@@ -169,6 +182,88 @@ fun BackupScreen(
                     ) {
                         Text("Export encrypted backup", fontWeight = FontWeight.ExtraBold)
                     }
+                }
+            }
+        }
+
+        // Zero-Permission Encrypted Google Drive Backup Card
+        item {
+            Surface(shape = RoundedCornerShape(28.dp), color = extras.cardSurface, modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        VibrantIconTile(
+                            icon = Icons.Rounded.CloudUpload,
+                            startColor = Color(0xFF0E88A8),
+                            endColor = Color(0xFF13866B),
+                            size = 44.dp,
+                            corner = 14.dp,
+                        )
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text("Google Drive backup", style = MaterialTheme.typography.titleLarge)
+                            Text(
+                                "Encrypts on your phone first — Google Drive only sees locked data.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = cs.onSurfaceVariant,
+                            )
+                        }
+                    }
+
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        MergePill(
+                            text = "Zero internet permission",
+                            bg = if (extras.isDark) Color(0xFF0D2E2C) else Color(0xFFE0F4EE),
+                            fg = if (extras.isDark) Color(0xFF7DE8C4) else Color(0xFF0A6048),
+                        )
+                        if (backupOverdue) {
+                            MergePill(
+                                text = if (lastBackupEpochMs <= 0L) "Recommended" else "Due (>30d)",
+                                bg = if (extras.isDark) Color(0xFF3E260A) else Color(0xFFFFEED6),
+                                fg = if (extras.isDark) Color(0xFFFFCC80) else Color(0xFF8C4504),
+                            )
+                        }
+                    }
+
+                    FilledTonalButton(
+                        onClick = onSaveToGoogleDriveClick,
+                        shape = CircleShape,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp),
+                    ) {
+                        Icon(Icons.Rounded.CloudUpload, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.size(8.dp))
+                        Text("Save encrypted to Google Drive", fontWeight = FontWeight.Bold)
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        OutlinedButton(
+                            onClick = onShareToGoogleDriveClick,
+                            shape = CircleShape,
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                        ) {
+                            Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.size(6.dp))
+                            Text("Share to Drive", maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold)
+                        }
+                        OutlinedButton(
+                            onClick = onPickImportClick,
+                            shape = CircleShape,
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                        ) {
+                            Icon(Icons.Rounded.CloudDownload, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.size(6.dp))
+                            Text("Restore", maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+
+                    Text(
+                        "Pick Google Drive from the Android save drawer, or tap Share to Drive to send your encrypted .vault.json directly. Vellum stays 100% offline with zero network permissions.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = cs.onSurfaceVariant,
+                    )
                 }
             }
         }

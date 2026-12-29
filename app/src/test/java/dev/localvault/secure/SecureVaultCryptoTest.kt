@@ -129,6 +129,35 @@ class SecureVaultCryptoTest {
     }
 
     @Test
+    fun totpMetadataExtractsIssuerAccountAndPreservesPlusSigns() {
+        val meta = TotpGenerator.parseOtpAuthMetadata(
+            "otpauth://totp/OldLabel:alex+vault@example.com?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ&issuer=Cloud%20Mail&digits=6&period=30"
+        )
+        assertNotNull(meta)
+        assertEquals("Cloud Mail", meta!!.issuer)
+        assertEquals("alex+vault@example.com", meta.account)
+        assertEquals(6, meta.config.digits)
+        assertFalse(meta.toString().contains("alex+vault"))
+        assertFalse(meta.toString().contains("GEZDGNBV"))
+
+        val pathOnly = TotpGenerator.parseOtpAuthMetadata(
+            "otpauth://totp/Harbor:ops%40example.org?secret=GEZDGNBVGY3TQOJQ"
+        )
+        assertNotNull(pathOnly)
+        assertEquals("Harbor", pathOnly!!.issuer)
+        assertEquals("ops@example.org", pathOnly.account)
+
+        val raw = TotpGenerator.parseOtpAuthMetadata("GEZDGNBVGY3TQOJQ")
+        assertNotNull(raw)
+        assertEquals("", raw!!.issuer)
+        assertEquals("", raw.account)
+
+        org.junit.Assert.assertNull(
+            TotpGenerator.parseOtpAuthMetadata("otpauth://totp/Dup:a@b.com?secret=GEZDGNBVGY3TQOJQ&issuer=A&issuer=B")
+        )
+    }
+
+    @Test
     fun interopImportsAndExportsBitwardenAndChromeCsvCleanly() {
         val storage = VaultStorage(tempDir.newFile("v3.json"), tempDir.newFile("p3.json"))
 

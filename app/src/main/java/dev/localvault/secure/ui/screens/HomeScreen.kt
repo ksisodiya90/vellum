@@ -1961,7 +1961,7 @@ internal fun NoteGradientCard(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun EmptyVaultCard(
+internal fun EmptyVaultCard(
     title: String,
     subtitle: String,
     primaryLabel: String,

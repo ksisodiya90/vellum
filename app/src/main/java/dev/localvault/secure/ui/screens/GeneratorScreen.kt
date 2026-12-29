@@ -94,6 +94,43 @@ fun GeneratorScreen(
     onCreateLoginWithPassword: (String) -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 148.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        item {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                VibrantIconTile(
+                    icon = Icons.Rounded.AutoAwesome,
+                    startColor = Color(0xFF4536B8),
+                    endColor = Color(0xFFC23676),
+                    size = 46.dp,
+                    corner = 15.dp,
+                )
+                Column {
+                    Text("Generator", style = MaterialTheme.typography.displaySmall, color = cs.onSurface)
+                    Text("Cryptographic offline SecureRandom", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                }
+            }
+        }
+        item {
+            GeneratorInlineContent(
+                onCopy = onCopy,
+                onCreateLoginWithPassword = onCreateLoginWithPassword,
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun GeneratorInlineContent(
+    onCopy: (String, String) -> Unit,
+    onCreateLoginWithPassword: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val cs = MaterialTheme.colorScheme
     val extras = LocalVaultExtraColors.current
     val haptics = LocalHapticFeedback.current
 
@@ -158,35 +195,17 @@ fun GeneratorScreen(
         value = buildValue()
     }
 
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 148.dp),
+    Column(
+        modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        item {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                VibrantIconTile(
-                    icon = Icons.Rounded.AutoAwesome,
-                    startColor = Color(0xFF4536B8),
-                    endColor = Color(0xFFC23676),
-                    size = 46.dp,
-                    corner = 15.dp,
-                )
-                Column {
-                    Text("Generator", style = MaterialTheme.typography.displaySmall, color = cs.onSurface)
-                    Text("Playful · Cryptographic offline SecureRandom", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
-                }
-            }
-        }
-
         // Vibrant Strength-Reactive Gradient Hero Card
-        item {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(28.dp))
-                    .background(Brush.linearGradient(listOf(g1, g2))),
-            ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(28.dp))
+                .background(Brush.linearGradient(listOf(g1, g2))),
+        ) {
                 Canvas(modifier = Modifier.matchParentSize()) {
                     drawCircle(Color.White.copy(alpha = 0.09f), radius = size.height * 0.65f, center = Offset(size.width * 0.92f, size.height * 0.12f))
                     drawCircle(Color.White.copy(alpha = 0.06f), radius = size.height * 0.45f, center = Offset(size.width * 0.10f, size.height * 0.95f))
@@ -315,119 +334,114 @@ fun GeneratorScreen(
                         }
                     }
                 }
-            }
         }
 
         // Mode Switcher
-        item {
-            ExpressiveSegmentedControl(
-                options = GeneratorMode.entries.map { it to it.label },
-                selected = mode,
-                onSelect = { next ->
-                    mode = next
-                    diceSpins += 1
-                    value = buildValue(targetMode = next)
-                },
-            )
-        }
+        ExpressiveSegmentedControl(
+            options = GeneratorMode.entries.map { it to it.label },
+            selected = mode,
+            onSelect = { next ->
+                mode = next
+                diceSpins += 1
+                value = buildValue(targetMode = next)
+            },
+        )
 
         // Mode-specific Colorful Controls Card
-        item {
-            Surface(shape = RoundedCornerShape(28.dp), color = extras.cardSurface, modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    when (mode) {
-                        GeneratorMode.RANDOM -> {
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text("Length", style = MaterialTheme.typography.titleMedium)
-                                Text(
-                                    "${randLen.roundToInt()} characters",
-                                    fontFamily = FontFamily.Monospace,
-                                    fontWeight = FontWeight.Bold,
-                                    color = modeAccent,
-                                )
-                            }
-                            Slider(
-                                value = randLen,
-                                onValueChange = { next ->
-                                    val prevInt = randLen.roundToInt()
-                                    randLen = next
-                                    if (next.roundToInt() != prevInt) {
-                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        value = buildValue(len = next.roundToInt())
-                                    }
-                                },
-                                valueRange = 8f..64f,
-                                colors = SliderDefaults.colors(thumbColor = modeAccent, activeTrackColor = modeAccent),
+        Surface(shape = RoundedCornerShape(28.dp), color = extras.cardSurface, modifier = Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                when (mode) {
+                    GeneratorMode.RANDOM -> {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("Length", style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                "${randLen.roundToInt()} characters",
+                                fontFamily = FontFamily.Monospace,
+                                fontWeight = FontWeight.Bold,
+                                color = modeAccent,
                             )
-                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                ColorfulPoolChip("A–Z", useUpper, Color(0xFF1A56C4)) {
-                                    if (!useUpper || enabledPoolCount > 1) { useUpper = !useUpper; value = buildValue(u = useUpper) }
+                        }
+                        Slider(
+                            value = randLen,
+                            onValueChange = { next ->
+                                val prevInt = randLen.roundToInt()
+                                randLen = next
+                                if (next.roundToInt() != prevInt) {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    value = buildValue(len = next.roundToInt())
                                 }
-                                ColorfulPoolChip("a–z", useLower, Color(0xFF0E7490)) {
-                                    if (!useLower || enabledPoolCount > 1) { useLower = !useLower; value = buildValue(l = useLower) }
-                                }
-                                ColorfulPoolChip("0–9", useDigits, Color(0xFFD96B16)) {
-                                    if (!useDigits || enabledPoolCount > 1) { useDigits = !useDigits; value = buildValue(d = useDigits) }
-                                }
-                                ColorfulPoolChip("!@#", useSymbols, Color(0xFFC23676)) {
-                                    if (!useSymbols || enabledPoolCount > 1) { useSymbols = !useSymbols; value = buildValue(s = useSymbols) }
-                                }
-                                ColorfulPoolChip("No 0/O/1/l", avoidAmbiguous, Color(0xFF13866B)) {
-                                    avoidAmbiguous = !avoidAmbiguous; value = buildValue(aa = avoidAmbiguous)
-                                }
+                            },
+                            valueRange = 8f..64f,
+                            colors = SliderDefaults.colors(thumbColor = modeAccent, activeTrackColor = modeAccent),
+                        )
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            ColorfulPoolChip("A–Z", useUpper, Color(0xFF1A56C4)) {
+                                if (!useUpper || enabledPoolCount > 1) { useUpper = !useUpper; value = buildValue(u = useUpper) }
+                            }
+                            ColorfulPoolChip("a–z", useLower, Color(0xFF0E7490)) {
+                                if (!useLower || enabledPoolCount > 1) { useLower = !useLower; value = buildValue(l = useLower) }
+                            }
+                            ColorfulPoolChip("0–9", useDigits, Color(0xFFD96B16)) {
+                                if (!useDigits || enabledPoolCount > 1) { useDigits = !useDigits; value = buildValue(d = useDigits) }
+                            }
+                            ColorfulPoolChip("!@#", useSymbols, Color(0xFFC23676)) {
+                                if (!useSymbols || enabledPoolCount > 1) { useSymbols = !useSymbols; value = buildValue(s = useSymbols) }
+                            }
+                            ColorfulPoolChip("No 0/O/1/l", avoidAmbiguous, Color(0xFF13866B)) {
+                                avoidAmbiguous = !avoidAmbiguous; value = buildValue(aa = avoidAmbiguous)
                             }
                         }
+                    }
 
-                        GeneratorMode.PASSPHRASE -> {
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text("Words", style = MaterialTheme.typography.titleMedium)
-                                Text("${wordCount.roundToInt()} words", fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, color = modeAccent)
-                            }
-                            Slider(
-                                value = wordCount,
-                                onValueChange = { next ->
-                                    val prevInt = wordCount.roundToInt()
-                                    wordCount = next
-                                    if (next.roundToInt() != prevInt) {
-                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        value = buildValue(words = next.roundToInt())
-                                    }
-                                },
-                                valueRange = 4f..10f,
-                                steps = 5,
-                                colors = SliderDefaults.colors(thumbColor = modeAccent, activeTrackColor = modeAccent),
-                            )
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                Text("Capitalize words", style = MaterialTheme.typography.bodyMedium)
-                                Switch(checked = capitalizeWords, onCheckedChange = { capitalizeWords = it; value = buildValue(cap = it) })
-                            }
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                Text("Include random number", style = MaterialTheme.typography.bodyMedium)
-                                Switch(checked = includeWordNumber, onCheckedChange = { includeWordNumber = it; value = buildValue(num = it) })
-                            }
+                    GeneratorMode.PASSPHRASE -> {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("Words", style = MaterialTheme.typography.titleMedium)
+                            Text("${wordCount.roundToInt()} words", fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, color = modeAccent)
                         }
+                        Slider(
+                            value = wordCount,
+                            onValueChange = { next ->
+                                val prevInt = wordCount.roundToInt()
+                                wordCount = next
+                                if (next.roundToInt() != prevInt) {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    value = buildValue(words = next.roundToInt())
+                                }
+                            },
+                            valueRange = 4f..10f,
+                            steps = 5,
+                            colors = SliderDefaults.colors(thumbColor = modeAccent, activeTrackColor = modeAccent),
+                        )
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Text("Capitalize words", style = MaterialTheme.typography.bodyMedium)
+                            Switch(checked = capitalizeWords, onCheckedChange = { capitalizeWords = it; value = buildValue(cap = it) })
+                        }
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Text("Include random number", style = MaterialTheme.typography.bodyMedium)
+                            Switch(checked = includeWordNumber, onCheckedChange = { includeWordNumber = it; value = buildValue(num = it) })
+                        }
+                    }
 
-                        GeneratorMode.PIN -> {
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text("Digits", style = MaterialTheme.typography.titleMedium)
-                                Text("${pinLen.roundToInt()} digits", fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, color = modeAccent)
-                            }
-                            Slider(
-                                value = pinLen,
-                                onValueChange = { next ->
-                                    val prevInt = pinLen.roundToInt()
-                                    pinLen = next
-                                    if (next.roundToInt() != prevInt) {
-                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        value = buildValue(pLen = next.roundToInt())
-                                    }
-                                },
-                                valueRange = 4f..12f,
-                                steps = 7,
-                                colors = SliderDefaults.colors(thumbColor = modeAccent, activeTrackColor = modeAccent),
-                            )
-                            Text("For ATM PINs, door locks, or short numeric passcodes.", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                    GeneratorMode.PIN -> {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("Digits", style = MaterialTheme.typography.titleMedium)
+                            Text("${pinLen.roundToInt()} digits", fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, color = modeAccent)
                         }
+                        Slider(
+                            value = pinLen,
+                            onValueChange = { next ->
+                                val prevInt = pinLen.roundToInt()
+                                pinLen = next
+                                if (next.roundToInt() != prevInt) {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    value = buildValue(pLen = next.roundToInt())
+                                }
+                            },
+                            valueRange = 4f..12f,
+                            steps = 7,
+                            colors = SliderDefaults.colors(thumbColor = modeAccent, activeTrackColor = modeAccent),
+                        )
+                        Text("For ATM PINs, door locks, or short numeric passcodes.", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
                     }
                 }
             }

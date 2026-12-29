@@ -288,6 +288,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         suppressAutoLockOnce = false
         clipboard.onForeground()
         refreshDevicePosture()
+        viewModelScope.launch(Dispatchers.IO) { wipeExportCache(maxAgeMs = 5 * 60_000L) }
         val curRev = VaultEnvelopeRevision.current()
         if (curRev != lastSeenEnvelopeRev) {
             lastSeenEnvelopeRev = curRev
@@ -1232,6 +1233,54 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         return b to fmt
     }
 
+    /** Writes ONLY ciphertext-only SECURE_VAULT_ENC backups to cacheDir/exports/ for FileProvider sharing. */
+    fun writeStagedEncryptedShareFile(safeName: String): java.io.File? {
+        val staged = consumeStagedExport() ?: return null
+        val (bytes, fmt) = staged
+        if (fmt != ExportFormat.SECURE_VAULT_ENC) {
+            Arrays.fill(bytes, 0.toByte())
+            return null
+        }
+        return try {
+            wipeExportCache(maxAgeMs = 0L)
+            val dir = java.io.File(getApplication<Application>().cacheDir, "exports").apply { mkdirs() }
+            val cleanName = safeName.replace(Regex("[^A-Za-z0-9._-]"), "_")
+            val target = java.io.File(dir, cleanName)
+            target.outputStream().use { it.write(bytes) }
+            target
+        } catch (_: Exception) {
+            null
+        } finally {
+            Arrays.fill(bytes, 0.toByte())
+        }
+    }
+
+    fun wipeExportCache(maxAgeMs: Long = 0L) {
+        val dir = java.io.File(getApplication<Application>().cacheDir, "exports")
+        val files = dir.listFiles() ?: return
+        val now = System.currentTimeMillis()
+        val zeros = ByteArray(8192)
+        for (file in files) {
+            if (!file.isFile) continue
+            if (maxAgeMs > 0L && (now - file.lastModified()) < maxAgeMs) continue
+            runCatching {
+                val len = file.length().coerceAtMost(32L * 1024L * 1024L)
+                if (len > 0L) {
+                    java.io.RandomAccessFile(file, "rws").use { raf ->
+                        raf.seek(0L)
+                        var remaining = len
+                        while (remaining > 0L) {
+                            val chunk = remaining.coerceAtMost(zeros.size.toLong()).toInt()
+                            raf.write(zeros, 0, chunk)
+                            remaining -= chunk
+                        }
+                    }
+                }
+            }
+            runCatching { file.delete() }
+        }
+    }
+
     fun markBackupCompleted() {
         updatePrefs { it.copy(lastBackupEpochMs = System.currentTimeMillis()) }
     }
@@ -1379,6 +1428,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
             biometricReady = isBioReady(),
         )
         viewModelScope.launch(Dispatchers.IO + NonCancellable) {
+            wipeExportCache(maxAgeMs = 0L)
             vaultMutex.withLock {
                 storage.wipeVaultFileAndKey()
                 envelope = null

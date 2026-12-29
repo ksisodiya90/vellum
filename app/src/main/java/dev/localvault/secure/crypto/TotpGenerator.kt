@@ -24,6 +24,14 @@ data class TotpCode(
     override fun toString(): String = "TotpCode(<redacted>, rem=${remainingSec}s)"
 }
 
+data class OtpAuthMetadata(
+    val config: TotpConfig,
+    val issuer: String = "",
+    val account: String = "",
+) {
+    override fun toString(): String = "OtpAuthMetadata(hasIssuer=${issuer.isNotBlank()}, hasAccount=${account.isNotBlank()}, cfg=$config)"
+}
+
 /**
  * Pure RFC 6238 / RFC 4226 TOTP generator with zero external dependencies and zero network calls.
  * Accepts either a raw Base32 secret (>= 10 bytes / 80 bits) or a strict `otpauth://totp/...` URI.
@@ -32,7 +40,9 @@ object TotpGenerator {
     private const val BASE32_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"
     private const val MIN_SECRET_BYTES = 10 // 80 bits minimum per RFC 4226
 
-    fun parse(rawInput: String): TotpConfig? {
+    fun parse(rawInput: String): TotpConfig? = parseOtpAuthMetadata(rawInput)?.config
+
+    fun parseOtpAuthMetadata(rawInput: String): OtpAuthMetadata? {
         val trimmed = rawInput.trim()
         if (trimmed.isEmpty() || trimmed.length > 2048) return null
 
@@ -67,7 +77,23 @@ object TotpGenerator {
                 val digits = if (digitsRaw == null) 6 else digitsRaw.toIntOrNull()?.takeIf { it == 6 || it == 8 } ?: return null
                 val periodRaw = params["period"]
                 val period = if (periodRaw == null) 30 else periodRaw.toIntOrNull()?.takeIf { it in 10..120 } ?: return null
-                TotpConfig(secret, algo, digits, period)
+
+                // Preserve literal '+' inside email addresses in URI path before URL decoding.
+                val rawLabel = uri.rawPath.orEmpty().trimStart('/')
+                val decodedLabel = if (rawLabel.isNotEmpty()) {
+                    java.net.URLDecoder.decode(rawLabel.replace("+", "%2B"), "UTF-8").trim()
+                } else ""
+                val colonIdx = decodedLabel.indexOf(':')
+                val pathIssuer = if (colonIdx >= 0) decodedLabel.substring(0, colonIdx).trim() else ""
+                val account = (if (colonIdx >= 0) decodedLabel.substring(colonIdx + 1) else decodedLabel).trim().take(120)
+                val paramIssuer = params["issuer"]?.trim().orEmpty()
+                val issuer = paramIssuer.ifBlank { pathIssuer }.take(80)
+
+                OtpAuthMetadata(
+                    config = TotpConfig(secret, algo, digits, period),
+                    issuer = issuer,
+                    account = account,
+                )
             }.getOrNull()
         }
 
@@ -75,7 +101,7 @@ object TotpGenerator {
         val decoded = decodeBase32(cleaned)
         val ok = decoded.size >= MIN_SECRET_BYTES
         decoded.fill(0)
-        return if (ok) TotpConfig(cleaned) else null
+        return if (ok) OtpAuthMetadata(config = TotpConfig(cleaned)) else null
     }
 
     fun generate(rawInput: String, epochSeconds: Long = System.currentTimeMillis() / 1000L): TotpCode? {

@@ -134,6 +134,8 @@ fun SecurityScreen(
     onToggleAutofillSavePrompt: (Boolean) -> Unit = {},
     onToggleAutofillStepUpCvv: (Boolean) -> Unit = {},
     onToggleAutofillCopyTotp: (Boolean) -> Unit = {},
+    showScreenHeader: Boolean = true,
+    bottomContentPaddingDp: Int = 148,
 ) {
     val context = LocalContext.current
     val cs = MaterialTheme.colorScheme
@@ -210,21 +212,23 @@ fun SecurityScreen(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 148.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = if (showScreenHeader) 16.dp else 8.dp, bottom = bottomContentPaddingDp.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
-        item {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                VibrantIconTile(
-                    icon = Icons.Rounded.Tune,
-                    startColor = Color(0xFF0A6048),
-                    endColor = Color(0xFF0E88A8),
-                    size = 46.dp,
-                    corner = 15.dp,
-                )
-                Column {
-                    Text("Settings", style = MaterialTheme.typography.displaySmall, color = cs.onSurface)
-                    Text("Unlocking, privacy, look & legal info", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+        if (showScreenHeader) {
+            item {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    VibrantIconTile(
+                        icon = Icons.Rounded.Tune,
+                        startColor = Color(0xFF0A6048),
+                        endColor = Color(0xFF0E88A8),
+                        size = 46.dp,
+                        corner = 15.dp,
+                    )
+                    Column {
+                        Text("Settings", style = MaterialTheme.typography.displaySmall, color = cs.onSurface)
+                        Text("Unlocking, privacy, look & legal info", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                    }
                 }
             }
         }
@@ -677,7 +681,7 @@ fun SecurityScreen(
                     ) {
                         VibrantIconTile(Icons.Rounded.Info, Color(0xFF0E88A8), Color(0xFF4536B8), size = 38.dp, corner = 12.dp)
                         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text("Vellum v4.0.0", style = MaterialTheme.typography.titleMedium)
+                            Text("Vellum v4.1.0", style = MaterialTheme.typography.titleMedium)
                             Text(
                                 "Encrypted on-device with Argon2id + AES-256-GCM. No internet access, accounts, ads, or trackers.",
                                 style = MaterialTheme.typography.bodySmall,

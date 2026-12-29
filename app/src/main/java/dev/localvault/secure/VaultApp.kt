@@ -1,6 +1,8 @@
 package dev.localvault.secure
 
+import android.content.ClipData
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.activity.compose.BackHandler
@@ -9,6 +11,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -42,19 +45,21 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.CloudDownload
-import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.outlined.CreditCard
+import androidx.compose.material.icons.outlined.GridView
+import androidx.compose.material.icons.outlined.LockClock
 import androidx.compose.material.icons.outlined.Password
-import androidx.compose.material.icons.outlined.VerifiedUser
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CameraAlt
-import androidx.compose.material.icons.rounded.CloudDownload
+import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.material.icons.rounded.CreditCard
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Fingerprint
-import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.LockClock
 import androidx.compose.material.icons.rounded.Password
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Pin
@@ -66,6 +71,7 @@ import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -106,9 +112,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.SecureFlagPolicy
+import androidx.core.content.FileProvider
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -118,6 +127,7 @@ import dev.localvault.secure.crypto.BiometricResult
 import dev.localvault.secure.crypto.BiometricVaultHelper
 import dev.localvault.secure.crypto.PasswordGenerator
 import dev.localvault.secure.crypto.SecurityAudit
+import dev.localvault.secure.crypto.TotpGenerator
 import dev.localvault.secure.crypto.VaultCrypto
 import dev.localvault.secure.model.CardHelpers
 import dev.localvault.secure.model.ConflictMode
@@ -126,25 +136,30 @@ import dev.localvault.secure.model.ItemType
 import dev.localvault.secure.model.ParsedCardPaste
 import dev.localvault.secure.model.VaultItem
 import dev.localvault.secure.model.VaultSortOrder
+import dev.localvault.secure.ui.components.AuroraMood
+import dev.localvault.secure.ui.components.DynamicAuroraBackdrop
 import dev.localvault.secure.ui.components.ExpressiveSegmentedControl
 import dev.localvault.secure.ui.components.SecureDialogWindow
 import dev.localvault.secure.ui.components.StrengthMeterBar
 import dev.localvault.secure.ui.components.VaultSnackbarBanner
 import dev.localvault.secure.ui.components.VellumAppIcon
+import dev.localvault.secure.ui.screens.AddTotpDialog
+import dev.localvault.secure.ui.screens.AuthenticatorScreen
 import dev.localvault.secure.ui.screens.BackupScreen
 import dev.localvault.secure.ui.screens.CardScannerScreen
+import dev.localvault.secure.ui.screens.CardsTabContent
 import dev.localvault.secure.ui.screens.CorruptVaultRecoveryScreen
 import dev.localvault.secure.ui.screens.EditorSheet
-import dev.localvault.secure.ui.screens.GeneratorScreen
-import dev.localvault.secure.ui.screens.HomeScreen
+import dev.localvault.secure.ui.screens.MoreTabContent
 import dev.localvault.secure.ui.screens.OnboardingCreateVaultScreen
+import dev.localvault.secure.ui.screens.PinPassTab
+import dev.localvault.secure.ui.screens.PinsAndPasswordsScreen
 import dev.localvault.secure.ui.screens.SecurityScreen
 import dev.localvault.secure.ui.screens.UnlockVaultScreen
+import dev.localvault.secure.ui.screens.readClipboardText
 import dev.localvault.secure.ui.theme.ExpressiveMotion
 import dev.localvault.secure.ui.theme.LocalVaultExtraColors
 import dev.localvault.secure.ui.theme.SecureVaultTheme
-import androidx.compose.ui.window.DialogProperties
-import androidx.compose.ui.window.SecureFlagPolicy
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -162,10 +177,21 @@ private enum class SecureTab(
     val selectedIcon: ImageVector,
     val unselectedIcon: ImageVector,
 ) {
-    VAULT("Home", Icons.Rounded.Home, Icons.Outlined.Home),
-    GENERATOR("Generator", Icons.Rounded.Password, Icons.Outlined.Password),
-    SECURITY("Settings", Icons.Rounded.VerifiedUser, Icons.Outlined.VerifiedUser),
-    BACKUP("Backup", Icons.Rounded.CloudDownload, Icons.Outlined.CloudDownload),
+    CARDS("Cards", Icons.Rounded.CreditCard, Icons.Outlined.CreditCard),
+    PIN_PASS("PIN & Pass", Icons.Rounded.Password, Icons.Outlined.Password),
+    TWO_FA("2FA", Icons.Rounded.LockClock, Icons.Outlined.LockClock),
+    MORE("More", Icons.Rounded.GridView, Icons.Outlined.GridView),
+}
+
+private enum class TopBarPage {
+    BACKUP,
+    SECURITY,
+}
+
+private enum class EncryptedExportAction {
+    SAVE_LOCAL,
+    SAVE_GOOGLE_DRIVE,
+    SHARE_GOOGLE_DRIVE,
 }
 
 private enum class AuthDialogKind {
@@ -191,11 +217,10 @@ fun SecureVaultApp(
     var lastToast by remember { mutableStateOf<ToastState?>(null) }
     if (toastState != null) lastToast = toastState
 
-    var activeTab by remember { mutableStateOf(SecureTab.VAULT) }
-    var activeSection by remember { mutableStateOf<dev.localvault.secure.model.VaultSection?>(null) }
+    var activeTab by remember { mutableStateOf(SecureTab.CARDS) }
+    var activeOverlayPage by remember { mutableStateOf<TopBarPage?>(null) }
+    var pinPassSubTab by remember { mutableStateOf(PinPassTab.PINS) }
     var searchQuery by remember { mutableStateOf("") }
-    var activeFilter by remember { mutableStateOf<ItemType?>(null) }
-    var favoritesOnly by remember { mutableStateOf(false) }
     var auditFilterIds by remember { mutableStateOf<Set<String>?>(null) }
 
     var fabMenuExpanded by remember { mutableStateOf(false) }
@@ -207,9 +232,15 @@ fun SecureVaultApp(
     var prefillScan by remember { mutableStateOf<ParsedCardPaste?>(null) }
     var prefillPassword by remember { mutableStateOf<String?>(null) }
 
+    var showAddTotpDialog by remember { mutableStateOf(false) }
+    var totpPrefillSite by remember { mutableStateOf("") }
+    var totpPrefillAccount by remember { mutableStateOf("") }
+    var totpPrefillSecret by remember { mutableStateOf("") }
+
     var offerBioAfterCreate by remember { mutableStateOf(false) }
     var authDialog by remember { mutableStateOf<AuthDialogKind?>(null) }
     var pendingExportFormat by remember { mutableStateOf(ExportFormat.SECURE_VAULT_ENC) }
+    var pendingEncryptedAction by remember { mutableStateOf(EncryptedExportAction.SAVE_LOCAL) }
     var lockoutRemainingMs by remember { mutableLongStateOf(vm.remainingLockoutMs()) }
     var privacyCoverVisible by remember { mutableStateOf(false) }
     var autofillEnabled by remember {
@@ -237,6 +268,10 @@ fun SecureVaultApp(
             editingItem = null
             prefillScan = null
             prefillPassword = null
+            showAddTotpDialog = false
+            totpPrefillSite = ""
+            totpPrefillAccount = ""
+            totpPrefillSecret = ""
             authDialog = null
             fabMenuExpanded = false
             offerBioAfterCreate = false
@@ -244,10 +279,8 @@ fun SecureVaultApp(
             showSetStepUpPinDialog = false
             pendingStepUpAction = null
             lastToast = null
-            activeSection = null
+            activeOverlayPage = null
             searchQuery = ""
-            activeFilter = null
-            favoritesOnly = false
             auditFilterIds = null
         }
     }
@@ -495,10 +528,43 @@ fun SecureVaultApp(
 
                 VaultLoadState.Unlocked -> {
                     val audit = remember(ui.items) { SecurityAudit.analyzeVault(ui.items) }
+                    val backupOverdue = remember(ui.prefs.lastBackupEpochMs) {
+                        ui.prefs.lastBackupEpochMs <= 0L ||
+                            (System.currentTimeMillis() - ui.prefs.lastBackupEpochMs) > 30L * 24 * 60 * 60 * 1000
+                    }
 
-                    BackHandler(enabled = activeSection != null && !fabMenuExpanded && !scannerOpen) {
+                    fun lockNow() {
+                        activeOverlayPage = null
                         searchQuery = ""
-                        activeSection = null
+                        auditFilterIds = null
+                        fabMenuExpanded = false
+                        editorOpen = false
+                        showAddTotpDialog = false
+                        vm.lockVault()
+                    }
+
+                    fun openTotpPasteFromClipboard() {
+                        val raw = readClipboardText(context).orEmpty().trim()
+                        val meta = TotpGenerator.parseOtpAuthMetadata(raw)
+                        if (meta != null) {
+                            totpPrefillSite = meta.issuer
+                            totpPrefillAccount = meta.account
+                            totpPrefillSecret = raw
+                        } else {
+                            totpPrefillSite = ""
+                            totpPrefillAccount = ""
+                            totpPrefillSecret = ""
+                            vm.clipboard.showToast(
+                                "No 2FA setup key found",
+                                "Paste an otpauth:// link or Base32 key manually.",
+                                durationMs = 2800L,
+                            )
+                        }
+                        showAddTotpDialog = true
+                    }
+
+                    BackHandler(enabled = activeOverlayPage != null && !fabMenuExpanded && !scannerOpen) {
+                        activeOverlayPage = null
                     }
                     BackHandler(enabled = fabMenuExpanded && !scannerOpen) {
                         fabMenuExpanded = false
@@ -533,369 +599,550 @@ fun SecureVaultApp(
                         return@AnimatedContent
                     }
 
-                    val extras = LocalVaultExtraColors.current
                     val haptics = LocalHapticFeedback.current
-                    val currentMood = when (activeTab) {
-                        SecureTab.VAULT -> when (activeSection) {
-                            dev.localvault.secure.model.VaultSection.CARDS -> dev.localvault.secure.ui.components.AuroraMood.CARDS
-                            dev.localvault.secure.model.VaultSection.PINS -> dev.localvault.secure.ui.components.AuroraMood.PINS
-                            dev.localvault.secure.model.VaultSection.LOGINS -> dev.localvault.secure.ui.components.AuroraMood.LOGINS
-                            dev.localvault.secure.model.VaultSection.KEYS -> dev.localvault.secure.ui.components.AuroraMood.KEYS
-                            dev.localvault.secure.model.VaultSection.NOTES -> dev.localvault.secure.ui.components.AuroraMood.NOTES
-                            dev.localvault.secure.model.VaultSection.PINNED -> dev.localvault.secure.ui.components.AuroraMood.PINNED
-                            null -> dev.localvault.secure.ui.components.AuroraMood.VAULT
+                    val currentMood = when (activeOverlayPage) {
+                        TopBarPage.BACKUP -> AuroraMood.BACKUP
+                        TopBarPage.SECURITY -> AuroraMood.SECURITY
+                        null -> when (activeTab) {
+                            SecureTab.CARDS -> AuroraMood.CARDS
+                            SecureTab.PIN_PASS -> when (pinPassSubTab) {
+                                PinPassTab.PINS -> AuroraMood.PINS
+                                PinPassTab.PASSWORDS -> AuroraMood.LOGINS
+                                PinPassTab.GENERATOR -> AuroraMood.GENERATOR
+                            }
+                            SecureTab.TWO_FA -> AuroraMood.TWO_FA
+                            SecureTab.MORE -> AuroraMood.MORE
                         }
-                        SecureTab.GENERATOR -> dev.localvault.secure.ui.components.AuroraMood.GENERATOR
-                        SecureTab.SECURITY -> dev.localvault.secure.ui.components.AuroraMood.SECURITY
-                        SecureTab.BACKUP -> dev.localvault.secure.ui.components.AuroraMood.BACKUP
                     }
 
+                    val cardsCount = remember(ui.items) { ui.items.count { it.type == ItemType.CARD } }
+                    val pinsCount = remember(ui.items) {
+                        ui.items.count { it.type == ItemType.PIN } + ui.items.count { it.type == ItemType.CARD && it.pin.isNotBlank() }
+                    }
+                    val loginsCount = remember(ui.items) { ui.items.count { it.type == ItemType.LOGIN } }
+                    val totpCount = remember(ui.items) { ui.items.count { it.type == ItemType.LOGIN && it.totpSecret.isNotBlank() } }
+
                     Box(modifier = Modifier.fillMaxSize()) {
-                        dev.localvault.secure.ui.components.DynamicAuroraBackdrop(mood = currentMood)
+                        DynamicAuroraBackdrop(mood = currentMood)
                         Scaffold(containerColor = Color.Transparent) { innerPadding ->
-                        Box(modifier = Modifier.fillMaxSize()) {
-                            // 1. Scrollable tab content (respects top status bar, flows edge-to-edge behind floating dock)
-                            AnimatedContent(
-                                targetState = activeTab,
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .padding(top = innerPadding.calculateTopPadding()),
-                                transitionSpec = {
-                                    val dir = if (targetState.ordinal >= initialState.ordinal) 1 else -1
-                                    (slideInHorizontally(ExpressiveMotion.defaultSpatial()) { dir * it / 7 } +
-                                        androidx.compose.animation.scaleIn(ExpressiveMotion.defaultSpatial(), initialScale = 0.97f) +
-                                        fadeIn(ExpressiveMotion.fastEffects())) togetherWith
-                                        (slideOutHorizontally(ExpressiveMotion.defaultSpatial()) { -dir * it / 7 } +
-                                            androidx.compose.animation.scaleOut(ExpressiveMotion.fastEffects(), targetScale = 0.97f) +
-                                            fadeOut(ExpressiveMotion.fastEffects()))
-                                },
-                                label = "tabSharedAxis",
-                            ) { tab ->
-                                when (tab) {
-                                    SecureTab.VAULT -> HomeScreen(
-                                        items = ui.items,
-                                        audit = audit,
-                                        activeSection = activeSection,
-                                        searchQuery = searchQuery,
-                                        activeFilter = activeFilter,
-                                        favoritesOnly = favoritesOnly,
-                                        auditFilterIds = auditFilterIds,
-                                        sortOrder = ui.prefs.sortOrder,
-                                        clipboardBanner = clipboardBanner,
-                                        revealedSecrets = ui.revealedSecrets,
-                                        onSectionChange = { activeSection = it },
-                                        onSearchChange = { searchQuery = it },
-                                        onFilterChange = { activeFilter = it },
-                                        onToggleFavoritesOnly = { favoritesOnly = !favoritesOnly },
-                                        onClearAuditFilter = { auditFilterIds = null },
-                                        onCycleSort = {
-                                            val vals = VaultSortOrder.entries
-                                            val next = vals[(ui.prefs.sortOrder.ordinal + 1) % vals.size]
-                                            vm.updatePrefs { it.copy(sortOrder = next) }
-                                        },
-                                        onLockNow = {
-                                            activeSection = null; searchQuery = ""; activeFilter = null; favoritesOnly = false; auditFilterIds = null
-                                            fabMenuExpanded = false; editorOpen = false
-                                            vm.lockVault()
-                                        },
-                                        onClearClipboard = { vm.clipboard.clearNow("cleared") },
-                                        onCopy = { v, l -> vm.clipboard.copy(v, l, ui.prefs.clipboardClear, ui.prefs.clipboardTimeoutSec) },
-                                        onRequestReveal = { secretKey, label ->
-                                            requestStepUp(label) { vm.revealSecret(secretKey) }
-                                        },
-                                        onHideSecret = vm::hideSecret,
-                                        onPeekChanged = vm::onPeekChanged,
-                                        onEdit = { item ->
-                                             editingItem = item; prefillScan = null; prefillPassword = null; editorOpen = true
-                                        },
-                                        onToggleFavorite = vm::toggleFavorite,
-                                        onAddNew = { editingItem = null; prefillScan = null; prefillPassword = null; editorOpen = true },
-                                        onAddOfType = { type ->
-                                            editingItem = null; prefillScan = null; prefillPassword = null
-                                            editorDefaultType = type; editorOpen = true
-                                        },
-                                        onScanCard = { editingItem = null; returnToEditorOnScanCancel = false; scannerOpen = true },
-                                        onOpenChromeImport = {
-                                            activeSection = null
-                                            activeTab = SecureTab.BACKUP
-                                        },
-                                        onLoadSamples = vm::loadSamples,
-                                    )
-
-                                    SecureTab.GENERATOR -> GeneratorScreen(
-                                        onCopy = { v, l -> vm.clipboard.copy(v, l, ui.prefs.clipboardClear, ui.prefs.clipboardTimeoutSec) },
-                                        onCreateLoginWithPassword = { pw ->
-                                            editingItem = null; prefillScan = null; prefillPassword = pw
-                                            editorDefaultType = ItemType.LOGIN; editorOpen = true
-                                        },
-                                    )
-
-                                    SecureTab.SECURITY -> SecurityScreen(
-                                        prefs = ui.prefs,
-                                        biometricEnrolled = ui.biometricEnrolled,
-                                        hasStepUpPin = ui.hasStepUpPin,
-                                        audit = audit,
-                                        posture = ui.posture,
-                                        clipboardBanner = clipboardBanner,
-                                        onJumpToAuditItems = { ids ->
-                                            activeSection = null; auditFilterIds = ids; activeFilter = null; favoritesOnly = false
-                                            activeTab = SecureTab.VAULT
-                                        },
-                                        onToggleBiometric = { enable -> if (enable) enrollBiometric() else vm.disableBiometric() },
-                                        onChangePassphraseClick = { vm.clearDialogError(); authDialog = AuthDialogKind.CHANGE_MASTER_PASS },
-                                        onSetOrChangeStepUpPin = {
-                                            requestStepUp(if (ui.hasStepUpPin) "Change 6-digit security PIN" else "Create 6-digit security PIN") {
-                                                vm.clearStepUpError()
-                                                showSetStepUpPinDialog = true
-                                            }
-                                        },
-                                        onRemoveStepUpPin = {
-                                            requestStepUp("Remove 6-digit security PIN") {
-                                                vm.removeStepUpPin {}
-                                            }
-                                        },
-                                        onAutoLockChange = { opt -> vm.updatePrefs { it.copy(autoLock = opt) } },
-                                        onToggleBlockScreenshots = { b -> vm.updatePrefs { it.copy(blockScreenshots = b) } },
-                                        onToggleClipboardClear = { c -> vm.updatePrefs { it.copy(clipboardClear = c) } },
-                                        onClipboardTimeoutChange = { s -> vm.updatePrefs { it.copy(clipboardTimeoutSec = s) } },
-                                        onClearClipboardNow = { vm.clipboard.clearNow("cleared") },
-                                        onToggleWipeOnFailure = { w -> vm.updatePrefs { it.copy(wipeOnMaxFailures = w) } },
-                                        onThemeModeChange = { t -> vm.updatePrefs { it.copy(theme = t) } },
-                                        onPaletteChange = { p -> vm.updatePrefs { it.copy(palette = p) } },
-                                        onDynamicColorChange = { d -> vm.updatePrefs { it.copy(dynamicColor = d) } },
-                                        onResetVault = {
-                                            activeTab = SecureTab.VAULT; activeSection = null; searchQuery = ""; activeFilter = null; auditFilterIds = null
-                                            vm.wipeAndReset()
-                                        },
-                                        autofillEnabled = autofillEnabled,
-                                        onOpenAutofillSettings = {
-                                            val req = android.content.Intent(
-                                                android.provider.Settings.ACTION_REQUEST_SET_AUTOFILL_SERVICE,
-                                                android.net.Uri.parse("package:${context.packageName}"),
-                                            )
-                                            runCatching { context.startActivity(req) }
-                                                .onFailure {
-                                                    runCatching {
-                                                        context.startActivity(android.content.Intent(android.provider.Settings.ACTION_SETTINGS))
-                                                    }
-                                                    vm.clipboard.showToast(
-                                                        "Open Autofill settings",
-                                                        "Settings → Passwords & accounts → Autofill service → Vellum",
-                                                        durationMs = 4000L,
-                                                    )
-                                                }
-                                        },
-                                        onToggleAutofillSavePrompt = { v -> vm.updatePrefs { it.copy(autofillSavePrompt = v) } },
-                                        onToggleAutofillStepUpCvv = { v ->
-                                            if (!v) {
-                                                requestStepUp("Disable extra lock for CVV autofill") {
-                                                    vm.updatePrefs { it.copy(autofillRequireStepUpForCvv = false) }
-                                                }
-                                            } else {
-                                                vm.updatePrefs { it.copy(autofillRequireStepUpForCvv = true) }
-                                            }
-                                        },
-                                        onToggleAutofillCopyTotp = { v -> vm.updatePrefs { it.copy(autofillCopyTotp = v) } },
-                                    )
-
-                                    SecureTab.BACKUP -> BackupScreen(
-                                        items = ui.items,
-                                        lastBackupEpochMs = ui.prefs.lastBackupEpochMs,
-                                        mergePreview = ui.mergePreview,
-                                        importError = ui.importError,
-                                        onExportEncryptedClick = {
-                                            pendingExportFormat = ExportFormat.SECURE_VAULT_ENC
-                                            vm.clearDialogError()
-                                            authDialog = AuthDialogKind.ENCRYPTED_EXPORT_REAUTH
-                                        },
-                                        onExportFormatClick = { fmt ->
-                                            pendingExportFormat = fmt
-                                            vm.clearDialogError()
-                                            authDialog = AuthDialogKind.PLAIN_EXPORT_REAUTH
-                                        },
-                                        onPickImportClick = {
-                                            vm.suppressNextAutoLockForSaf()
-                                            runCatching { importLauncher.launch(arrayOf("*/*")) }
-                                                .onFailure { vm.clipboard.showToast("Import unavailable", "No document picker found.") }
-                                        },
-                                        onConfirmMerge = { mode ->
-                                            val preview = ui.mergePreview
-                                            val existingById = ui.items.associateBy { it.id }
-                                            val touchesProtected = preview?.incomingItems?.any { inc ->
-                                                val cur = existingById[inc.id]
-                                                cur != null && cur.type == inc.type &&
-                                                    (cur.cvv.isNotBlank() || cur.pin.isNotBlank() || cur.totpSecret.isNotBlank()) &&
-                                                    (mode == ConflictMode.OVERWRITE || inc.cvv != cur.cvv || inc.pin != cur.pin || inc.totpSecret != cur.totpSecret)
-                                            } == true
-                                            if (touchesProtected) {
-                                                requestStepUp("Confirm overwriting protected card, PIN, or 2FA entries") {
-                                                    vm.confirmMerge(mode)
-                                                }
-                                            } else {
-                                                vm.confirmMerge(mode)
-                                            }
-                                        },
-                                        onCancelMerge = vm::cancelMerge,
-                                    )
-                                }
-                            }
-
-                            // 2. Full-screen edge-to-edge dimmed scrim when colored FAB menu is expanded
-                            AnimatedVisibility(
-                                visible = fabMenuExpanded,
-                                enter = fadeIn(ExpressiveMotion.fastEffects()),
-                                exit = fadeOut(ExpressiveMotion.fastEffects()),
-                            ) {
-                                Box(
+                            Box(modifier = Modifier.fillMaxSize()) {
+                                Column(
                                     modifier = Modifier
                                         .fillMaxSize()
-                                        .background(Color.Black.copy(alpha = 0.36f))
-                                        .clickable(
-                                            interactionSource = remember { MutableInteractionSource() },
-                                            indication = null,
-                                        ) { fabMenuExpanded = false },
-                                )
-                            }
-
-                            // 3. Snackbar banner floating cleanly above the floating dock (never overlaps toolbar/FAB!)
-                            AnimatedVisibility(
-                                visible = toastState != null,
-                                modifier = Modifier
-                                    .align(Alignment.BottomCenter)
-                                    .padding(bottom = innerPadding.calculateBottomPadding() + 92.dp),
-                                enter = slideInHorizontally { it / 4 } + fadeIn(ExpressiveMotion.fastEffects()),
-                                exit = fadeOut(ExpressiveMotion.fastEffects()),
-                            ) {
-                                lastToast?.let { VaultSnackbarBanner(it) }
-                            }
-
-                            // 4. Material 3 Expressive Floating Toolbar + Morphing '+' FAB + Colored Staggered FAB Menu
-                            Column(
-                                modifier = Modifier
-                                    .align(Alignment.BottomCenter)
-                                    .padding(
-                                        start = 16.dp,
-                                        end = 16.dp,
-                                        bottom = innerPadding.calculateBottomPadding() + 16.dp,
-                                    ),
-                                horizontalAlignment = Alignment.End,
-                                verticalArrangement = Arrangement.spacedBy(12.dp),
-                            ) {
-                                AnimatedVisibility(
-                                    visible = fabMenuExpanded,
-                                    enter = fadeIn(ExpressiveMotion.fastEffects()) + expandVertically(
-                                        animationSpec = ExpressiveMotion.fastSpatial(),
-                                        expandFrom = Alignment.Bottom,
-                                    ),
-                                    exit = fadeOut(ExpressiveMotion.fastEffects()) + shrinkVertically(
-                                        animationSpec = ExpressiveMotion.fastEffects(),
-                                        shrinkTowards = Alignment.Bottom,
-                                    ),
+                                        .padding(top = innerPadding.calculateTopPadding()),
                                 ) {
-                                    val menuItems = listOf(
-                                        ColoredFabItem(
-                                            label = "Note",
-                                            icon = Icons.Rounded.Description,
-                                            startColor = Color(0xFF0A6048),
-                                            endColor = Color(0xFF2E8540),
-                                            onClick = {
-                                                fabMenuExpanded = false; editingItem = null; prefillScan = null; prefillPassword = null
-                                                editorDefaultType = ItemType.NOTE; editorOpen = true
+                                    // Shared Top App Bar: Backup, Security & Lock cluster on primary tabs; Back arrow on overlays
+                                    if (activeOverlayPage == null) {
+                                        val tabSubtitle = when (activeTab) {
+                                            SecureTab.CARDS -> "$cardsCount ${if (cardsCount == 1) "card" else "cards"} · Offline"
+                                            SecureTab.PIN_PASS -> "$pinsCount PINs · $loginsCount passwords"
+                                            SecureTab.TWO_FA -> "$totpCount live ${if (totpCount == 1) "code" else "codes"} · Offline"
+                                            SecureTab.MORE -> "${ui.items.size} total · Offline"
+                                        }
+                                        VaultTopBar(
+                                            title = activeTab.label,
+                                            subtitle = tabSubtitle,
+                                            securityIssueCount = audit.issueCount,
+                                            backupOverdue = backupOverdue,
+                                            onOpenBackup = {
+                                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                fabMenuExpanded = false
+                                                activeOverlayPage = TopBarPage.BACKUP
                                             },
-                                        ),
-                                        ColoredFabItem(
-                                            label = "Key",
-                                            icon = Icons.Rounded.Key,
-                                            startColor = Color(0xFFA84705),
-                                            endColor = Color(0xFFC96F0A),
-                                            onClick = {
-                                                fabMenuExpanded = false; editingItem = null; prefillScan = null; prefillPassword = null
-                                                editorDefaultType = ItemType.KEY; editorOpen = true
+                                            onOpenSecurity = {
+                                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                fabMenuExpanded = false
+                                                activeOverlayPage = TopBarPage.SECURITY
                                             },
-                                        ),
-                                        ColoredFabItem(
-                                            label = "PIN",
-                                            icon = Icons.Rounded.Pin,
-                                            startColor = Color(0xFF212D7D),
-                                            endColor = Color(0xFF0E88A8),
-                                            onClick = {
-                                                fabMenuExpanded = false; editingItem = null; prefillScan = null; prefillPassword = null
-                                                editorDefaultType = ItemType.PIN; editorOpen = true
-                                            },
-                                        ),
-                                        ColoredFabItem(
-                                            label = "Login",
-                                            icon = Icons.Rounded.Person,
-                                            startColor = Color(0xFF4536B8),
-                                            endColor = Color(0xFF8F3BAD),
-                                            onClick = {
-                                                fabMenuExpanded = false; editingItem = null; prefillScan = null; prefillPassword = null
-                                                editorDefaultType = ItemType.LOGIN; editorOpen = true
-                                            },
-                                        ),
-                                        ColoredFabItem(
-                                            label = "Card",
-                                            icon = Icons.Rounded.CreditCard,
-                                            startColor = Color(0xFF12429E),
-                                            endColor = Color(0xFF0E88A8),
-                                            onClick = {
-                                                fabMenuExpanded = false; editingItem = null; prefillScan = null; prefillPassword = null
-                                                editorDefaultType = ItemType.CARD; editorOpen = true
-                                            },
-                                        ),
-                                        ColoredFabItem(
-                                            label = "Scan card",
-                                            icon = Icons.Rounded.CameraAlt,
-                                            startColor = Color(0xFF961D59),
-                                            endColor = Color(0xFFD95843),
-                                            onClick = {
-                                                fabMenuExpanded = false; editingItem = null; returnToEditorOnScanCancel = false
-                                                scannerOpen = true
-                                            },
-                                        ),
-                                    )
-                                    Column(
-                                        horizontalAlignment = Alignment.End,
-                                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                                    ) {
-                                        menuItems.forEachIndexed { idx, entry ->
-                                            // Reverse stagger so bottom item closest to '+' springs in first!
-                                            val staggerMs = ((menuItems.lastIndex - idx) * 28L)
-                                            ColoredFabMenuPill(item = entry, staggerDelayMs = staggerMs)
+                                            onLockNow = ::lockNow,
+                                        )
+                                    } else {
+                                        val isBackup = activeOverlayPage == TopBarPage.BACKUP
+                                        VaultSubPageTopBar(
+                                            title = if (isBackup) "Backup & Drive" else "Security & Settings",
+                                            subtitle = if (isBackup) "Encrypted offline & Google Drive" else "Locks, privacy, look & legal info",
+                                            onBack = { activeOverlayPage = null },
+                                            onLockNow = ::lockNow,
+                                        )
+                                    }
+
+                                    // Active Body (Primary 4-tab view OR Top-bar Security / Backup page)
+                                    AnimatedContent(
+                                        targetState = activeOverlayPage to activeTab,
+                                        modifier = Modifier.weight(1f).fillMaxWidth(),
+                                        transitionSpec = {
+                                            val overlayChanged = targetState.first != initialState.first
+                                            if (overlayChanged) {
+                                                val entering = targetState.first != null
+                                                val dir = if (entering) 1 else -1
+                                                (slideInHorizontally(ExpressiveMotion.defaultSpatial()) { dir * it / 6 } +
+                                                    fadeIn(ExpressiveMotion.fastEffects())) togetherWith
+                                                    (slideOutHorizontally(ExpressiveMotion.defaultSpatial()) { -dir * it / 6 } +
+                                                        fadeOut(ExpressiveMotion.fastEffects()))
+                                            } else {
+                                                val dir = if (targetState.second.ordinal >= initialState.second.ordinal) 1 else -1
+                                                (slideInHorizontally(ExpressiveMotion.defaultSpatial()) { dir * it / 7 } +
+                                                    androidx.compose.animation.scaleIn(ExpressiveMotion.defaultSpatial(), initialScale = 0.97f) +
+                                                    fadeIn(ExpressiveMotion.fastEffects())) togetherWith
+                                                    (slideOutHorizontally(ExpressiveMotion.defaultSpatial()) { -dir * it / 7 } +
+                                                        androidx.compose.animation.scaleOut(ExpressiveMotion.fastEffects(), targetScale = 0.97f) +
+                                                        fadeOut(ExpressiveMotion.fastEffects()))
+                                            }
+                                        },
+                                        label = "pageSharedAxis",
+                                    ) { (overlay, tab) ->
+                                        when (overlay) {
+                                            TopBarPage.SECURITY -> SecurityScreen(
+                                                prefs = ui.prefs,
+                                                biometricEnrolled = ui.biometricEnrolled,
+                                                hasStepUpPin = ui.hasStepUpPin,
+                                                audit = audit,
+                                                posture = ui.posture,
+                                                clipboardBanner = clipboardBanner,
+                                                onJumpToAuditItems = { ids ->
+                                                    activeOverlayPage = null
+                                                    auditFilterIds = ids
+                                                    searchQuery = ""
+                                                    activeTab = SecureTab.MORE
+                                                },
+                                                onToggleBiometric = { enable -> if (enable) enrollBiometric() else vm.disableBiometric() },
+                                                onChangePassphraseClick = { vm.clearDialogError(); authDialog = AuthDialogKind.CHANGE_MASTER_PASS },
+                                                onSetOrChangeStepUpPin = {
+                                                    requestStepUp(if (ui.hasStepUpPin) "Change 6-digit security PIN" else "Create 6-digit security PIN") {
+                                                        vm.clearStepUpError()
+                                                        showSetStepUpPinDialog = true
+                                                    }
+                                                },
+                                                onRemoveStepUpPin = {
+                                                    requestStepUp("Remove 6-digit security PIN") {
+                                                        vm.removeStepUpPin {}
+                                                    }
+                                                },
+                                                onAutoLockChange = { opt -> vm.updatePrefs { it.copy(autoLock = opt) } },
+                                                onToggleBlockScreenshots = { b -> vm.updatePrefs { it.copy(blockScreenshots = b) } },
+                                                onToggleClipboardClear = { c -> vm.updatePrefs { it.copy(clipboardClear = c) } },
+                                                onClipboardTimeoutChange = { s -> vm.updatePrefs { it.copy(clipboardTimeoutSec = s) } },
+                                                onClearClipboardNow = { vm.clipboard.clearNow("cleared") },
+                                                onToggleWipeOnFailure = { w -> vm.updatePrefs { it.copy(wipeOnMaxFailures = w) } },
+                                                onThemeModeChange = { t -> vm.updatePrefs { it.copy(theme = t) } },
+                                                onPaletteChange = { p -> vm.updatePrefs { it.copy(palette = p) } },
+                                                onDynamicColorChange = { d -> vm.updatePrefs { it.copy(dynamicColor = d) } },
+                                                onResetVault = {
+                                                    activeOverlayPage = null
+                                                    activeTab = SecureTab.CARDS
+                                                    searchQuery = ""
+                                                    auditFilterIds = null
+                                                    vm.wipeAndReset()
+                                                },
+                                                autofillEnabled = autofillEnabled,
+                                                onOpenAutofillSettings = {
+                                                    val req = Intent(
+                                                        android.provider.Settings.ACTION_REQUEST_SET_AUTOFILL_SERVICE,
+                                                        Uri.parse("package:${context.packageName}"),
+                                                    )
+                                                    runCatching { context.startActivity(req) }
+                                                        .onFailure {
+                                                            runCatching {
+                                                                context.startActivity(Intent(android.provider.Settings.ACTION_SETTINGS))
+                                                            }
+                                                            vm.clipboard.showToast(
+                                                                "Open Autofill settings",
+                                                                "Settings → Passwords & accounts → Autofill service → Vellum",
+                                                                durationMs = 4000L,
+                                                            )
+                                                        }
+                                                },
+                                                onToggleAutofillSavePrompt = { v -> vm.updatePrefs { it.copy(autofillSavePrompt = v) } },
+                                                onToggleAutofillStepUpCvv = { v ->
+                                                    if (!v) {
+                                                        requestStepUp("Disable extra lock for CVV autofill") {
+                                                            vm.updatePrefs { it.copy(autofillRequireStepUpForCvv = false) }
+                                                        }
+                                                    } else {
+                                                        vm.updatePrefs { it.copy(autofillRequireStepUpForCvv = true) }
+                                                    }
+                                                },
+                                                onToggleAutofillCopyTotp = { v -> vm.updatePrefs { it.copy(autofillCopyTotp = v) } },
+                                                showScreenHeader = false,
+                                                bottomContentPaddingDp = 44,
+                                            )
+
+                                            TopBarPage.BACKUP -> BackupScreen(
+                                                items = ui.items,
+                                                lastBackupEpochMs = ui.prefs.lastBackupEpochMs,
+                                                mergePreview = ui.mergePreview,
+                                                importError = ui.importError,
+                                                onExportEncryptedClick = {
+                                                    pendingExportFormat = ExportFormat.SECURE_VAULT_ENC
+                                                    pendingEncryptedAction = EncryptedExportAction.SAVE_LOCAL
+                                                    vm.clearDialogError()
+                                                    authDialog = AuthDialogKind.ENCRYPTED_EXPORT_REAUTH
+                                                },
+                                                onSaveToGoogleDriveClick = {
+                                                    pendingExportFormat = ExportFormat.SECURE_VAULT_ENC
+                                                    pendingEncryptedAction = EncryptedExportAction.SAVE_GOOGLE_DRIVE
+                                                    vm.clearDialogError()
+                                                    authDialog = AuthDialogKind.ENCRYPTED_EXPORT_REAUTH
+                                                },
+                                                onShareToGoogleDriveClick = {
+                                                    pendingExportFormat = ExportFormat.SECURE_VAULT_ENC
+                                                    pendingEncryptedAction = EncryptedExportAction.SHARE_GOOGLE_DRIVE
+                                                    vm.clearDialogError()
+                                                    authDialog = AuthDialogKind.ENCRYPTED_EXPORT_REAUTH
+                                                },
+                                                onExportFormatClick = { fmt ->
+                                                    pendingExportFormat = fmt
+                                                    vm.clearDialogError()
+                                                    authDialog = AuthDialogKind.PLAIN_EXPORT_REAUTH
+                                                },
+                                                onPickImportClick = {
+                                                    vm.suppressNextAutoLockForSaf()
+                                                    runCatching { importLauncher.launch(arrayOf("*/*")) }
+                                                        .onFailure { vm.clipboard.showToast("Import unavailable", "No document picker found.") }
+                                                },
+                                                onConfirmMerge = { mode ->
+                                                    val preview = ui.mergePreview
+                                                    val existingById = ui.items.associateBy { it.id }
+                                                    val touchesProtected = preview?.incomingItems?.any { inc ->
+                                                        val cur = existingById[inc.id]
+                                                        cur != null && cur.type == inc.type &&
+                                                            (cur.cvv.isNotBlank() || cur.pin.isNotBlank() || cur.totpSecret.isNotBlank()) &&
+                                                            (mode == ConflictMode.OVERWRITE || inc.cvv != cur.cvv || inc.pin != cur.pin || inc.totpSecret != cur.totpSecret)
+                                                    } == true
+                                                    if (touchesProtected) {
+                                                        requestStepUp("Confirm overwriting protected card, PIN, or 2FA entries") {
+                                                            vm.confirmMerge(mode)
+                                                        }
+                                                    } else {
+                                                        vm.confirmMerge(mode)
+                                                    }
+                                                },
+                                                onCancelMerge = vm::cancelMerge,
+                                                showScreenHeader = false,
+                                                bottomContentPaddingDp = 44,
+                                            )
+
+                                            null -> when (tab) {
+                                                SecureTab.CARDS -> CardsTabContent(
+                                                    items = ui.items,
+                                                    audit = audit,
+                                                    searchQuery = searchQuery,
+                                                    sortOrder = ui.prefs.sortOrder,
+                                                    clipboardBanner = clipboardBanner,
+                                                    revealedSecrets = ui.revealedSecrets,
+                                                    onSearchChange = { searchQuery = it },
+                                                    onCycleSort = {
+                                                        val vals = VaultSortOrder.entries
+                                                        val next = vals[(ui.prefs.sortOrder.ordinal + 1) % vals.size]
+                                                        vm.updatePrefs { it.copy(sortOrder = next) }
+                                                    },
+                                                    onClearClipboard = { vm.clipboard.clearNow("cleared") },
+                                                    onCopy = { v, l -> vm.clipboard.copy(v, l, ui.prefs.clipboardClear, ui.prefs.clipboardTimeoutSec) },
+                                                    onRequestReveal = { secretKey, label ->
+                                                        requestStepUp(label) { vm.revealSecret(secretKey) }
+                                                    },
+                                                    onHideSecret = vm::hideSecret,
+                                                    onPeekChanged = vm::onPeekChanged,
+                                                    onEdit = { item ->
+                                                        editingItem = item; prefillScan = null; prefillPassword = null; editorOpen = true
+                                                    },
+                                                    onAddCard = {
+                                                        editingItem = null; prefillScan = null; prefillPassword = null
+                                                        editorDefaultType = ItemType.CARD; editorOpen = true
+                                                    },
+                                                    onScanCard = { editingItem = null; returnToEditorOnScanCancel = false; scannerOpen = true },
+                                                    onOpenBrowserImport = { activeOverlayPage = TopBarPage.BACKUP },
+                                                    onLoadSamples = vm::loadSamples,
+                                                )
+
+                                                SecureTab.PIN_PASS -> PinsAndPasswordsScreen(
+                                                    items = ui.items,
+                                                    audit = audit,
+                                                    searchQuery = searchQuery,
+                                                    sortOrder = ui.prefs.sortOrder,
+                                                    clipboardBanner = clipboardBanner,
+                                                    revealedSecrets = ui.revealedSecrets,
+                                                    selectedSubTab = pinPassSubTab,
+                                                    onSubTabChange = { pinPassSubTab = it; searchQuery = "" },
+                                                    onSearchChange = { searchQuery = it },
+                                                    onCycleSort = {
+                                                        val vals = VaultSortOrder.entries
+                                                        val next = vals[(ui.prefs.sortOrder.ordinal + 1) % vals.size]
+                                                        vm.updatePrefs { it.copy(sortOrder = next) }
+                                                    },
+                                                    onClearClipboard = { vm.clipboard.clearNow("cleared") },
+                                                    onCopy = { v, l -> vm.clipboard.copy(v, l, ui.prefs.clipboardClear, ui.prefs.clipboardTimeoutSec) },
+                                                    onRequestReveal = { secretKey, label ->
+                                                        requestStepUp(label) { vm.revealSecret(secretKey) }
+                                                    },
+                                                    onHideSecret = vm::hideSecret,
+                                                    onPeekChanged = vm::onPeekChanged,
+                                                    onEdit = { item ->
+                                                        editingItem = item; prefillScan = null; prefillPassword = null; editorOpen = true
+                                                    },
+                                                    onAddOfType = { type ->
+                                                        editingItem = null; prefillScan = null; prefillPassword = null
+                                                        editorDefaultType = type; editorOpen = true
+                                                    },
+                                                    onCreateLoginWithPassword = { pw ->
+                                                        editingItem = null; prefillScan = null; prefillPassword = pw
+                                                        editorDefaultType = ItemType.LOGIN; editorOpen = true
+                                                    },
+                                                    onOpenCardsTab = { activeTab = SecureTab.CARDS; searchQuery = "" },
+                                                    onOpenBrowserImport = { activeOverlayPage = TopBarPage.BACKUP },
+                                                )
+
+                                                SecureTab.TWO_FA -> AuthenticatorScreen(
+                                                    items = ui.items,
+                                                    searchQuery = searchQuery,
+                                                    clipboardBanner = clipboardBanner,
+                                                    onSearchChange = { searchQuery = it },
+                                                    onClearClipboard = { vm.clipboard.clearNow("cleared") },
+                                                    onCopy = { v, l -> vm.clipboard.copy(v, l, ui.prefs.clipboardClear, ui.prefs.clipboardTimeoutSec) },
+                                                    onEdit = { item ->
+                                                        editingItem = item; prefillScan = null; prefillPassword = null; editorOpen = true
+                                                    },
+                                                    onAddTotpClick = {
+                                                        totpPrefillSite = ""
+                                                        totpPrefillAccount = ""
+                                                        totpPrefillSecret = ""
+                                                        showAddTotpDialog = true
+                                                    },
+                                                    onPasteTotpFromClipboard = ::openTotpPasteFromClipboard,
+                                                )
+
+                                                SecureTab.MORE -> MoreTabContent(
+                                                    items = ui.items,
+                                                    audit = audit,
+                                                    searchQuery = searchQuery,
+                                                    auditFilterIds = auditFilterIds,
+                                                    sortOrder = ui.prefs.sortOrder,
+                                                    clipboardBanner = clipboardBanner,
+                                                    revealedSecrets = ui.revealedSecrets,
+                                                    onSearchChange = { searchQuery = it },
+                                                    onClearAuditFilter = { auditFilterIds = null },
+                                                    onCycleSort = {
+                                                        val vals = VaultSortOrder.entries
+                                                        val next = vals[(ui.prefs.sortOrder.ordinal + 1) % vals.size]
+                                                        vm.updatePrefs { it.copy(sortOrder = next) }
+                                                    },
+                                                    onClearClipboard = { vm.clipboard.clearNow("cleared") },
+                                                    onCopy = { v, l -> vm.clipboard.copy(v, l, ui.prefs.clipboardClear, ui.prefs.clipboardTimeoutSec) },
+                                                    onRequestReveal = { secretKey, label ->
+                                                        requestStepUp(label) { vm.revealSecret(secretKey) }
+                                                    },
+                                                    onHideSecret = vm::hideSecret,
+                                                    onPeekChanged = vm::onPeekChanged,
+                                                    onEdit = { item ->
+                                                        editingItem = item; prefillScan = null; prefillPassword = null; editorOpen = true
+                                                    },
+                                                    onAddOfType = { type ->
+                                                        editingItem = null; prefillScan = null; prefillPassword = null
+                                                        editorDefaultType = type; editorOpen = true
+                                                    },
+                                                    onScanCard = { editingItem = null; returnToEditorOnScanCancel = false; scannerOpen = true },
+                                                    onJumpToCards = { activeTab = SecureTab.CARDS; searchQuery = "" },
+                                                    onJumpToPins = { activeTab = SecureTab.PIN_PASS; pinPassSubTab = PinPassTab.PINS; searchQuery = "" },
+                                                    onJumpToLogins = { activeTab = SecureTab.PIN_PASS; pinPassSubTab = PinPassTab.PASSWORDS; searchQuery = "" },
+                                                )
+                                            }
                                         }
                                     }
                                 }
 
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                // 2. Full-screen dimmed scrim when colored FAB menu is expanded
+                                AnimatedVisibility(
+                                    visible = fabMenuExpanded && activeOverlayPage == null,
+                                    enter = fadeIn(ExpressiveMotion.fastEffects()),
+                                    exit = fadeOut(ExpressiveMotion.fastEffects()),
                                 ) {
-                                    FloatingNavToolbar(
-                                        activeTab = activeTab,
-                                        securityIssueCount = audit.issueCount,
-                                        onSelectTab = { tab ->
-                                            if (activeTab != tab) {
-                                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                            } else if (tab == SecureTab.VAULT && activeSection != null) {
-                                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                activeSection = null
-                                                searchQuery = ""
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .background(Color.Black.copy(alpha = 0.36f))
+                                            .clickable(
+                                                interactionSource = remember { MutableInteractionSource() },
+                                                indication = null,
+                                            ) { fabMenuExpanded = false },
+                                    )
+                                }
+
+                                // 3. Snackbar banner floating cleanly above the dock (or safe bottom padding on overlay pages)
+                                AnimatedVisibility(
+                                    visible = toastState != null,
+                                    modifier = Modifier
+                                        .align(Alignment.BottomCenter)
+                                        .padding(
+                                            bottom = innerPadding.calculateBottomPadding() +
+                                                if (activeOverlayPage == null) 92.dp else 20.dp,
+                                        ),
+                                    enter = slideInHorizontally { it / 4 } + fadeIn(ExpressiveMotion.fastEffects()),
+                                    exit = fadeOut(ExpressiveMotion.fastEffects()),
+                                ) {
+                                    lastToast?.let { VaultSnackbarBanner(it) }
+                                }
+
+                                // 4. Floating Expandable 4-Tab Nav Dock + Morphing '+' FAB (hidden on Backup/Security pages)
+                                AnimatedVisibility(
+                                    visible = activeOverlayPage == null,
+                                    modifier = Modifier.align(Alignment.BottomCenter),
+                                    enter = fadeIn(ExpressiveMotion.fastEffects()),
+                                    exit = fadeOut(ExpressiveMotion.fastEffects()),
+                                ) {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(
+                                                start = 12.dp,
+                                                end = 12.dp,
+                                                bottom = innerPadding.calculateBottomPadding() + 14.dp,
+                                            ),
+                                        horizontalAlignment = Alignment.End,
+                                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                                    ) {
+                                        AnimatedVisibility(
+                                            visible = fabMenuExpanded,
+                                            enter = fadeIn(ExpressiveMotion.fastEffects()) + expandVertically(
+                                                animationSpec = ExpressiveMotion.fastSpatial(),
+                                                expandFrom = Alignment.Bottom,
+                                            ),
+                                            exit = fadeOut(ExpressiveMotion.fastEffects()) + shrinkVertically(
+                                                animationSpec = ExpressiveMotion.fastEffects(),
+                                                shrinkTowards = Alignment.Bottom,
+                                            ),
+                                        ) {
+                                            val menuItems = listOf(
+                                                ColoredFabItem(
+                                                    label = "Note",
+                                                    icon = Icons.Rounded.Description,
+                                                    startColor = Color(0xFF0A6048),
+                                                    endColor = Color(0xFF2E8540),
+                                                    onClick = {
+                                                        fabMenuExpanded = false; editingItem = null; prefillScan = null; prefillPassword = null
+                                                        editorDefaultType = ItemType.NOTE; editorOpen = true
+                                                    },
+                                                ),
+                                                ColoredFabItem(
+                                                    label = "Key",
+                                                    icon = Icons.Rounded.Key,
+                                                    startColor = Color(0xFFA84705),
+                                                    endColor = Color(0xFFC96F0A),
+                                                    onClick = {
+                                                        fabMenuExpanded = false; editingItem = null; prefillScan = null; prefillPassword = null
+                                                        editorDefaultType = ItemType.KEY; editorOpen = true
+                                                    },
+                                                ),
+                                                ColoredFabItem(
+                                                    label = "2FA code",
+                                                    icon = Icons.Rounded.LockClock,
+                                                    startColor = Color(0xFF0A6048),
+                                                    endColor = Color(0xFF0E88A8),
+                                                    onClick = {
+                                                        fabMenuExpanded = false
+                                                        totpPrefillSite = ""
+                                                        totpPrefillAccount = ""
+                                                        totpPrefillSecret = ""
+                                                        showAddTotpDialog = true
+                                                    },
+                                                ),
+                                                ColoredFabItem(
+                                                    label = "PIN",
+                                                    icon = Icons.Rounded.Pin,
+                                                    startColor = Color(0xFF212D7D),
+                                                    endColor = Color(0xFF0E88A8),
+                                                    onClick = {
+                                                        fabMenuExpanded = false; editingItem = null; prefillScan = null; prefillPassword = null
+                                                        editorDefaultType = ItemType.PIN; editorOpen = true
+                                                    },
+                                                ),
+                                                ColoredFabItem(
+                                                    label = "Login",
+                                                    icon = Icons.Rounded.Person,
+                                                    startColor = Color(0xFF4536B8),
+                                                    endColor = Color(0xFF8F3BAD),
+                                                    onClick = {
+                                                        fabMenuExpanded = false; editingItem = null; prefillScan = null; prefillPassword = null
+                                                        editorDefaultType = ItemType.LOGIN; editorOpen = true
+                                                    },
+                                                ),
+                                                ColoredFabItem(
+                                                    label = "Card",
+                                                    icon = Icons.Rounded.CreditCard,
+                                                    startColor = Color(0xFF12429E),
+                                                    endColor = Color(0xFF0E88A8),
+                                                    onClick = {
+                                                        fabMenuExpanded = false; editingItem = null; prefillScan = null; prefillPassword = null
+                                                        editorDefaultType = ItemType.CARD; editorOpen = true
+                                                    },
+                                                ),
+                                                ColoredFabItem(
+                                                    label = "Scan card",
+                                                    icon = Icons.Rounded.CameraAlt,
+                                                    startColor = Color(0xFF961D59),
+                                                    endColor = Color(0xFFD95843),
+                                                    onClick = {
+                                                        fabMenuExpanded = false; editingItem = null; returnToEditorOnScanCancel = false
+                                                        scannerOpen = true
+                                                    },
+                                                ),
+                                            )
+                                            Column(
+                                                horizontalAlignment = Alignment.End,
+                                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                                            ) {
+                                                menuItems.forEachIndexed { idx, entry ->
+                                                    val staggerMs = ((menuItems.lastIndex - idx) * 26L)
+                                                    ColoredFabMenuPill(item = entry, staggerDelayMs = staggerMs)
+                                                }
                                             }
-                                            activeTab = tab
-                                            fabMenuExpanded = false
-                                        },
-                                    )
-                                    ExpressiveDockFab(
-                                        expanded = fabMenuExpanded,
-                                        onToggle = {
-                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                            fabMenuExpanded = !fabMenuExpanded
-                                        },
-                                    )
+                                        }
+
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        ) {
+                                            FloatingNavToolbar(
+                                                activeTab = activeTab,
+                                                onSelectTab = { tab ->
+                                                    if (activeTab != tab) {
+                                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                        searchQuery = ""
+                                                        auditFilterIds = null
+                                                    }
+                                                    activeTab = tab
+                                                    fabMenuExpanded = false
+                                                },
+                                                modifier = Modifier.weight(1f),
+                                            )
+                                            ExpressiveDockFab(
+                                                expanded = fabMenuExpanded,
+                                                onToggle = {
+                                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    fabMenuExpanded = !fabMenuExpanded
+                                                },
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
                     }
+
+                    if (showAddTotpDialog) {
+                        AddTotpDialog(
+                            initialSite = totpPrefillSite,
+                            initialAccount = totpPrefillAccount,
+                            initialSecret = totpPrefillSecret,
+                            blockScreenshots = ui.prefs.blockScreenshots,
+                            onPeekChanged = vm::onPeekChanged,
+                            onSave = { newItem ->
+                                vm.saveItem(newItem)
+                                showAddTotpDialog = false
+                                activeTab = SecureTab.TWO_FA
+                            },
+                            onDismiss = { showAddTotpDialog = false },
+                        )
                     }
 
                     if (offerBioAfterCreate) {
@@ -1062,11 +1309,51 @@ fun SecureVaultApp(
                                     }
                                     AuthDialogKind.ENCRYPTED_EXPORT_PASS -> vm.prepareEncryptedExport(first) { fmt ->
                                         authDialog = null
-                                        runCatching { exportLauncher.launch("vellum-${LocalDate.now()}.${fmt.extension}") }
-                                            .onFailure {
-                                                vm.consumeStagedExport()?.first?.let { b -> Arrays.fill(b, 0.toByte()) }
-                                                vm.clipboard.showToast("Export unavailable", "No document saver found.")
+                                        val fileName = "vellum-${LocalDate.now()}.${fmt.extension}"
+                                        when (pendingEncryptedAction) {
+                                            EncryptedExportAction.SAVE_LOCAL -> {
+                                                runCatching { exportLauncher.launch(fileName) }
+                                                    .onFailure {
+                                                        vm.consumeStagedExport()?.first?.let { b -> Arrays.fill(b, 0.toByte()) }
+                                                        vm.clipboard.showToast("Export unavailable", "No document saver found.")
+                                                    }
                                             }
+                                            EncryptedExportAction.SAVE_GOOGLE_DRIVE -> {
+                                                vm.clipboard.showToast(
+                                                    "Choose Google Drive",
+                                                    "Open the menu in the save picker and select Drive.",
+                                                    durationMs = 3400L,
+                                                )
+                                                runCatching { exportLauncher.launch(fileName) }
+                                                    .onFailure {
+                                                        vm.consumeStagedExport()?.first?.let { b -> Arrays.fill(b, 0.toByte()) }
+                                                        vm.clipboard.showToast("Export unavailable", "No document saver found.")
+                                                    }
+                                            }
+                                            EncryptedExportAction.SHARE_GOOGLE_DRIVE -> {
+                                                scope.launch(Dispatchers.IO) {
+                                                    val file = vm.writeStagedEncryptedShareFile(fileName)
+                                                    withContext(Dispatchers.Main) {
+                                                        if (file == null) {
+                                                            vm.clipboard.showToast("Share failed", "Could not stage encrypted backup.")
+                                                            return@withContext
+                                                        }
+                                                        val ok = launchEncryptedDriveShare(context, file)
+                                                        if (ok) {
+                                                            vm.suppressNextAutoLockForSaf()
+                                                            vm.clipboard.showToast(
+                                                                "Encrypted backup ready",
+                                                                "Confirm saving inside Google Drive.",
+                                                                durationMs = 3200L,
+                                                            )
+                                                        } else {
+                                                            scope.launch(Dispatchers.IO) { vm.wipeExportCache(maxAgeMs = 0L) }
+                                                            vm.clipboard.showToast("Share unavailable", "No Drive or share app found.")
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
                                     }
                                     AuthDialogKind.PLAIN_EXPORT_REAUTH -> vm.verifyAndPreparePlainExport(pendingExportFormat, first) { fmt ->
                                         authDialog = null
@@ -1103,6 +1390,182 @@ fun SecureVaultApp(
     }
 }
 
+private fun launchEncryptedDriveShare(context: Context, file: java.io.File): Boolean {
+    return runCatching {
+        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+        val baseIntent = Intent(Intent.ACTION_SEND).apply {
+            type = "application/json"
+            putExtra(Intent.EXTRA_STREAM, uri)
+            putExtra(Intent.EXTRA_TITLE, file.name)
+            putExtra(Intent.EXTRA_SUBJECT, "Vellum Encrypted Backup")
+            clipData = ClipData.newRawUri(file.name, uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        val drivePkg = "com.google.android.apps.docs"
+        val hasDrive = runCatching {
+            context.packageManager.getPackageInfo(drivePkg, 0)
+            true
+        }.getOrDefault(false)
+        if (hasDrive) {
+            baseIntent.setPackage(drivePkg)
+            context.startActivity(baseIntent)
+        } else {
+            context.startActivity(Intent.createChooser(baseIntent, "Save encrypted backup to…"))
+        }
+        true
+    }.getOrDefault(false)
+}
+
+@Composable
+private fun VaultTopBar(
+    title: String,
+    subtitle: String,
+    securityIssueCount: Int,
+    backupOverdue: Boolean,
+    onOpenBackup: () -> Unit,
+    onOpenSecurity: () -> Unit,
+    onLockNow: () -> Unit,
+) {
+    val cs = MaterialTheme.colorScheme
+    val extras = LocalVaultExtraColors.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 16.dp, end = 10.dp, top = 10.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Row(
+            modifier = Modifier.weight(1f),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            VellumAppIcon(size = 40.dp, cornerRadius = 13.dp, contentDescription = "Vellum")
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = cs.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = cs.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+
+        // Tonal action cluster putting Backup, Security & Lock right on the top bar
+        Surface(
+            shape = CircleShape,
+            color = extras.cardSurface.copy(alpha = if (extras.isDark) 0.80f else 0.90f),
+            tonalElevation = 2.dp,
+            shadowElevation = if (extras.isDark) 0.dp else 2.dp,
+            border = BorderStroke(1.dp, cs.outlineVariant.copy(alpha = 0.28f)),
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton(onClick = onOpenBackup, modifier = Modifier.size(48.dp)) {
+                    BadgedBox(
+                        badge = {
+                            if (backupOverdue) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(8.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(0xFFD97706)),
+                                )
+                            }
+                        },
+                    ) {
+                        Icon(
+                            Icons.Rounded.CloudUpload,
+                            contentDescription = "Backup & Google Drive",
+                            tint = Color(0xFF0E88A8),
+                            modifier = Modifier.size(21.dp),
+                        )
+                    }
+                }
+                IconButton(onClick = onOpenSecurity, modifier = Modifier.size(48.dp)) {
+                    if (securityIssueCount > 0) {
+                        BadgedBox(badge = { Badge { Text(securityIssueCount.toString()) } }) {
+                            Icon(
+                                Icons.Rounded.VerifiedUser,
+                                contentDescription = "Security & Settings",
+                                tint = Color(0xFF0A6048),
+                                modifier = Modifier.size(21.dp),
+                            )
+                        }
+                    } else {
+                        Icon(
+                            Icons.Rounded.VerifiedUser,
+                            contentDescription = "Security & Settings",
+                            tint = if (extras.isDark) Color(0xFF6AE0BC) else Color(0xFF0A6048),
+                            modifier = Modifier.size(21.dp),
+                        )
+                    }
+                }
+                IconButton(onClick = onLockNow, modifier = Modifier.size(48.dp)) {
+                    Icon(
+                        Icons.Rounded.Lock,
+                        contentDescription = "Lock Vellum",
+                        tint = cs.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun VaultSubPageTopBar(
+    title: String,
+    subtitle: String,
+    onBack: () -> Unit,
+    onLockNow: () -> Unit,
+) {
+    val cs = MaterialTheme.colorScheme
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        FilledTonalIconButton(onClick = onBack, modifier = Modifier.size(48.dp)) {
+            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+        }
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.ExtraBold,
+                color = cs.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.labelSmall,
+                color = cs.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        FilledTonalIconButton(onClick = onLockNow, modifier = Modifier.size(48.dp)) {
+            Icon(Icons.Rounded.Lock, contentDescription = "Lock Vellum")
+        }
+    }
+}
+
 private data class ColoredFabItem(
     val label: String,
     val icon: ImageVector,
@@ -1111,15 +1574,16 @@ private data class ColoredFabItem(
     val onClick: () -> Unit,
 )
 
-/** Material 3 Expressive floating pill toolbar where each destination shines with its own joyful accent. */
+/** Material 3 Expressive expandable floating navigation dock: active tab expands into a gradient capsule with label. */
 @Composable
 private fun FloatingNavToolbar(
     activeTab: SecureTab,
-    securityIssueCount: Int,
     onSelectTab: (SecureTab) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val cs = MaterialTheme.colorScheme
     Surface(
+        modifier = modifier,
         shape = CircleShape,
         color = cs.surfaceContainerHigh,
         tonalElevation = 4.dp,
@@ -1128,18 +1592,19 @@ private fun FloatingNavToolbar(
     ) {
         Row(
             modifier = Modifier
-                .height(64.dp)
-                .padding(horizontal = 8.dp),
+                .fillMaxWidth()
+                .height(62.dp)
+                .padding(horizontal = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             SecureTab.entries.forEach { tab ->
                 val isSelected = activeTab == tab
                 val (tabStart, tabEnd) = when (tab) {
-                    SecureTab.VAULT -> Color(0xFF005F78) to Color(0xFF0E88A8)
-                    SecureTab.GENERATOR -> Color(0xFF4536B8) to Color(0xFFC23676)
-                    SecureTab.SECURITY -> Color(0xFF0A6048) to Color(0xFF13866B)
-                    SecureTab.BACKUP -> Color(0xFFB52F45) to Color(0xFFC96F0A)
+                    SecureTab.CARDS -> Color(0xFF12429E) to Color(0xFF0E88A8)
+                    SecureTab.PIN_PASS -> Color(0xFF4536B8) to Color(0xFFC23676)
+                    SecureTab.TWO_FA -> Color(0xFF0A6048) to Color(0xFF0E88A8)
+                    SecureTab.MORE -> Color(0xFFA84705) to Color(0xFFC96F0A)
                 }
                 val interaction = remember { MutableInteractionSource() }
                 val pressed by interaction.collectIsPressedAsState()
@@ -1150,18 +1615,19 @@ private fun FloatingNavToolbar(
                 )
                 val scale by animateFloatAsState(
                     when {
-                        pressed -> 0.88f
-                        isSelected -> 1.04f
+                        pressed -> 0.90f
+                        isSelected -> 1.02f
                         else -> 1f
                     },
                     ExpressiveMotion.fastSpatial(),
                     label = "ftScale_${tab.name}",
                 )
 
-                Box(
+                Row(
                     modifier = Modifier
-                        .size(48.dp)
+                        .height(46.dp)
                         .scale(scale)
+                        .animateContentSize(ExpressiveMotion.fastSpatial())
                         .clip(CircleShape)
                         .then(
                             if (isSelected) {
@@ -1176,27 +1642,29 @@ private fun FloatingNavToolbar(
                             role = Role.Tab,
                             onClick = { onSelectTab(tab) },
                         )
+                        .padding(horizontal = if (isSelected) 12.dp else 12.dp)
                         .semantics {
                             selected = isSelected
                             contentDescription = tab.label
                         },
-                    contentAlignment = Alignment.Center,
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
                 ) {
-                    if (tab == SecureTab.SECURITY && securityIssueCount > 0) {
-                        BadgedBox(badge = { Badge { Text(securityIssueCount.toString()) } }) {
-                            Icon(
-                                imageVector = if (isSelected) tab.selectedIcon else tab.unselectedIcon,
-                                contentDescription = null,
-                                tint = fg,
-                                modifier = Modifier.size(22.dp),
-                            )
-                        }
-                    } else {
-                        Icon(
-                            imageVector = if (isSelected) tab.selectedIcon else tab.unselectedIcon,
-                            contentDescription = null,
-                            tint = fg,
-                            modifier = Modifier.size(22.dp),
+                    Icon(
+                        imageVector = if (isSelected) tab.selectedIcon else tab.unselectedIcon,
+                        contentDescription = null,
+                        tint = fg,
+                        modifier = Modifier.size(20.dp),
+                    )
+                    if (isSelected) {
+                        Text(
+                            text = tab.label,
+                            color = Color.White,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
@@ -1217,7 +1685,7 @@ private fun ExpressiveDockFab(
         when {
             pressed -> 16.dp
             expanded -> 18.dp
-            else -> 32.dp
+            else -> 28.dp
         },
         ExpressiveMotion.fastSpatial(),
         label = "dockFabCorner",
@@ -1229,7 +1697,7 @@ private fun ExpressiveDockFab(
 
     Box(
         modifier = Modifier
-            .size(60.dp)
+            .size(56.dp)
             .scale(scale)
             .graphicsLayer {
                 shadowElevation = 8.dp.toPx()

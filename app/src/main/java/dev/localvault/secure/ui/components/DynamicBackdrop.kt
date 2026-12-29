@@ -41,6 +41,8 @@ enum class AuroraMood {
     CARDS,
     PINS,
     LOGINS,
+    TWO_FA,
+    MORE,
     KEYS,
     NOTES,
     PINNED,
@@ -63,6 +65,8 @@ private fun moodPalette(mood: AuroraMood): AuroraPalette = when (mood) {
     AuroraMood.CARDS -> AuroraPalette(Color(0xFF2567D1), Color(0xFF19A7CE), Color(0xFF5CE1E6), Color(0xFF3E4EB0))
     AuroraMood.PINS -> AuroraPalette(Color(0xFF3E4EB0), Color(0xFF0E88A8), Color(0xFF6B5CE0), Color(0xFF5CE1E6))
     AuroraMood.LOGINS -> AuroraPalette(Color(0xFF6B5CE0), Color(0xFFC23676), Color(0xFF8F3BAD), Color(0xFF19A7CE))
+    AuroraMood.TWO_FA -> AuroraPalette(Color(0xFF0A8767), Color(0xFF19A7CE), Color(0xFF2CB58B), Color(0xFF3E4EB0))
+    AuroraMood.MORE -> AuroraPalette(Color(0xFFD96B16), Color(0xFF6B5CE0), Color(0xFF2CB58B), Color(0xFFF2992E))
     AuroraMood.KEYS -> AuroraPalette(Color(0xFFD96B16), Color(0xFFF2992E), Color(0xFFC95134), Color(0xFFF7BC65))
     AuroraMood.NOTES -> AuroraPalette(Color(0xFF13866B), Color(0xFF2E8540), Color(0xFF2CB58B), Color(0xFF19A7CE))
     AuroraMood.PINNED -> AuroraPalette(Color(0xFFD95843), Color(0xFFC23676), Color(0xFFF2992E), Color(0xFF6B5CE0))
