@@ -386,8 +386,17 @@ fun TotpLiveChip(secret: String, onGradient: Boolean = false, onCopyCode: (Strin
                 )
             }
         }
+        val formattedTotp = rememberScrambleText(
+            target = TotpGenerator.formatCode(totp.code),
+            revealed = true,
+            maskedText = "",
+            charset = ScrambleCharset.DIGITS,
+            durationMs = 340,
+            triggerKey = totp.code,
+            scrambleOnFirstMount = false,
+        )
         Text(
-            text = TotpGenerator.formatCode(totp.code),
+            text = formattedTotp,
             fontFamily = FontFamily.Monospace,
             fontWeight = FontWeight.ExtraBold,
             fontSize = 12.5.sp,

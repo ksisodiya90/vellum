@@ -105,6 +105,8 @@ import dev.localvault.secure.ui.components.CardTierPill
 import dev.localvault.secure.ui.components.ClipboardCountdownPill
 import dev.localvault.secure.ui.components.InlineCopyChip
 import dev.localvault.secure.ui.components.MorphCopyIconButton
+import dev.localvault.secure.ui.components.ScrambleCharset
+import dev.localvault.secure.ui.components.rememberScrambleText
 import dev.localvault.secure.ui.components.TotpLiveChip
 import dev.localvault.secure.ui.components.VellumAppIcon
 import dev.localvault.secure.ui.components.VibrantIconTile
@@ -1172,11 +1174,16 @@ internal fun CreditCardGradientTile(
     }
     val digits = CardHelpers.digitsOnly(item.number)
     val last4 = item.last4.ifBlank { digits.takeLast(4) }
-    val displayNumber = when {
-        peekNumber && digits.isNotEmpty() -> CardHelpers.formatCardFours(digits)
-        last4.isNotBlank() -> "••••  ••••  ••••  $last4"
-        else -> "••••  ••••  ••••  ••••"
-    }
+    val maskedCardNumber = if (last4.isNotBlank()) "••••  ••••  ••••  $last4" else "••••  ••••  ••••  ••••"
+    val fullCardFormatted = if (digits.isNotEmpty()) CardHelpers.formatCardFours(digits) else maskedCardNumber
+    val displayNumber = rememberScrambleText(
+        target = fullCardFormatted,
+        revealed = peekNumber && digits.isNotEmpty(),
+        maskedText = maskedCardNumber,
+        charset = ScrambleCharset.DIGITS,
+        durationMs = 460,
+        triggerKey = peekNumber,
+    )
     val primaryVal = if (item.number.isNotBlank()) CardHelpers.formatCardFours(item.number) else item.last4
     val primaryLabel = if (item.number.isNotBlank()) "Card number" else "Last 4 digits"
 
@@ -1434,9 +1441,17 @@ private fun ProtectedSecretChip(
                     tint = Color(0xFF06391C),
                     modifier = Modifier.size(13.dp),
                 )
+                val scrambledSecret = rememberScrambleText(
+                    target = secret,
+                    revealed = true,
+                    maskedText = if (hint == "CVV") "•••" else "••••",
+                    charset = ScrambleCharset.DIGITS,
+                    durationMs = 340,
+                    triggerKey = deadlineElapsedMs,
+                )
                 Text(hint, color = Color(0xFF0A552A), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                 Text(
-                    secret,
+                    scrambledSecret,
                     color = Color(0xFF06391C),
                     fontSize = 13.sp,
                     fontWeight = FontWeight.ExtraBold,
@@ -1571,6 +1586,14 @@ internal fun PinGradientCard(
             }
 
             if (isRevealed) {
+                val scrambledPin = rememberScrambleText(
+                    target = revealedDigits,
+                    revealed = true,
+                    maskedText = maskedDigits,
+                    charset = ScrambleCharset.DIGITS,
+                    durationMs = 380,
+                    triggerKey = deadline,
+                )
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1585,7 +1608,7 @@ internal fun PinGradientCard(
                 ) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            text = revealedDigits,
+                            text = scrambledPin,
                             color = Color(0xFF06391C),
                             fontFamily = FontFamily.Monospace,
                             fontWeight = FontWeight.ExtraBold,
@@ -1655,6 +1678,31 @@ internal fun LoginGradientCard(
         item.username.isNotEmpty() -> "Username"
         else -> "URL"
     }
+    var peekPassword by remember(item.id) { mutableStateOf(false) }
+    var peekDeadlineMs by remember(item.id) { mutableStateOf(0L) }
+    var peekNowMs by remember(item.id) { mutableStateOf(0L) }
+    androidx.compose.runtime.LaunchedEffect(peekPassword, peekDeadlineMs) {
+        if (!peekPassword) return@LaunchedEffect
+        while (true) {
+            val cur = SystemClock.elapsedRealtime()
+            peekNowMs = cur
+            if (cur >= peekDeadlineMs) {
+                peekPassword = false
+                break
+            }
+            delay(400L)
+        }
+    }
+    if (peekPassword) {
+        val lcOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+        androidx.compose.runtime.DisposableEffect(lcOwner) {
+            val obs = androidx.lifecycle.LifecycleEventObserver { _, ev ->
+                if (ev == androidx.lifecycle.Lifecycle.Event.ON_PAUSE) peekPassword = false
+            }
+            lcOwner.lifecycle.addObserver(obs)
+            onDispose { lcOwner.lifecycle.removeObserver(obs) }
+        }
+    }
 
     Box(
         modifier = Modifier
@@ -1684,7 +1732,82 @@ internal fun LoginGradientCard(
                         Text(host, style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.86f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
+                if (item.password.isNotEmpty()) {
+                    Box(
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.20f))
+                            .clickable {
+                                if (peekPassword) {
+                                    peekPassword = false
+                                } else {
+                                    val now = SystemClock.elapsedRealtime()
+                                    peekNowMs = now
+                                    peekDeadlineMs = now + 20_000L
+                                    peekPassword = true
+                                }
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            if (peekPassword) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                            contentDescription = if (peekPassword) "Hide password" else "Show password",
+                            tint = Color.White,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
                 MorphCopyIconButton("Copy $primaryLabel", onCopy = { onCopy(primaryVal, primaryLabel) }, onGradient = true)
+            }
+
+            if (peekPassword && item.password.isNotEmpty()) {
+                val remSec = ((peekDeadlineMs - peekNowMs).coerceAtLeast(0L) + 999L) / 1000L
+                val frac = ((peekDeadlineMs - peekNowMs).coerceAtLeast(0L) / 20_000f).coerceIn(0f, 1f)
+                val scrambledPw = rememberScrambleText(
+                    target = item.password,
+                    revealed = true,
+                    maskedText = "••••••",
+                    charset = ScrambleCharset.PASSWORD,
+                    durationMs = if (item.password.length > 14) 480 else 380,
+                    triggerKey = peekDeadlineMs,
+                )
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(end = 8.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Color(0xFFD6FBE2))
+                        .clickable { onCopy(item.password, "Password") }
+                        .padding(horizontal = 12.dp, vertical = 9.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = scrambledPw,
+                            color = Color(0xFF06391C),
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 14.sp,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f).padding(end = 8.dp),
+                        )
+                        Text(
+                            text = "${remSec.coerceAtLeast(1L)}s",
+                            color = Color(0xFF0A552A),
+                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                    Box(modifier = Modifier.fillMaxWidth().height(3.dp).clip(CircleShape).background(Color(0xFF06391C).copy(alpha = 0.14f))) {
+                        Box(modifier = Modifier.fillMaxWidth(frac).height(3.dp).clip(CircleShape).background(Color(0xFF0A6048)))
+                    }
+                }
             }
 
             FlowRow(

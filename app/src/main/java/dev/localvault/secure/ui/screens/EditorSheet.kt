@@ -623,7 +623,12 @@ fun EditorSheet(
                                         supportingText = if (hasSavedCvv) {
                                             { Text(if (cvvLocked) "Locked · tap lock" else "Unlocked (20s)", style = MaterialTheme.typography.labelSmall) }
                                         } else null,
-                                        visualTransformation = if (!cvvLocked && (hasSavedCvv || showNewCvv)) VisualTransformation.None else PasswordVisualTransformation(),
+                                        visualTransformation = dev.localvault.secure.ui.components.rememberSecretFieldTransformation(
+                                            revealed = !cvvLocked && (hasSavedCvv || showNewCvv),
+                                            charset = dev.localvault.secure.ui.components.ScrambleCharset.DIGITS,
+                                            durationMs = 320,
+                                            triggerKey = if (hasSavedCvv) revealedSecrets[cvvKey] else showNewCvv,
+                                        ),
                                         trailingIcon = {
                                             if (cvvLocked) {
                                                 IconButton(onClick = { onRequestReveal(cvvKey, "${cardNickname.ifBlank { "Card" }} · CVV") }) {
@@ -654,7 +659,12 @@ fun EditorSheet(
                                         supportingText = if (hasSavedCardPin) {
                                             { Text(if (cardPinLocked) "Locked · tap lock" else "Unlocked (20s)", style = MaterialTheme.typography.labelSmall) }
                                         } else null,
-                                        visualTransformation = if (!cardPinLocked && (hasSavedCardPin || showNewCardPin)) VisualTransformation.None else PasswordVisualTransformation(),
+                                        visualTransformation = dev.localvault.secure.ui.components.rememberSecretFieldTransformation(
+                                            revealed = !cardPinLocked && (hasSavedCardPin || showNewCardPin),
+                                            charset = dev.localvault.secure.ui.components.ScrambleCharset.DIGITS,
+                                            durationMs = 320,
+                                            triggerKey = if (hasSavedCardPin) revealedSecrets[pinKey] else showNewCardPin,
+                                        ),
                                         trailingIcon = {
                                             if (cardPinLocked) {
                                                 IconButton(onClick = { onRequestReveal(pinKey, "${cardNickname.ifBlank { "Card" }} · Card PIN") }) {
@@ -777,7 +787,12 @@ fun EditorSheet(
                                     value = loginPassword,
                                     onValueChange = { loginPassword = it; dirty = true },
                                     label = { Text("Password") },
-                                    visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
+                                    visualTransformation = dev.localvault.secure.ui.components.rememberSecretFieldTransformation(
+                                        revealed = showPassword,
+                                        charset = dev.localvault.secure.ui.components.ScrambleCharset.PASSWORD,
+                                        durationMs = 340,
+                                        triggerKey = showPassword,
+                                    ),
                                     trailingIcon = {
                                         IconButton(onClick = { showPassword = !showPassword }) {
                                             Icon(if (showPassword) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility, contentDescription = "Toggle password")
@@ -811,7 +826,12 @@ fun EditorSheet(
                                     onValueChange = { loginTotp = it; dirty = true },
                                     label = { Text("2FA / TOTP secret (optional)") },
                                     placeholder = { Text("Base32 key or otpauth:// URI") },
-                                    visualTransformation = if (showTotp) VisualTransformation.None else PasswordVisualTransformation(),
+                                    visualTransformation = dev.localvault.secure.ui.components.rememberSecretFieldTransformation(
+                                        revealed = showTotp,
+                                        charset = dev.localvault.secure.ui.components.ScrambleCharset.PASSWORD,
+                                        durationMs = 320,
+                                        triggerKey = showTotp,
+                                    ),
                                     trailingIcon = {
                                         IconButton(onClick = { showTotp = !showTotp }) {
                                             Icon(if (showTotp) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility, contentDescription = "Toggle 2FA secret")
@@ -859,7 +879,15 @@ fun EditorSheet(
                                                             horizontalArrangement = Arrangement.SpaceBetween,
                                                             verticalAlignment = Alignment.CenterVertically,
                                                         ) {
-                                                            Text(if (shown) oldPw else "••••••••••••", fontFamily = FontFamily.Monospace, fontSize = 12.5.sp, modifier = Modifier.weight(1f), maxLines = 1)
+                                                            val shownHistoryText = dev.localvault.secure.ui.components.rememberScrambleText(
+                                                                target = oldPw,
+                                                                revealed = shown,
+                                                                maskedText = "••••••••••••",
+                                                                charset = dev.localvault.secure.ui.components.ScrambleCharset.PASSWORD,
+                                                                durationMs = 340,
+                                                                triggerKey = shown,
+                                                            )
+                                                            Text(shownHistoryText, fontFamily = FontFamily.Monospace, fontSize = 12.5.sp, modifier = Modifier.weight(1f), maxLines = 1)
                                                             IconButton(onClick = { revealedHistoryIdx = if (shown) null else idx }) {
                                                                 Icon(if (shown) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility, contentDescription = "Toggle history entry", modifier = Modifier.size(18.dp))
                                                             }
@@ -938,7 +966,12 @@ fun EditorSheet(
                                         }
                                         Text(msg, style = MaterialTheme.typography.bodySmall)
                                     },
-                                    visualTransformation = if (!standalonePinLocked && (hasSavedStandalonePin || showNewPinValue)) VisualTransformation.None else PasswordVisualTransformation(),
+                                    visualTransformation = dev.localvault.secure.ui.components.rememberSecretFieldTransformation(
+                                        revealed = !standalonePinLocked && (hasSavedStandalonePin || showNewPinValue),
+                                        charset = dev.localvault.secure.ui.components.ScrambleCharset.DIGITS,
+                                        durationMs = 340,
+                                        triggerKey = if (hasSavedStandalonePin) revealedSecrets[pinKey] else showNewPinValue,
+                                    ),
                                     trailingIcon = {
                                         if (standalonePinLocked) {
                                             IconButton(onClick = { onRequestReveal(pinKey, "${pinLabel.ifBlank { "PIN" }} · PIN") }) {
@@ -980,7 +1013,12 @@ fun EditorSheet(
                                     value = keyValue,
                                     onValueChange = { keyValue = it; dirty = true },
                                     label = { Text("Value") },
-                                    visualTransformation = if (showKeyValue) VisualTransformation.None else PasswordVisualTransformation(),
+                                    visualTransformation = dev.localvault.secure.ui.components.rememberSecretFieldTransformation(
+                                        revealed = showKeyValue,
+                                        charset = dev.localvault.secure.ui.components.ScrambleCharset.PASSWORD,
+                                        durationMs = 360,
+                                        triggerKey = showKeyValue,
+                                    ),
                                     trailingIcon = {
                                         IconButton(onClick = { showKeyValue = !showKeyValue }) {
                                             Icon(if (showKeyValue) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility, contentDescription = "Toggle key visibility")

@@ -843,12 +843,18 @@ private fun AutofillUnlockScreen(
 
             Surface(shape = RoundedCornerShape(24.dp), color = extras.cardSurface, modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    val afPassTransform = dev.localvault.secure.ui.components.rememberSecretFieldTransformation(
+                        revealed = showPass,
+                        charset = dev.localvault.secure.ui.components.ScrambleCharset.PASSWORD,
+                        durationMs = 300,
+                        triggerKey = showPass,
+                    )
                     OutlinedTextField(
                         value = pass,
                         onValueChange = { pass = it; onClearError() },
                         label = { Text("Master passphrase") },
                         enabled = !busy && !lockedOut,
-                        visualTransformation = if (showPass) VisualTransformation.None else PasswordVisualTransformation(),
+                        visualTransformation = afPassTransform,
                         trailingIcon = {
                             IconButton(onClick = { showPass = !showPass }) {
                                 Icon(if (showPass) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility, contentDescription = "Toggle visibility")

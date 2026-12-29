@@ -1372,7 +1372,7 @@ private fun PassphraseActionDialog(
                             }
                         )
                     },
-                    visualTransformation = if (showPass) VisualTransformation.None else PasswordVisualTransformation(),
+                    visualTransformation = dev.localvault.secure.ui.components.rememberSecretFieldTransformation(revealed = showPass, charset = dev.localvault.secure.ui.components.ScrambleCharset.PASSWORD, durationMs = 300, triggerKey = showPass),
                     trailingIcon = {
                         IconButton(onClick = { showPass = !showPass }) { Icon(if (showPass) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility, contentDescription = "Toggle visibility") }
                     },
@@ -1388,7 +1388,7 @@ private fun PassphraseActionDialog(
                         value = second,
                         onValueChange = { second = it; localError = null },
                         label = { Text("New passphrase") },
-                        visualTransformation = if (showPass) VisualTransformation.None else PasswordVisualTransformation(),
+                        visualTransformation = dev.localvault.secure.ui.components.rememberSecretFieldTransformation(revealed = showPass, charset = dev.localvault.secure.ui.components.ScrambleCharset.PASSWORD, durationMs = 300, triggerKey = showPass),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false, imeAction = ImeAction.Next),
                         singleLine = true,
                         shape = RoundedCornerShape(16.dp),
@@ -1402,7 +1402,7 @@ private fun PassphraseActionDialog(
                         onValueChange = { confirm = it; localError = null },
                         label = { Text("Confirm passphrase") },
                         isError = confirm.isNotEmpty() && confirm != (if (kind == AuthDialogKind.CHANGE_MASTER_PASS) second else first),
-                        visualTransformation = if (showPass) VisualTransformation.None else PasswordVisualTransformation(),
+                        visualTransformation = dev.localvault.secure.ui.components.rememberSecretFieldTransformation(revealed = showPass, charset = dev.localvault.secure.ui.components.ScrambleCharset.PASSWORD, durationMs = 300, triggerKey = showPass),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false, imeAction = ImeAction.Done),
                         keyboardActions = KeyboardActions(onDone = { if (!busy) submit() }),
                         singleLine = true,
@@ -1544,7 +1544,7 @@ private fun StepUpAuthDialog(
                         onValueChange = { passInput = it; localError = null; onClearError() },
                         enabled = !busy,
                         label = { Text("Master passphrase") },
-                        visualTransformation = if (showPass) VisualTransformation.None else PasswordVisualTransformation(),
+                        visualTransformation = dev.localvault.secure.ui.components.rememberSecretFieldTransformation(revealed = showPass, charset = dev.localvault.secure.ui.components.ScrambleCharset.PASSWORD, durationMs = 300, triggerKey = showPass),
                         trailingIcon = {
                             IconButton(onClick = { showPass = !showPass }) {
                                 Icon(if (showPass) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility, contentDescription = "Toggle visibility")

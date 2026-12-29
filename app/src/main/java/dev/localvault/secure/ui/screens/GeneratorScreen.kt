@@ -158,18 +158,6 @@ fun GeneratorScreen(
         value = buildValue()
     }
 
-    val coloredValue = remember(value) {
-        buildAnnotatedString {
-            for (c in value) {
-                when {
-                    c.isDigit() -> withStyle(SpanStyle(color = Color(0xFFFFE082), fontWeight = FontWeight.ExtraBold)) { append(c) }
-                    !c.isLetter() -> withStyle(SpanStyle(color = Color(0xFF9EF7D7), fontWeight = FontWeight.ExtraBold)) { append(c) }
-                    else -> withStyle(SpanStyle(color = Color.White)) { append(c) }
-                }
-            }
-        }
-    }
-
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 148.dp),
@@ -233,21 +221,39 @@ fun GeneratorScreen(
                         )
                     }
 
-                    AnimatedContent(
-                        targetState = coloredValue,
-                        transitionSpec = { fadeIn(ExpressiveMotion.fastEffects()) togetherWith fadeOut(ExpressiveMotion.fastEffects()) },
-                        label = "genVal",
-                    ) { txt ->
-                        Text(
-                            text = txt,
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = if (value.length > 28) 18.sp else 22.sp,
-                            lineHeight = 30.sp,
-                            letterSpacing = 0.8.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
+                    val genCharset = if (mode == GeneratorMode.PIN) {
+                        dev.localvault.secure.ui.components.ScrambleCharset.DIGITS
+                    } else {
+                        dev.localvault.secure.ui.components.ScrambleCharset.PASSWORD
                     }
+                    val scrambledOutput = dev.localvault.secure.ui.components.rememberScrambleText(
+                        target = value,
+                        revealed = true,
+                        maskedText = "",
+                        charset = genCharset,
+                        durationMs = if (value.length > 24) 400 else 320,
+                        triggerKey = "$mode:$diceSpins:$value",
+                    )
+                    val displayColored = remember(scrambledOutput) {
+                        buildAnnotatedString {
+                            for (c in scrambledOutput) {
+                                when {
+                                    c.isDigit() -> withStyle(SpanStyle(color = Color(0xFFFFE082), fontWeight = FontWeight.ExtraBold)) { append(c) }
+                                    !c.isLetter() -> withStyle(SpanStyle(color = Color(0xFF9EF7D7), fontWeight = FontWeight.ExtraBold)) { append(c) }
+                                    else -> withStyle(SpanStyle(color = Color.White)) { append(c) }
+                                }
+                            }
+                        }
+                    }
+                    Text(
+                        text = displayColored,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = if (value.length > 28) 18.sp else 22.sp,
+                        lineHeight = 30.sp,
+                        letterSpacing = 0.8.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
 
                     // Frosted 4-bar strength indicator
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {

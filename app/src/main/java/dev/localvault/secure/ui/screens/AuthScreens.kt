@@ -134,7 +134,7 @@ fun OnboardingCreateVaultScreen(
                         label = { Text("Master passphrase") },
                         placeholder = { Text("4 random words or 12+ chars") },
                         isError = localError != null || errorMessage != null,
-                        visualTransformation = if (showPass) VisualTransformation.None else PasswordVisualTransformation(),
+                        visualTransformation = dev.localvault.secure.ui.components.rememberSecretFieldTransformation(revealed = showPass, charset = dev.localvault.secure.ui.components.ScrambleCharset.PASSWORD, durationMs = 300, triggerKey = showPass),
                         trailingIcon = {
                             IconButton(onClick = { showPass = !showPass }) {
                                 Icon(if (showPass) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility, contentDescription = "Toggle visibility")
@@ -153,7 +153,7 @@ fun OnboardingCreateVaultScreen(
                         onValueChange = { confirm = it; localError = null; onClearError() },
                         label = { Text("Confirm passphrase") },
                         isError = confirm.isNotEmpty() && confirm != passphrase,
-                        visualTransformation = if (showPass) VisualTransformation.None else PasswordVisualTransformation(),
+                        visualTransformation = dev.localvault.secure.ui.components.rememberSecretFieldTransformation(revealed = showPass, charset = dev.localvault.secure.ui.components.ScrambleCharset.PASSWORD, durationMs = 300, triggerKey = showPass),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false, imeAction = ImeAction.Done),
                         keyboardActions = KeyboardActions(onDone = { if (!isBusy) submit() }),
                         shape = RoundedCornerShape(16.dp),
@@ -328,7 +328,7 @@ fun UnlockVaultScreen(
                             label = { Text("Master passphrase") },
                             enabled = !isLockedOut && !isBusy,
                             isError = !errorMessage.isNullOrBlank(),
-                            visualTransformation = if (showPass) VisualTransformation.None else PasswordVisualTransformation(),
+                            visualTransformation = dev.localvault.secure.ui.components.rememberSecretFieldTransformation(revealed = showPass, charset = dev.localvault.secure.ui.components.ScrambleCharset.PASSWORD, durationMs = 300, triggerKey = showPass),
                             trailingIcon = {
                                 IconButton(onClick = { showPass = !showPass }) {
                                     Icon(if (showPass) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility, contentDescription = "Toggle visibility")

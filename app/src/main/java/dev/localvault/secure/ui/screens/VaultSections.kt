@@ -650,6 +650,14 @@ internal fun LinkedCardPinTile(
             }
 
             if (isRevealed) {
+                val scrambledPin = dev.localvault.secure.ui.components.rememberScrambleText(
+                    target = card.pin.toCharArray().joinToString(" "),
+                    revealed = true,
+                    maskedText = "• • • •",
+                    charset = dev.localvault.secure.ui.components.ScrambleCharset.DIGITS,
+                    durationMs = 380,
+                    triggerKey = deadline,
+                )
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -668,7 +676,7 @@ internal fun LinkedCardPinTile(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = card.pin.toCharArray().joinToString(" "),
+                            text = scrambledPin,
                             color = Color(0xFF06391C),
                             fontFamily = FontFamily.Monospace,
                             fontWeight = FontWeight.ExtraBold,
