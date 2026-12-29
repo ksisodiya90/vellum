@@ -38,6 +38,7 @@ import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarOutline
 import androidx.compose.material.icons.rounded.Visibility
@@ -124,6 +125,9 @@ fun EditorSheet(
     onHideSecret: (secretKey: String) -> Unit = {},
     onPeekChanged: (Boolean) -> Unit = {},
     onRequestScanCard: () -> Unit,
+    scannedTotp: ScannedTotpPayload? = null,
+    onConsumeScannedTotp: () -> Unit = {},
+    onRequestScanTotpQr: () -> Unit = {},
     onCopyTotp: (String) -> Unit,
     onCopyHistoryItem: (String) -> Unit,
     onDismiss: () -> Unit,
@@ -290,6 +294,19 @@ fun EditorSheet(
 
     var dirty by remember { mutableStateOf(prefillScan != null || prefillPassword != null) }
     val fieldShape = RoundedCornerShape(16.dp)
+
+    LaunchedEffect(scannedTotp) {
+        val payload = scannedTotp ?: return@LaunchedEffect
+        loginTotp = payload.rawUri
+        if (loginSite.isBlank() && payload.metadata.issuer.isNotBlank()) {
+            loginSite = payload.metadata.issuer
+        }
+        if (loginUsername.isBlank() && payload.metadata.account.isNotBlank()) {
+            loginUsername = payload.metadata.account
+        }
+        dirty = true
+        onConsumeScannedTotp()
+    }
 
     fun applySmartPaste(raw: String) {
         val parsed = CardHelpers.parseCardPaste(raw.take(4096)) ?: return
@@ -802,10 +819,11 @@ fun EditorSheet(
                                         }
                                     },
                                     supportingText = {
-                                        if (loginTotp.isNotBlank() && TotpGenerator.parse(loginTotp) == null) {
-                                            Text("Invalid Base32 secret or otpauth:// URI", color = cs.error)
+                                        val totpStatus = if (loginTotp.isNotBlank()) TotpGenerator.parseOtpAuthDetailed(loginTotp) else null
+                                        if (totpStatus is dev.localvault.secure.crypto.OtpAuthParseResult.Invalid) {
+                                            Text(totpStatus.message, color = cs.error)
                                         } else {
-                                            Text("Generates offline 30s authenticator codes on the Home row.")
+                                            Text("Scan a website QR or enter a Base32 key for offline 2FA codes.")
                                         }
                                     },
                                     textStyle = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 13.5.sp),
@@ -814,8 +832,21 @@ fun EditorSheet(
                                     singleLine = true,
                                     modifier = Modifier.fillMaxWidth(),
                                 )
-                                if (TotpGenerator.parse(loginTotp) != null) {
-                                    TotpLiveChip(loginTotp) { onCopyTotp(it) }
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    FilledTonalButton(
+                                        onClick = onRequestScanTotpQr,
+                                        shape = CircleShape,
+                                    ) {
+                                        Icon(androidx.compose.material.icons.Icons.Rounded.QrCodeScanner, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Spacer(Modifier.size(6.dp))
+                                        Text("Scan 2FA QR")
+                                    }
+                                    if (TotpGenerator.parse(loginTotp) != null) {
+                                        TotpLiveChip(loginTotp) { onCopyTotp(it) }
+                                    }
                                 }
 
                                 // Password History Accordion (masked by default behind per-row eye toggle)

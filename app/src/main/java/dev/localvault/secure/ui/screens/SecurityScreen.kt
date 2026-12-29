@@ -681,7 +681,7 @@ fun SecurityScreen(
                     ) {
                         VibrantIconTile(Icons.Rounded.Info, Color(0xFF0E88A8), Color(0xFF4536B8), size = 38.dp, corner = 12.dp)
                         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text("Vellum v4.1.0", style = MaterialTheme.typography.titleMedium)
+                            Text("Vellum v4.2.0", style = MaterialTheme.typography.titleMedium)
                             Text(
                                 "Encrypted on-device with Argon2id + AES-256-GCM. No internet access, accounts, ads, or trackers.",
                                 style = MaterialTheme.typography.bodySmall,
@@ -707,7 +707,7 @@ fun SecurityScreen(
                         VibrantIconTile(Icons.Rounded.Gavel, Color(0xFF632180), Color(0xFF4536B8), size = 38.dp, corner = 12.dp)
                         Column(modifier = Modifier.weight(1f)) {
                             Text("Open-source licenses", style = MaterialTheme.typography.titleMedium)
-                            Text("Apache 2.0, BSD, Bouncy Castle & ML Kit notices", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                            Text("Apache 2.0, BSD, Bouncy Castle, ZXing & ML Kit notices", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
                         }
                         Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = cs.onSurfaceVariant)
                     }

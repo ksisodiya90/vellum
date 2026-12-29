@@ -39,6 +39,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.LockClock
+import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.Visibility
@@ -47,6 +48,7 @@ import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -93,6 +95,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import dev.localvault.secure.clipboard.ClipboardBannerState
+import dev.localvault.secure.crypto.OtpAuthParseResult
 import dev.localvault.secure.crypto.TotpGenerator
 import dev.localvault.secure.model.CardHelpers
 import dev.localvault.secure.model.ItemGradient
@@ -127,6 +130,7 @@ fun AuthenticatorScreen(
     onCopy: (String, String) -> Unit,
     onEdit: (VaultItem) -> Unit,
     onAddTotpClick: () -> Unit,
+    onScanQrClick: () -> Unit = onAddTotpClick,
     onPasteTotpFromClipboard: () -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
@@ -208,8 +212,8 @@ fun AuthenticatorScreen(
                             Icon(Icons.Rounded.Close, contentDescription = "Clear search")
                         }
                     } else {
-                        IconButton(onClick = onPasteTotpFromClipboard, modifier = Modifier.size(48.dp)) {
-                            Icon(Icons.Rounded.ContentPaste, contentDescription = "Paste otpauth link", tint = Color(0xFF0E88A8))
+                        IconButton(onClick = onScanQrClick, modifier = Modifier.size(48.dp)) {
+                            Icon(Icons.Rounded.QrCodeScanner, contentDescription = "Scan 2FA QR code", tint = Color(0xFF0A6048))
                         }
                     }
                 }
@@ -250,7 +254,7 @@ fun AuthenticatorScreen(
                         }
                         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text("2FA Authenticator", style = MaterialTheme.typography.titleLarge, color = Color.White, fontWeight = FontWeight.ExtraBold)
-                            Text("Encrypted one-time codes generated offline on your phone.", style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.88f))
+                            Text("Scan a website QR or enter a setup key offline.", style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.88f))
                         }
                         Box(
                             modifier = Modifier
@@ -268,7 +272,7 @@ fun AuthenticatorScreen(
                     }
 
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf("RFC 6238 TOTP", "Encrypted in vault", "1-tap copy").forEach { tag ->
+                        listOf("RFC 6238 TOTP", "QR + Photo", "Encrypted offline").forEach { tag ->
                             Box(
                                 modifier = Modifier
                                     .clip(CircleShape)
@@ -282,15 +286,29 @@ fun AuthenticatorScreen(
 
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(
-                            onClick = onAddTotpClick,
+                            onClick = onScanQrClick,
                             shape = CircleShape,
                             colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color(0xFF0A6048)),
                             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 9.dp),
                             modifier = Modifier.heightIn(min = 42.dp),
                         ) {
-                            Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Rounded.QrCodeScanner, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.size(6.dp))
-                            Text("Add 2FA", fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.labelLarge)
+                            Text("Scan QR", fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.labelLarge)
+                        }
+                        Box(
+                            modifier = Modifier
+                                .heightIn(min = 42.dp)
+                                .clip(CircleShape)
+                                .background(Color.White.copy(alpha = 0.22f))
+                                .clickable(onClick = onAddTotpClick)
+                                .padding(horizontal = 14.dp, vertical = 9.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                Icon(Icons.Rounded.Add, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+                                Text("Add key", color = Color.White, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge)
+                            }
                         }
                         Box(
                             modifier = Modifier
@@ -298,12 +316,12 @@ fun AuthenticatorScreen(
                                 .clip(CircleShape)
                                 .background(Color.White.copy(alpha = 0.22f))
                                 .clickable(onClick = onPasteTotpFromClipboard)
-                                .padding(horizontal = 16.dp, vertical = 9.dp),
+                                .padding(horizontal = 14.dp, vertical = 9.dp),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Icon(Icons.Rounded.ContentPaste, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
-                                Text("Paste setup key", color = Color.White, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge)
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                Icon(Icons.Rounded.ContentPaste, contentDescription = null, tint = Color.White, modifier = Modifier.size(15.dp))
+                                Text("Paste", color = Color.White, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge)
                             }
                         }
                     }
@@ -330,7 +348,7 @@ fun AuthenticatorScreen(
                                 .background(Brush.linearGradient(listOf(Color(0xFF0A6048), Color(0xFF0E88A8)))),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Icon(Icons.Rounded.LockClock, contentDescription = null, tint = Color.White, modifier = Modifier.size(30.dp))
+                            Icon(Icons.Rounded.QrCodeScanner, contentDescription = null, tint = Color.White, modifier = Modifier.size(30.dp))
                         }
                         Text(
                             if (totpItems.isEmpty()) "No 2FA codes yet" else "No matching accounts",
@@ -339,7 +357,7 @@ fun AuthenticatorScreen(
                         )
                         Text(
                             if (totpItems.isEmpty()) {
-                                "Add a Base32 setup key or paste an otpauth:// link from any site. You can also attach a 2FA secret directly inside any login."
+                                "Scan a website's otpauth:// QR code (live camera or screenshot), or enter a Base32 setup key manually."
                             } else {
                                 "Try clearing your search to view all authenticator codes."
                             },
@@ -347,11 +365,22 @@ fun AuthenticatorScreen(
                             color = cs.onSurfaceVariant,
                             textAlign = TextAlign.Center,
                         )
-                        Button(
-                            onClick = { if (totpItems.isEmpty()) onAddTotpClick() else onSearchChange("") },
-                            shape = CircleShape,
-                        ) {
-                            Text(if (totpItems.isEmpty()) "Add first 2FA account" else "Clear search", fontWeight = FontWeight.Bold)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(
+                                onClick = { if (totpItems.isEmpty()) onScanQrClick() else onSearchChange("") },
+                                shape = CircleShape,
+                            ) {
+                                if (totpItems.isEmpty()) {
+                                    Icon(Icons.Rounded.QrCodeScanner, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.size(6.dp))
+                                }
+                                Text(if (totpItems.isEmpty()) "Scan QR code" else "Clear search", fontWeight = FontWeight.Bold)
+                            }
+                            if (totpItems.isEmpty()) {
+                                FilledTonalButton(onClick = onAddTotpClick, shape = CircleShape) {
+                                    Text("Enter key", fontWeight = FontWeight.SemiBold)
+                                }
+                            }
                         }
                     }
                 }
@@ -561,6 +590,7 @@ fun AddTotpDialog(
     initialSecret: String = "",
     blockScreenshots: Boolean,
     onPeekChanged: (Boolean) -> Unit,
+    onRequestScanQr: () -> Unit = {},
     onSave: (VaultItem) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -571,7 +601,8 @@ fun AddTotpDialog(
     var showSecret by remember { mutableStateOf(false) }
     var localError by remember { mutableStateOf<String?>(null) }
 
-    val parsed = remember(secret) { TotpGenerator.parseOtpAuthMetadata(secret) }
+    val parseResult = remember(secret) { TotpGenerator.parseOtpAuthDetailed(secret) }
+    val parsed = (parseResult as? OtpAuthParseResult.Valid)?.metadata
     val previewCode = remember(parsed) {
         parsed?.let { runCatching { TotpGenerator.generateForConfig(it.config) }.getOrNull() }
     }
@@ -595,15 +626,17 @@ fun AddTotpDialog(
             localError = "Clipboard is empty."
             return
         }
-        val meta = TotpGenerator.parseOtpAuthMetadata(raw)
-        if (meta == null) {
-            localError = "Clipboard does not contain a valid Base32 key or otpauth://totp link."
-            return
+        when (val res = TotpGenerator.parseOtpAuthDetailed(raw)) {
+            is OtpAuthParseResult.Valid -> {
+                if (res.metadata.issuer.isNotBlank() && site.isBlank()) site = res.metadata.issuer
+                if (res.metadata.account.isNotBlank() && account.isBlank()) account = res.metadata.account
+                secret = raw
+                localError = null
+            }
+            is OtpAuthParseResult.Invalid -> {
+                localError = res.message
+            }
         }
-        if (meta.issuer.isNotBlank() && site.isBlank()) site = meta.issuer
-        if (meta.account.isNotBlank() && account.isBlank()) account = meta.account
-        secret = raw
-        localError = null
     }
 
     AlertDialog(
@@ -620,18 +653,34 @@ fun AddTotpDialog(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Text(
-                    "Paste an otpauth:// link or Base32 setup key. Saved encrypted inside your vault (no network used).",
+                    "Scan a website's QR code, paste an otpauth:// link, or type a Base32 setup key.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                OutlinedButton(
-                    onClick = ::applySmartPaste,
-                    shape = CircleShape,
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp),
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Icon(Icons.Rounded.ContentPaste, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.size(8.dp))
-                    Text("Smart paste from clipboard", fontWeight = FontWeight.Bold)
+                    FilledTonalButton(
+                        onClick = onRequestScanQr,
+                        shape = CircleShape,
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                        modifier = Modifier.weight(1f).heightIn(min = 44.dp),
+                    ) {
+                        Icon(Icons.Rounded.QrCodeScanner, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.size(6.dp))
+                        Text("Scan QR", fontWeight = FontWeight.Bold, maxLines = 1)
+                    }
+                    OutlinedButton(
+                        onClick = ::applySmartPaste,
+                        shape = CircleShape,
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                        modifier = Modifier.weight(1f).heightIn(min = 44.dp),
+                    ) {
+                        Icon(Icons.Rounded.ContentPaste, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.size(6.dp))
+                        Text("Paste key", fontWeight = FontWeight.Bold, maxLines = 1)
+                    }
                 }
                 OutlinedTextField(
                     value = site,
@@ -682,6 +731,11 @@ fun AddTotpDialog(
                 )
 
                 if (previewCode != null && parsed != null) {
+                    val algoLabel = when (parsed.config.algorithm) {
+                        "HmacSHA256" -> " · SHA-256"
+                        "HmacSHA512" -> " · SHA-512"
+                        else -> ""
+                    }
                     Surface(
                         shape = RoundedCornerShape(14.dp),
                         color = MaterialTheme.colorScheme.primaryContainer,
@@ -695,7 +749,7 @@ fun AddTotpDialog(
                             Column {
                                 Text("Live preview", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f))
                                 Text(
-                                    "${parsed.config.digits} digits · ${parsed.config.periodSec}s",
+                                    "${parsed.config.digits} digits · ${parsed.config.periodSec}s$algoLabel",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onPrimaryContainer,
                                 )
@@ -728,7 +782,8 @@ fun AddTotpDialog(
                         return@Button
                     }
                     if (parsed == null) {
-                        localError = "Enter a valid Base32 setup key (10+ bytes) or otpauth://totp URI."
+                        localError = (parseResult as? OtpAuthParseResult.Invalid)?.message
+                            ?: "Enter a valid Base32 setup key or otpauth://totp URI."
                         return@Button
                     }
                     onSave(

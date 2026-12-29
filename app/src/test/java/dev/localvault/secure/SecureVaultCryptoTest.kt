@@ -158,6 +158,75 @@ class SecureVaultCryptoTest {
     }
 
     @Test
+    fun otpAuthDetailedStandardsChecksAndZxingQrRoundTrip() {
+        // 1. Literal space in label, '=' Base32 padding, lowercase sha256, unknown extra param ignored
+        val res = TotpGenerator.parseOtpAuthDetailed(
+            "otpauth://totp/My Bank:alex+ops@example.com?secret=GEZDGNBVGY3TQOJQ====&issuer=My%20Bank&algorithm=sha256&digits=8&period=30&image=https://cdn.example/icon.png"
+        )
+        assertTrue(res is dev.localvault.secure.crypto.OtpAuthParseResult.Valid)
+        val meta = (res as dev.localvault.secure.crypto.OtpAuthParseResult.Valid).metadata
+        assertEquals("My Bank", meta.issuer)
+        assertEquals("alex+ops@example.com", meta.account)
+        assertEquals("HmacSHA256", meta.config.algorithm)
+        assertEquals(8, meta.config.digits)
+        assertEquals("1234 5678", TotpGenerator.formatCode("12345678"))
+
+        // 2. Explicit error classifications for HOTP, batch migration, arbitrary URLs & weak secrets
+        val hotp = TotpGenerator.parseOtpAuthDetailed("otpauth://hotp/Test:a@b.com?secret=GEZDGNBVGY3TQOJQ&counter=1")
+        assertEquals(
+            dev.localvault.secure.crypto.OtpAuthParseError.HOTP_UNSUPPORTED,
+            (hotp as dev.localvault.secure.crypto.OtpAuthParseResult.Invalid).error,
+        )
+        val mig = TotpGenerator.parseOtpAuthDetailed("otpauth-migration://offline?data=CjEK")
+        assertEquals(
+            dev.localvault.secure.crypto.OtpAuthParseError.MIGRATION_UNSUPPORTED,
+            (mig as dev.localvault.secure.crypto.OtpAuthParseResult.Invalid).error,
+        )
+        val web = TotpGenerator.parseOtpAuthDetailed("https://example.com/2fa")
+        assertEquals(
+            dev.localvault.secure.crypto.OtpAuthParseError.INVALID_FORMAT,
+            (web as dev.localvault.secure.crypto.OtpAuthParseResult.Invalid).error,
+        )
+        val weak = TotpGenerator.parseOtpAuthDetailed("JBSWY3DP")
+        assertEquals(
+            dev.localvault.secure.crypto.OtpAuthParseError.INVALID_SECRET,
+            (weak as dev.localvault.secure.crypto.OtpAuthParseResult.Invalid).error,
+        )
+
+        // 3. Real ZXing QRCodeWriter -> decodeQrFromLuminance round-trip (normal + dark-mode inverted QR)
+        val uri = "otpauth://totp/Northstar:alice%40example.com?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ&issuer=Northstar&algorithm=SHA1&digits=6&period=30"
+        val matrix = com.google.zxing.qrcode.QRCodeWriter().encode(
+            uri,
+            com.google.zxing.BarcodeFormat.QR_CODE,
+            240,
+            240,
+        )
+        val w = matrix.width
+        val h = matrix.height
+        val normalPixels = IntArray(w * h)
+        val invertedPixels = IntArray(w * h)
+        for (y in 0 until h) {
+            for (x in 0 until w) {
+                val dark = matrix.get(x, y)
+                normalPixels[y * w + x] = if (dark) 0xFF000000.toInt() else 0xFFFFFFFF.toInt()
+                invertedPixels[y * w + x] = if (dark) 0xFFFFFFFF.toInt() else 0xFF000000.toInt()
+            }
+        }
+        val reader = com.google.zxing.qrcode.QRCodeReader()
+        val decodedNormal = dev.localvault.secure.ui.screens.decodeQrFromLuminance(
+            com.google.zxing.RGBLuminanceSource(w, h, normalPixels),
+            reader,
+        )
+        val decodedInverted = dev.localvault.secure.ui.screens.decodeQrFromLuminance(
+            com.google.zxing.RGBLuminanceSource(w, h, invertedPixels),
+            reader,
+        )
+        assertEquals(uri, decodedNormal)
+        assertEquals(uri, decodedInverted)
+        assertNotNull(TotpGenerator.generate(decodedInverted!!, epochSeconds = 59L))
+    }
+
+    @Test
     fun interopImportsAndExportsBitwardenAndChromeCsvCleanly() {
         val storage = VaultStorage(tempDir.newFile("v3.json"), tempDir.newFile("p3.json"))
 

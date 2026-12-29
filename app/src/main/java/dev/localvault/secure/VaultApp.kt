@@ -63,6 +63,7 @@ import androidx.compose.material.icons.rounded.LockClock
 import androidx.compose.material.icons.rounded.Password
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Pin
+import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
@@ -115,6 +116,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.SecureFlagPolicy
 import androidx.core.content.FileProvider
@@ -154,7 +156,9 @@ import dev.localvault.secure.ui.screens.MoreTabContent
 import dev.localvault.secure.ui.screens.OnboardingCreateVaultScreen
 import dev.localvault.secure.ui.screens.PinPassTab
 import dev.localvault.secure.ui.screens.PinsAndPasswordsScreen
+import dev.localvault.secure.ui.screens.ScannedTotpPayload
 import dev.localvault.secure.ui.screens.SecurityScreen
+import dev.localvault.secure.ui.screens.TotpQrScannerScreen
 import dev.localvault.secure.ui.screens.UnlockVaultScreen
 import dev.localvault.secure.ui.screens.readClipboardText
 import dev.localvault.secure.ui.theme.ExpressiveMotion
@@ -192,6 +196,11 @@ private enum class EncryptedExportAction {
     SAVE_LOCAL,
     SAVE_GOOGLE_DRIVE,
     SHARE_GOOGLE_DRIVE,
+}
+
+private enum class TotpScanTarget {
+    ADD_DIALOG,
+    EDITOR,
 }
 
 private enum class AuthDialogKind {
@@ -236,6 +245,9 @@ fun SecureVaultApp(
     var totpPrefillSite by remember { mutableStateOf("") }
     var totpPrefillAccount by remember { mutableStateOf("") }
     var totpPrefillSecret by remember { mutableStateOf("") }
+    var totpScannerOpen by remember { mutableStateOf(false) }
+    var totpScanTarget by remember { mutableStateOf(TotpScanTarget.ADD_DIALOG) }
+    var pendingEditorTotp by remember { mutableStateOf<ScannedTotpPayload?>(null) }
 
     var offerBioAfterCreate by remember { mutableStateOf(false) }
     var authDialog by remember { mutableStateOf<AuthDialogKind?>(null) }
@@ -272,6 +284,8 @@ fun SecureVaultApp(
             totpPrefillSite = ""
             totpPrefillAccount = ""
             totpPrefillSecret = ""
+            totpScannerOpen = false
+            pendingEditorTotp = null
             authDialog = null
             fabMenuExpanded = false
             offerBioAfterCreate = false
@@ -908,6 +922,10 @@ fun SecureVaultApp(
                                                         totpPrefillSecret = ""
                                                         showAddTotpDialog = true
                                                     },
+                                                    onScanQrClick = {
+                                                        totpScanTarget = TotpScanTarget.ADD_DIALOG
+                                                        totpScannerOpen = true
+                                                    },
                                                     onPasteTotpFromClipboard = ::openTotpPasteFromClipboard,
                                                 )
 
@@ -1033,6 +1051,17 @@ fun SecureVaultApp(
                                                     },
                                                 ),
                                                 ColoredFabItem(
+                                                    label = "Scan 2FA QR",
+                                                    icon = Icons.Rounded.QrCodeScanner,
+                                                    startColor = Color(0xFF0A6048),
+                                                    endColor = Color(0xFF13866B),
+                                                    onClick = {
+                                                        fabMenuExpanded = false
+                                                        totpScanTarget = TotpScanTarget.ADD_DIALOG
+                                                        totpScannerOpen = true
+                                                    },
+                                                ),
+                                                ColoredFabItem(
                                                     label = "2FA code",
                                                     icon = Icons.Rounded.LockClock,
                                                     startColor = Color(0xFF0A6048),
@@ -1087,6 +1116,9 @@ fun SecureVaultApp(
                                                 ),
                                             )
                                             Column(
+                                                modifier = Modifier
+                                                    .heightIn(max = 460.dp)
+                                                    .verticalScroll(rememberScrollState()),
                                                 horizontalAlignment = Alignment.End,
                                                 verticalArrangement = Arrangement.spacedBy(10.dp),
                                             ) {
@@ -1136,6 +1168,11 @@ fun SecureVaultApp(
                             initialSecret = totpPrefillSecret,
                             blockScreenshots = ui.prefs.blockScreenshots,
                             onPeekChanged = vm::onPeekChanged,
+                            onRequestScanQr = {
+                                showAddTotpDialog = false
+                                totpScanTarget = TotpScanTarget.ADD_DIALOG
+                                totpScannerOpen = true
+                            },
                             onSave = { newItem ->
                                 vm.saveItem(newItem)
                                 showAddTotpDialog = false
@@ -1180,25 +1217,60 @@ fun SecureVaultApp(
                                 editorOpen = false
                                 scannerOpen = true
                             },
+                            scannedTotp = pendingEditorTotp,
+                            onConsumeScannedTotp = { pendingEditorTotp = null },
+                            onRequestScanTotpQr = {
+                                totpScanTarget = TotpScanTarget.EDITOR
+                                totpScannerOpen = true
+                            },
                             onCopyTotp = { v -> vm.clipboard.copy(v, "2FA code", ui.prefs.clipboardClear, ui.prefs.clipboardTimeoutSec) },
                             onCopyHistoryItem = { v -> vm.clipboard.copy(v, "Previous password", ui.prefs.clipboardClear, ui.prefs.clipboardTimeoutSec) },
-                            onDismiss = { editorOpen = false; editingItem = null; prefillScan = null; prefillPassword = null },
+                            onDismiss = { editorOpen = false; editingItem = null; prefillScan = null; prefillPassword = null; pendingEditorTotp = null },
                             onSave = { saved ->
                                 vm.saveItem(saved)
-                                editorOpen = false; editingItem = null; prefillScan = null; prefillPassword = null
+                                editorOpen = false; editingItem = null; prefillScan = null; prefillPassword = null; pendingEditorTotp = null
                             },
                             onDelete = { removed ->
                                 if (removed.cvv.isNotBlank() || removed.pin.isNotBlank()) {
                                     requestStepUp("Delete protected ${removed.type.singular.lowercase()}") {
                                         vm.deleteItemWithUndo(removed)
-                                        editorOpen = false; editingItem = null; prefillScan = null; prefillPassword = null
+                                        editorOpen = false; editingItem = null; prefillScan = null; prefillPassword = null; pendingEditorTotp = null
                                     }
                                 } else {
                                     vm.deleteItemWithUndo(removed)
-                                    editorOpen = false; editingItem = null; prefillScan = null; prefillPassword = null
+                                    editorOpen = false; editingItem = null; prefillScan = null; prefillPassword = null; pendingEditorTotp = null
                                 }
                             },
                         )
+                    }
+
+                    // Fullscreen Secure 2FA QR Scanner Dialog (renders cleanly above both AddTotpDialog and EditorSheet!)
+                    if (totpScannerOpen) {
+                        Dialog(
+                            onDismissRequest = { totpScannerOpen = false },
+                            properties = DialogProperties(
+                                usePlatformDefaultWidth = false,
+                                decorFitsSystemWindows = false,
+                                securePolicy = SecureFlagPolicy.SecureOn,
+                            ),
+                        ) {
+                            SecureDialogWindow(ui.prefs.blockScreenshots, forceSecure = true)
+                            TotpQrScannerScreen(
+                                onScanned = { payload ->
+                                    totpScannerOpen = false
+                                    if (totpScanTarget == TotpScanTarget.EDITOR) {
+                                        pendingEditorTotp = payload
+                                    } else {
+                                        totpPrefillSite = payload.metadata.issuer
+                                        totpPrefillAccount = payload.metadata.account
+                                        totpPrefillSecret = payload.rawUri
+                                        showAddTotpDialog = true
+                                    }
+                                },
+                                onBeforeLaunchPicker = { vm.suppressNextAutoLockForSaf() },
+                                onCancel = { totpScannerOpen = false },
+                            )
+                        }
                     }
 
                     if (showStepUpDialog) {

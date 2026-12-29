@@ -41,7 +41,12 @@ This app is offline-only and uses no cloud servers or network permissions.
    Tink, XNNPACK, libyuv, zlib, Zstandard) are included in this app under
    "Bundled OCR & Native Component Notices".
 
-5. Trademark & Non-Affiliation Disclaimer
+5. ZXing ("Zebra Crossing") Core (com.google.zxing:core 3.5.4)
+   Copyright (c) ZXing authors
+   License: Apache License, Version 2.0
+   https://www.apache.org/licenses/LICENSE-2.0
+
+6. Trademark & Non-Affiliation Disclaimer
    All third-party product, browser, and format names referenced strictly for import,
    export, or autofill compatibility belong to their respective owners. This app is
    independent and is not affiliated with, endorsed by, or sponsored by any bank,

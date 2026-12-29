@@ -12,8 +12,8 @@ android {
         applicationId = "dev.localvault.secure"
         minSdk = 26
         targetSdk = 35
-        versionCode = 14
-        versionName = "4.1.0"
+        versionCode = 15
+        versionName = "4.2.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -128,6 +128,9 @@ dependencies {
     implementation("androidx.camera:camera-lifecycle:$cameraxVersion")
     implementation("androidx.camera:camera-view:$cameraxVersion")
     implementation("com.google.mlkit:text-recognition:16.0.1")
+
+    // Pure-Java QR code decoding (Apache 2.0, zero native libs, zero network access)
+    implementation("com.google.zxing:core:3.5.4")
 
     // Argon2id KDF only (NOT registered as global JCA provider)
     implementation("org.bouncycastle:bcprov-jdk18on:1.78.1")
