@@ -164,6 +164,8 @@ import dev.localvault.secure.ui.screens.readClipboardText
 import dev.localvault.secure.ui.theme.ExpressiveMotion
 import dev.localvault.secure.ui.theme.LocalVaultExtraColors
 import dev.localvault.secure.ui.theme.SecureVaultTheme
+import dev.localvault.secure.ui.theme.specularBorder
+import dev.localvault.secure.ui.theme.tintedElevation
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -1503,21 +1505,21 @@ private fun VaultTopBar(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = 16.dp, end = 10.dp, top = 10.dp, bottom = 6.dp),
+            .padding(start = 16.dp, end = 12.dp, top = 12.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Row(
             modifier = Modifier.weight(1f),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            VellumAppIcon(size = 40.dp, cornerRadius = 13.dp, contentDescription = "Vellum")
+            VellumAppIcon(size = 40.dp, cornerRadius = 12.dp, contentDescription = "Vellum")
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = title,
                     style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.ExtraBold,
+                    fontWeight = FontWeight.Bold,
                     color = cs.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -1535,13 +1537,14 @@ private fun VaultTopBar(
         // Tonal action cluster putting Backup, Security & Lock right on the top bar
         Surface(
             shape = CircleShape,
-            color = extras.cardSurface.copy(alpha = if (extras.isDark) 0.80f else 0.90f),
-            tonalElevation = 2.dp,
-            shadowElevation = if (extras.isDark) 0.dp else 2.dp,
-            border = BorderStroke(1.dp, cs.outlineVariant.copy(alpha = 0.28f)),
+            color = extras.cardSurface.copy(alpha = if (extras.isDark) 0.84f else 0.94f),
+            tonalElevation = 1.dp,
+            modifier = Modifier
+                .tintedElevation(if (extras.isDark) 0.dp else 4.dp, CircleShape, cs.primary, ambientAlpha = 0.08f, spotAlpha = 0.14f)
+                .specularBorder(CircleShape, isOnGradient = false, isDark = extras.isDark, accent = cs.primary),
         ) {
             Row(
-                modifier = Modifier.padding(horizontal = 2.dp),
+                modifier = Modifier.padding(horizontal = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 IconButton(onClick = onOpenBackup, modifier = Modifier.size(48.dp)) {
@@ -1608,7 +1611,7 @@ private fun VaultSubPageTopBar(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 6.dp),
+            .padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -1619,7 +1622,7 @@ private fun VaultSubPageTopBar(
             Text(
                 text = title,
                 style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.ExtraBold,
+                fontWeight = FontWeight.Bold,
                 color = cs.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -1654,19 +1657,26 @@ private fun FloatingNavToolbar(
     modifier: Modifier = Modifier,
 ) {
     val cs = MaterialTheme.colorScheme
+    val extras = LocalVaultExtraColors.current
+    val activeAccent = when (activeTab) {
+        SecureTab.CARDS -> Color(0xFF12429E)
+        SecureTab.PIN_PASS -> Color(0xFF4536B8)
+        SecureTab.TWO_FA -> Color(0xFF0A6048)
+        SecureTab.MORE -> Color(0xFFA84705)
+    }
     Surface(
-        modifier = modifier,
+        modifier = modifier
+            .tintedElevation(if (extras.isDark) 6.dp else 12.dp, CircleShape, activeAccent, ambientAlpha = 0.14f, spotAlpha = 0.22f)
+            .specularBorder(CircleShape, isOnGradient = false, isDark = extras.isDark, accent = if (extras.isDark) Color.White else activeAccent),
         shape = CircleShape,
-        color = cs.surfaceContainerHigh,
-        tonalElevation = 4.dp,
-        shadowElevation = 8.dp,
-        border = BorderStroke(1.dp, cs.outlineVariant.copy(alpha = 0.28f)),
+        color = if (extras.isDark) cs.surfaceContainerHigh.copy(alpha = 0.96f) else Color.White.copy(alpha = 0.96f),
+        tonalElevation = 2.dp,
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(62.dp)
-                .padding(horizontal = 6.dp),
+                .height(64.dp)
+                .padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
@@ -1697,13 +1707,15 @@ private fun FloatingNavToolbar(
 
                 Row(
                     modifier = Modifier
-                        .height(46.dp)
+                        .height(48.dp)
                         .scale(scale)
                         .animateContentSize(ExpressiveMotion.fastSpatial())
                         .clip(CircleShape)
                         .then(
                             if (isSelected) {
-                                Modifier.background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(tabStart, tabEnd)))
+                                Modifier
+                                    .background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(tabStart, tabEnd)))
+                                    .specularBorder(CircleShape, isOnGradient = true)
                             } else {
                                 Modifier.background(Color.Transparent)
                             },
@@ -1714,13 +1726,13 @@ private fun FloatingNavToolbar(
                             role = Role.Tab,
                             onClick = { onSelectTab(tab) },
                         )
-                        .padding(horizontal = if (isSelected) 12.dp else 12.dp)
+                        .padding(horizontal = 12.dp)
                         .semantics {
                             selected = isSelected
                             contentDescription = tab.label
                         },
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
                 ) {
                     Icon(
                         imageVector = if (isSelected) tab.selectedIcon else tab.unselectedIcon,
@@ -1733,7 +1745,7 @@ private fun FloatingNavToolbar(
                             text = tab.label,
                             color = Color.White,
                             fontSize = 12.sp,
-                            fontWeight = FontWeight.ExtraBold,
+                            fontWeight = FontWeight.Bold,
                             maxLines = 1,
                             softWrap = false,
                             overflow = TextOverflow.Ellipsis,
@@ -1766,17 +1778,16 @@ private fun ExpressiveDockFab(
     val rotation by animateFloatAsState(if (expanded) 45f else 0f, ExpressiveMotion.fastSpatial(), label = "dockFabRot")
     val c1 by animateColorAsState(if (expanded) Color(0xFFB52F45) else dev.localvault.secure.ui.theme.PlayfulColors.fabGradientStart, ExpressiveMotion.fastEffects(), label = "fabC1")
     val c2 by animateColorAsState(if (expanded) Color(0xFF632180) else dev.localvault.secure.ui.theme.PlayfulColors.fabGradientEnd, ExpressiveMotion.fastEffects(), label = "fabC2")
+    val fabShape = RoundedCornerShape(corner)
 
     Box(
         modifier = Modifier
             .size(56.dp)
             .scale(scale)
-            .graphicsLayer {
-                shadowElevation = 8.dp.toPx()
-                shape = RoundedCornerShape(corner)
-                clip = true
-            }
+            .tintedElevation(12.dp, fabShape, c1, ambientAlpha = 0.24f, spotAlpha = 0.36f)
+            .clip(fabShape)
             .background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(c1, c2)))
+            .specularBorder(fabShape, isOnGradient = true)
             .clickable(
                 interactionSource = interaction,
                 indication = ripple(color = Color.White),

@@ -58,6 +58,8 @@ import dev.localvault.secure.ui.components.ClipboardCountdownPill
 import dev.localvault.secure.ui.components.ExpressiveSegmentedControl
 import dev.localvault.secure.ui.theme.ExpressiveMotion
 import dev.localvault.secure.ui.theme.LocalVaultExtraColors
+import dev.localvault.secure.ui.theme.specularBorder
+import dev.localvault.secure.ui.theme.tintedElevation
 
 enum class PinPassTab(val label: String) {
     PINS("PINs"),
@@ -153,19 +155,19 @@ fun PinsAndPasswordsScreen(
                 Surface(
                     shape = CircleShape,
                     color = extras.cardSurface,
-                    shadowElevation = if (extras.isDark) 0.dp else 2.dp,
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp)
-                        .height(54.dp)
-                        .border(1.dp, cs.outlineVariant.copy(alpha = 0.4f), CircleShape),
+                        .height(52.dp)
+                        .tintedElevation(if (extras.isDark) 0.dp else 4.dp, CircleShape, accent, ambientAlpha = 0.08f, spotAlpha = 0.14f)
+                        .specularBorder(CircleShape, isOnGradient = false, isDark = extras.isDark, accent = accent),
                 ) {
                     Row(
                         modifier = Modifier.fillMaxSize().padding(start = 16.dp, end = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Icon(Icons.Rounded.Search, contentDescription = null, tint = accent, modifier = Modifier.size(22.dp))
+                        Icon(Icons.Rounded.Search, contentDescription = null, tint = accent, modifier = Modifier.size(20.dp))
                         Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                             if (searchQuery.isEmpty()) {
                                 Text(placeholder, color = cs.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)

@@ -127,8 +127,9 @@ fun DynamicAuroraBackdrop(
         label = "auroraPhaseDrift",
     )
 
-    val baseAlpha = if (extras.isDark) 0.24f else 0.16f
-    val bokehAlpha = if (extras.isDark) 0.10f else 0.08f
+    // 60/30/10 calm balance: subtle ambient depth so elevated cards & gradient focal tiles lead hierarchy.
+    val baseAlpha = if (extras.isDark) 0.17f else 0.11f
+    val bokehAlpha = if (extras.isDark) 0.06f else 0.05f
 
     Canvas(
         modifier = modifier

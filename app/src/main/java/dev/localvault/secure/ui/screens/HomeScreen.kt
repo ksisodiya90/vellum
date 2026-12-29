@@ -113,6 +113,8 @@ import dev.localvault.secure.ui.components.VibrantIconTile
 import dev.localvault.secure.ui.components.itemTypeIcon
 import dev.localvault.secure.ui.theme.ExpressiveMotion
 import dev.localvault.secure.ui.theme.LocalVaultExtraColors
+import dev.localvault.secure.ui.theme.specularBorder
+import dev.localvault.secure.ui.theme.tintedElevation
 import dev.localvault.secure.ui.theme.swatch
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -1121,32 +1123,39 @@ internal fun ColorfulFilterChip(
     val corner by animateDpAsState(if (selected) 20.dp else 12.dp, ExpressiveMotion.fastSpatial(), label = "cfC")
     val fg by animateColorAsState(if (selected) Color.White else cs.onSurfaceVariant, ExpressiveMotion.fastEffects(), label = "cfF")
 
+    val chipShape = RoundedCornerShape(corner)
     Row(
         modifier = Modifier
             .heightIn(min = 40.dp)
             .scale(scale)
-            .clip(RoundedCornerShape(corner))
+            .then(
+                if (selected) Modifier.tintedElevation(4.dp, chipShape, startColor, ambientAlpha = 0.14f, spotAlpha = 0.22f)
+                else Modifier,
+            )
+            .clip(chipShape)
             .then(
                 if (selected) {
-                    Modifier.background(Brush.linearGradient(listOf(startColor, endColor)))
+                    Modifier
+                        .background(Brush.linearGradient(listOf(startColor, endColor)))
+                        .specularBorder(chipShape, isOnGradient = true)
                 } else {
                     Modifier
                         .background(cs.surfaceContainerLow)
-                        .border(1.dp, cs.outlineVariant.copy(alpha = 0.5f), RoundedCornerShape(corner))
+                        .border(1.dp, cs.outlineVariant.copy(alpha = 0.45f), chipShape)
                 },
             )
             .clickable(interactionSource = interaction, indication = ripple(color = if (selected) Color.White else startColor), onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 8.dp),
+            .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text(label, color = fg, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, maxLines = 1)
+        Text(label, color = fg, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, maxLines = 1)
         if (count != null) {
             Text(
                 count.toString(),
                 color = if (selected) Color.White.copy(alpha = 0.92f) else startColor,
                 style = MaterialTheme.typography.labelMedium.copy(fontFamily = FontFamily.Monospace, fontFeatureSettings = "tnum"),
-                fontWeight = FontWeight.ExtraBold,
+                fontWeight = FontWeight.Bold,
             )
         }
     }
@@ -1168,6 +1177,7 @@ internal fun CreditCardGradientTile(
     onEdit: () -> Unit,
 ) {
     val sw = gradient.swatch()
+    val extras = LocalVaultExtraColors.current
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(if (pressed) 0.97f else 1f, ExpressiveMotion.fastSpatial(), label = "cardS")
@@ -1213,13 +1223,16 @@ internal fun CreditCardGradientTile(
     )
     val primaryVal = if (item.number.isNotBlank()) CardHelpers.formatCardFours(item.number) else item.last4
     val primaryLabel = if (item.number.isNotBlank()) "Card number" else "Last 4 digits"
+    val cardShape = RoundedCornerShape(24.dp)
 
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .scale(scale)
-            .clip(RoundedCornerShape(24.dp))
+            .tintedElevation(if (extras.isDark) 6.dp else 12.dp, cardShape, sw.start, ambientAlpha = 0.20f, spotAlpha = 0.30f)
+            .clip(cardShape)
             .background(Brush.linearGradient(listOf(sw.start, sw.end)))
+            .specularBorder(cardShape, isOnGradient = true)
             .clickable(interactionSource = interaction, indication = ripple(color = Color.White), onClick = onEdit),
     ) {
         Canvas(modifier = Modifier.matchParentSize()) {
@@ -1554,12 +1567,16 @@ internal fun PinGradientCard(
     val maskedDigits = "• • • •"
     val revealedDigits = item.pin.toCharArray().joinToString(" ")
 
+    val extras = LocalVaultExtraColors.current
+    val cardShape = RoundedCornerShape(24.dp)
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .scale(scale)
-            .clip(RoundedCornerShape(22.dp))
+            .tintedElevation(if (extras.isDark) 6.dp else 10.dp, cardShape, sw.start, ambientAlpha = 0.18f, spotAlpha = 0.28f)
+            .clip(cardShape)
             .background(Brush.linearGradient(listOf(sw.start, sw.end)))
+            .specularBorder(cardShape, isOnGradient = true)
             .clickable(interactionSource = interaction, indication = ripple(color = Color.White), onClick = onEdit),
     ) {
         Canvas(modifier = Modifier.matchParentSize()) {
@@ -1739,12 +1756,16 @@ internal fun LoginGradientCard(
         }
     }
 
+    val extras = LocalVaultExtraColors.current
+    val cardShape = RoundedCornerShape(24.dp)
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .scale(scale)
-            .clip(RoundedCornerShape(22.dp))
+            .tintedElevation(if (extras.isDark) 6.dp else 10.dp, cardShape, sw.start, ambientAlpha = 0.18f, spotAlpha = 0.28f)
+            .clip(cardShape)
             .background(Brush.linearGradient(listOf(sw.start, sw.end)))
+            .specularBorder(cardShape, isOnGradient = true)
             .clickable(interactionSource = interaction, indication = ripple(color = Color.White), onClick = onEdit),
     ) {
         Canvas(modifier = Modifier.matchParentSize()) {
@@ -1971,8 +1992,16 @@ internal fun EmptyVaultCard(
 ) {
     val cs = MaterialTheme.colorScheme
     val extras = LocalVaultExtraColors.current
-    Surface(shape = RoundedCornerShape(28.dp), color = extras.cardSurface, modifier = Modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.padding(horizontal = 24.dp, vertical = 34.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
+    val cardShape = RoundedCornerShape(24.dp)
+    Surface(
+        shape = cardShape,
+        color = extras.cardSurface,
+        modifier = Modifier
+            .fillMaxWidth()
+            .tintedElevation(if (extras.isDark) 0.dp else 6.dp, cardShape, cs.primary, ambientAlpha = 0.06f, spotAlpha = 0.12f)
+            .specularBorder(cardShape, isOnGradient = false, isDark = extras.isDark, accent = cs.primary),
+    ) {
+        Column(modifier = Modifier.padding(horizontal = 24.dp, vertical = 32.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
             // Playful mini fan of colorful dots around the Vellum icon
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Box(modifier = Modifier.size(18.dp).clip(CircleShape).background(Brush.linearGradient(listOf(Color(0xFFB52F45), Color(0xFFC96F0A)))))

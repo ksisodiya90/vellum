@@ -42,13 +42,17 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.CreditCard
 import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Key
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Pin
 import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -94,7 +98,9 @@ import dev.localvault.secure.model.ItemGradient
 import dev.localvault.secure.model.ItemType
 import dev.localvault.secure.ui.theme.ExpressiveMotion
 import dev.localvault.secure.ui.theme.LocalVaultExtraColors
+import dev.localvault.secure.ui.theme.specularBorder
 import dev.localvault.secure.ui.theme.swatch
+import dev.localvault.secure.ui.theme.tintedElevation
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -671,10 +677,13 @@ fun ClipboardCountdownPill(state: ClipboardBannerState, onClearNow: () -> Unit) 
         shape = CircleShape,
         color = extras.successContainer,
         contentColor = extras.onSuccessContainer,
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .tintedElevation(if (extras.isDark) 0.dp else 4.dp, CircleShape, extras.success, ambientAlpha = 0.14f, spotAlpha = 0.20f)
+            .specularBorder(CircleShape, isOnGradient = false, isDark = extras.isDark, accent = extras.success),
     ) {
         Row(
-            modifier = Modifier.padding(start = 16.dp, end = 6.dp, top = 2.dp, bottom = 2.dp),
+            modifier = Modifier.padding(start = 16.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
@@ -705,19 +714,43 @@ fun VaultSnackbarBanner(toast: ToastState, modifier: Modifier = Modifier) {
         }
     }
 
+    val titleLower = toast.title.lowercase()
+    val (statusIcon, statusTint) = when {
+        listOf("copied", "saved", "exported", "added", "imported", "merged", "updated", "restored", "cleared").any { it in titleLower } ->
+            Icons.Rounded.CheckCircle to Color(0xFF7DE8A8)
+        listOf("lock", "biometric", "pin", "verified", "encrypt").any { it in titleLower } ->
+            Icons.Rounded.Lock to cs.inversePrimary
+        listOf("error", "fail", "invalid", "unavailable", "no 2fa", "denied", "blocked", "warning").any { it in titleLower } ->
+            Icons.Rounded.Warning to Color(0xFFFFCF70)
+        else -> Icons.Rounded.Info to cs.inversePrimary
+    }
+
+    val shape = RoundedCornerShape(18.dp)
     Surface(
-        shape = RoundedCornerShape(16.dp),
+        shape = shape,
         color = cs.inverseSurface,
         contentColor = cs.inverseOnSurface,
-        shadowElevation = 6.dp,
-        modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 8.dp)
+            .tintedElevation(10.dp, shape, cs.primary, ambientAlpha = 0.22f, spotAlpha = 0.30f)
+            .specularBorder(shape, isOnGradient = true),
     ) {
         Column {
             Row(
-                modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 12.dp),
+                modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 8.dp, top = 12.dp, bottom = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
+                Box(
+                    modifier = Modifier
+                        .size(32.dp)
+                        .clip(CircleShape)
+                        .background(statusTint.copy(alpha = 0.18f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(statusIcon, contentDescription = null, tint = statusTint, modifier = Modifier.size(18.dp))
+                }
                 Column(modifier = Modifier.weight(1f)) {
                     Text(toast.title, style = MaterialTheme.typography.labelLarge, color = cs.inverseOnSurface)
                     if (toast.subtitle.isNotEmpty()) {
@@ -747,7 +780,7 @@ fun VaultSnackbarBanner(toast: ToastState, modifier: Modifier = Modifier) {
                             scaleX = progress.value
                             transformOrigin = TransformOrigin(0f, 0.5f)
                         }
-                        .background(cs.inversePrimary),
+                        .background(statusTint),
                 )
             }
         }
@@ -788,11 +821,13 @@ fun VibrantIconTile(
     corner: Dp = 13.dp,
     modifier: Modifier = Modifier,
 ) {
+    val tileShape = RoundedCornerShape(corner)
     Box(
         modifier = modifier
             .size(size)
-            .clip(RoundedCornerShape(corner))
-            .background(Brush.linearGradient(listOf(startColor, endColor))),
+            .clip(tileShape)
+            .background(Brush.linearGradient(listOf(startColor, endColor)))
+            .specularBorder(tileShape, isOnGradient = true),
         contentAlignment = Alignment.Center,
     ) {
         Icon(

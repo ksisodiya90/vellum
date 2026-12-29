@@ -99,6 +99,8 @@ import dev.localvault.secure.ui.components.segmentedRowShape
 import dev.localvault.secure.ui.theme.ExpressiveMotion
 import dev.localvault.secure.ui.theme.LocalVaultExtraColors
 import dev.localvault.secure.ui.theme.PlayfulColors
+import dev.localvault.secure.ui.theme.specularBorder
+import dev.localvault.secure.ui.theme.tintedElevation
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -213,7 +215,7 @@ fun SecurityScreen(
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = if (showScreenHeader) 16.dp else 8.dp, bottom = bottomContentPaddingDp.dp),
-        verticalArrangement = Arrangement.spacedBy(18.dp),
+        verticalArrangement = Arrangement.spacedBy(20.dp),
     ) {
         if (showScreenHeader) {
             item {
@@ -235,14 +237,22 @@ fun SecurityScreen(
 
         // Compact Vault Checkup Ring
         item {
-            Surface(shape = RoundedCornerShape(26.dp), color = extras.cardSurface, modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            val cardShape = RoundedCornerShape(24.dp)
+            Surface(
+                shape = cardShape,
+                color = extras.cardSurface,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .tintedElevation(if (extras.isDark) 0.dp else 8.dp, cardShape, scoreColor, ambientAlpha = 0.08f, spotAlpha = 0.16f)
+                    .specularBorder(cardShape, isOnGradient = false, isDark = extras.isDark, accent = scoreColor),
+            ) {
+                Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable { if (audit.issueCount > 0) healthExpanded = !healthExpanded },
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        horizontalArrangement = Arrangement.spacedBy(16.dp),
                     ) {
                         Box(modifier = Modifier.size(64.dp), contentAlignment = Alignment.Center) {
                             Canvas(modifier = Modifier.fillMaxSize()) {
@@ -262,15 +272,29 @@ fun SecurityScreen(
                                 color = scoreColor,
                             )
                         }
-                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(
+                                    if (audit.issueCount == 0) "Everything looks safe"
+                                    else "${pluralize(audit.issueCount, "item")} to review",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.weight(1f, fill = false),
+                                )
+                                if (audit.issueCount == 0) {
+                                    Surface(shape = CircleShape, color = extras.successContainer) {
+                                        Text(
+                                            "All clear",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = extras.onSuccessContainer,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                        )
+                                    }
+                                }
+                            }
                             Text(
-                                if (audit.issueCount == 0) "Everything looks safe"
-                                else "${pluralize(audit.issueCount, "item")} to review",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                            )
-                            Text(
-                                "Checked offline on this phone — tap any tip to fix it.",
+                                if (audit.issueCount == 0) "Zero weak, reused, or expired items found offline."
+                                else "Checked offline on this phone — tap any tip to fix it.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = cs.onSurfaceVariant,
                             )
@@ -681,7 +705,7 @@ fun SecurityScreen(
                     ) {
                         VibrantIconTile(Icons.Rounded.Info, Color(0xFF0E88A8), Color(0xFF4536B8), size = 38.dp, corner = 12.dp)
                         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text("Vellum v4.2.0", style = MaterialTheme.typography.titleMedium)
+                            Text("Vellum v4.3.0", style = MaterialTheme.typography.titleMedium)
                             Text(
                                 "Encrypted on-device with Argon2id + AES-256-GCM. No internet access, accounts, ads, or trackers.",
                                 style = MaterialTheme.typography.bodySmall,

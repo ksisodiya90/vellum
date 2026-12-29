@@ -7,6 +7,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -26,6 +28,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Fingerprint
+import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.Warning
@@ -62,7 +65,43 @@ import androidx.compose.ui.unit.dp
 import dev.localvault.secure.crypto.PasswordGenerator
 import dev.localvault.secure.ui.components.StrengthMeterBar
 import dev.localvault.secure.ui.theme.LocalVaultExtraColors
+import dev.localvault.secure.ui.theme.specularBorder
+import dev.localvault.secure.ui.theme.tintedElevation
 import kotlin.math.roundToInt
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AuthTrustBadges() {
+    val cs = MaterialTheme.colorScheme
+    val extras = LocalVaultExtraColors.current
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        listOf("Argon2id", "AES-256-GCM", "100% Offline").forEach { label ->
+            Surface(
+                shape = CircleShape,
+                color = extras.cardSurface.copy(alpha = if (extras.isDark) 0.72f else 0.88f),
+                modifier = Modifier.specularBorder(CircleShape, isOnGradient = false, isDark = extras.isDark, accent = cs.primary),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    if (label == "100% Offline") {
+                        Icon(Icons.Rounded.VerifiedUser, contentDescription = null, tint = extras.success, modifier = Modifier.size(13.dp))
+                    }
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = cs.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+    }
+}
 
 @Composable
 fun OnboardingCreateVaultScreen(
@@ -110,7 +149,7 @@ fun OnboardingCreateVaultScreen(
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 24.dp, vertical = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(20.dp),
+            verticalArrangement = Arrangement.spacedBy(24.dp),
         ) {
             Box(contentAlignment = Alignment.Center) {
                 dev.localvault.secure.ui.components.BreathingIconHalo(modifier = Modifier.size(128.dp))
@@ -121,13 +160,23 @@ fun OnboardingCreateVaultScreen(
                 )
             }
 
-            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Create Vellum", style = MaterialTheme.typography.headlineMedium, color = cs.onSurface)
-                Text("Offline encrypted vault · Zero cloud", style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant, textAlign = TextAlign.Center)
+                Text("Private on-device vault with zero cloud accounts", style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant, textAlign = TextAlign.Center)
+                Spacer(Modifier.height(4.dp))
+                AuthTrustBadges()
             }
 
-            Surface(shape = RoundedCornerShape(28.dp), color = extras.cardSurface, modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            val cardShape = RoundedCornerShape(24.dp)
+            Surface(
+                shape = cardShape,
+                color = extras.cardSurface,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .tintedElevation(if (extras.isDark) 0.dp else 10.dp, cardShape, cs.primary, ambientAlpha = 0.08f, spotAlpha = 0.14f)
+                    .specularBorder(cardShape, isOnGradient = false, isDark = extras.isDark, accent = cs.primary),
+            ) {
+                Column(modifier = Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                     OutlinedTextField(
                         value = passphrase,
                         onValueChange = { passphrase = it; localError = null; onClearError() },
@@ -172,7 +221,10 @@ fun OnboardingCreateVaultScreen(
                         onClick = ::submit,
                         enabled = !isBusy,
                         shape = CircleShape,
-                        modifier = Modifier.fillMaxWidth().height(52.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(52.dp)
+                            .tintedElevation(if (isBusy) 0.dp else 8.dp, CircleShape, cs.primary, ambientAlpha = 0.22f, spotAlpha = 0.30f),
                     ) {
                         if (isBusy) {
                             CircularProgressIndicator(strokeWidth = 2.5.dp, modifier = Modifier.size(20.dp), color = cs.onPrimary)
@@ -186,7 +238,7 @@ fun OnboardingCreateVaultScreen(
             }
 
             Text(
-                text = "No cloud recovery exists. Keep your master passphrase safe — you can add biometric unlock right after setup.",
+                text = "Keys never leave this phone and no cloud recovery exists. You can enable fingerprint unlock right after creating your vault.",
                 style = MaterialTheme.typography.bodySmall,
                 color = cs.onSurfaceVariant,
                 textAlign = TextAlign.Center,
@@ -263,7 +315,7 @@ fun UnlockVaultScreen(
                 .padding(horizontal = 24.dp, vertical = 24.dp)
                 .offset { IntOffset(shakeX.value.roundToInt(), 0) },
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(20.dp),
+            verticalArrangement = Arrangement.spacedBy(24.dp),
         ) {
             Box(contentAlignment = Alignment.Center) {
                 dev.localvault.secure.ui.components.BreathingIconHalo(modifier = Modifier.size(128.dp))
@@ -274,9 +326,11 @@ fun UnlockVaultScreen(
                 )
             }
 
-            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Unlock Vellum", style = MaterialTheme.typography.headlineMedium, color = cs.onSurface)
-                Text("Offline encrypted vault", style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
+                Text("Your cards, PINs, passwords & 2FA stay on this device", style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant, textAlign = TextAlign.Center)
+                Spacer(Modifier.height(4.dp))
+                AuthTrustBadges()
             }
 
             AnimatedVisibility(visible = bioInvalidatedNotice) {
@@ -294,7 +348,10 @@ fun UnlockVaultScreen(
                     onClick = onUnlockWithBiometric,
                     enabled = !isLockedOut && !isBusy,
                     shape = CircleShape,
-                    modifier = Modifier.fillMaxWidth().height(56.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(56.dp)
+                        .tintedElevation(if (isLockedOut || isBusy) 0.dp else 10.dp, CircleShape, cs.primary, ambientAlpha = 0.24f, spotAlpha = 0.34f),
                 ) {
                     Icon(Icons.Rounded.Fingerprint, contentDescription = null, modifier = Modifier.size(24.dp))
                     Spacer(Modifier.size(8.dp))
@@ -308,7 +365,7 @@ fun UnlockVaultScreen(
                         "${(10 - failedAttempts).coerceAtLeast(0)} attempts left before auto-wipe",
                         color = cs.onErrorContainer,
                         style = MaterialTheme.typography.labelMedium,
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                     )
                 }
             }
@@ -320,8 +377,16 @@ fun UnlockVaultScreen(
             }
 
             AnimatedVisibility(visible = showPassForm) {
-                Surface(shape = RoundedCornerShape(28.dp), color = extras.cardSurface, modifier = Modifier.fillMaxWidth()) {
-                    Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                val cardShape = RoundedCornerShape(24.dp)
+                Surface(
+                    shape = cardShape,
+                    color = extras.cardSurface,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .tintedElevation(if (extras.isDark) 0.dp else 10.dp, cardShape, cs.primary, ambientAlpha = 0.08f, spotAlpha = 0.14f)
+                        .specularBorder(cardShape, isOnGradient = false, isDark = extras.isDark, accent = cs.primary),
+                ) {
+                    Column(modifier = Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                         OutlinedTextField(
                             value = passphrase,
                             onValueChange = { passphrase = it; onClearError() },
@@ -357,7 +422,10 @@ fun UnlockVaultScreen(
                             onClick = ::submit,
                             enabled = passphrase.isNotEmpty() && !isLockedOut && !isBusy,
                             shape = CircleShape,
-                            modifier = Modifier.fillMaxWidth().height(52.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(52.dp)
+                                .tintedElevation(if (passphrase.isNotEmpty() && !isLockedOut && !isBusy) 8.dp else 0.dp, CircleShape, cs.primary, ambientAlpha = 0.22f, spotAlpha = 0.30f),
                         ) {
                             if (isBusy) {
                                 CircularProgressIndicator(strokeWidth = 2.5.dp, modifier = Modifier.size(20.dp), color = cs.onPrimary)

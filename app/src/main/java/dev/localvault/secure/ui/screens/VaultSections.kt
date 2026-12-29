@@ -86,7 +86,9 @@ import dev.localvault.secure.ui.components.heroGlassShimmer
 import dev.localvault.secure.ui.components.itemTypeIcon
 import dev.localvault.secure.ui.theme.ExpressiveMotion
 import dev.localvault.secure.ui.theme.LocalVaultExtraColors
+import dev.localvault.secure.ui.theme.specularBorder
 import dev.localvault.secure.ui.theme.swatch
+import dev.localvault.secure.ui.theme.tintedElevation
 import kotlinx.coroutines.delay
 
 internal fun sectionGradient(section: VaultSection): Pair<Color, Color> = when (section) {
@@ -139,12 +141,12 @@ internal fun SectionBentoGrid(
 ) {
     Column(
         modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         metas.chunked(2).forEachIndexed { rowIdx, pair ->
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 pair.forEachIndexed { colIdx, meta ->
                     SectionBentoTile(
@@ -170,16 +172,20 @@ private fun SectionBentoTile(
     modifier: Modifier = Modifier,
 ) {
     val (start, end) = sectionGradient(meta.section)
+    val extras = LocalVaultExtraColors.current
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(if (pressed) 0.94f else 1f, ExpressiveMotion.fastSpatial(), label = "bentoS_${meta.section.key}")
+    val tileShape = RoundedCornerShape(24.dp)
 
     Box(
         modifier = modifier
-            .height(114.dp)
+            .height(112.dp)
             .scale(scale)
-            .clip(RoundedCornerShape(24.dp))
+            .tintedElevation(if (extras.isDark) 4.dp else 8.dp, tileShape, start, ambientAlpha = 0.16f, spotAlpha = 0.24f)
+            .clip(tileShape)
             .background(Brush.linearGradient(listOf(start, end)))
+            .specularBorder(tileShape, isOnGradient = true)
             .clickable(
                 interactionSource = interaction,
                 indication = ripple(color = Color.White),
@@ -386,20 +392,24 @@ internal fun SectionHeroBanner(
     modifier: Modifier = Modifier,
 ) {
     val (start, end) = sectionGradient(section)
+    val extras = LocalVaultExtraColors.current
+    val bannerShape = RoundedCornerShape(24.dp)
     Box(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp)
-            .clip(RoundedCornerShape(28.dp))
+            .tintedElevation(if (extras.isDark) 6.dp else 12.dp, bannerShape, start, ambientAlpha = 0.20f, spotAlpha = 0.30f)
+            .clip(bannerShape)
             .background(Brush.linearGradient(listOf(start, end)))
+            .specularBorder(bannerShape, isOnGradient = true)
             .heroGlassShimmer(),
     ) {
         Canvas(modifier = Modifier.matchParentSize()) {
-            drawCircle(Color.White.copy(alpha = 0.11f), radius = size.height * 0.65f, center = Offset(size.width * 0.92f, size.height * 0.12f))
-            drawCircle(Color.White.copy(alpha = 0.06f), radius = size.height * 0.44f, center = Offset(size.width * 0.08f, size.height * 0.95f))
+            drawCircle(Color.White.copy(alpha = 0.10f), radius = size.height * 0.72f, center = Offset(size.width * 0.92f, size.height * 0.12f))
+            drawCircle(Color.White.copy(alpha = 0.05f), radius = size.height * 0.46f, center = Offset(size.width * 0.08f, size.height * 0.96f))
         }
         Column(
-            modifier = Modifier.padding(20.dp),
+            modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Row(
@@ -409,76 +419,85 @@ internal fun SectionHeroBanner(
             ) {
                 Box(
                     modifier = Modifier
-                        .size(46.dp)
-                        .clip(RoundedCornerShape(15.dp))
-                        .background(Color.White.copy(alpha = 0.22f)),
+                        .size(44.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Color.White.copy(alpha = 0.20f))
+                        .specularBorder(RoundedCornerShape(14.dp), isOnGradient = true),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(sectionIcon(section), contentDescription = null, tint = Color.White, modifier = Modifier.size(24.dp))
+                    Icon(sectionIcon(section), contentDescription = null, tint = Color.White, modifier = Modifier.size(22.dp))
                 }
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(title, style = MaterialTheme.typography.titleLarge, color = Color.White, fontWeight = FontWeight.ExtraBold)
-                    Text(subtitle, style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.88f))
+                    Text(title, style = MaterialTheme.typography.titleLarge, color = Color.White, fontWeight = FontWeight.Bold)
+                    Text(
+                        subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color.White.copy(alpha = 0.86f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
-                Box(
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.20f))
-                        .padding(horizontal = 12.dp, vertical = 6.dp),
-                ) {
+                Column(horizontalAlignment = Alignment.End) {
                     Text(
                         count.toString(),
                         color = Color.White,
-                        style = MaterialTheme.typography.titleMedium.copy(fontFamily = FontFamily.Monospace, fontFeatureSettings = "tnum"),
+                        style = MaterialTheme.typography.headlineMedium.copy(fontFamily = FontFamily.Monospace, fontFeatureSettings = "tnum"),
                         fontWeight = FontWeight.ExtraBold,
                     )
                 }
             }
 
-            if (badges.isNotEmpty()) {
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    badges.forEach { badge ->
-                        Box(
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .background(Color.White.copy(alpha = 0.20f))
-                                .padding(horizontal = 11.dp, vertical = 4.dp),
+            // Compact inline footer: primary CTA(s) paired with at most 2 concise stat pills to keep items above the fold.
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                if (primaryActionLabel != null && onPrimaryAction != null) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Button(
+                            onClick = onPrimaryAction,
+                            shape = CircleShape,
+                            colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = start),
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                            modifier = Modifier.heightIn(min = 40.dp),
                         ) {
-                            Text(badge, color = Color.White, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                            Text(primaryActionLabel, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge)
+                        }
+                        if (secondaryActionLabel != null && onSecondaryAction != null) {
+                            Box(
+                                modifier = Modifier
+                                    .heightIn(min = 40.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.White.copy(alpha = 0.18f))
+                                    .specularBorder(CircleShape, isOnGradient = true)
+                                    .clickable(onClick = onSecondaryAction)
+                                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(secondaryActionLabel, color = Color.White, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelLarge)
+                            }
                         }
                     }
                 }
-            }
-
-            if (primaryActionLabel != null && onPrimaryAction != null) {
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Button(
-                        onClick = onPrimaryAction,
-                        shape = CircleShape,
-                        colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = start),
-                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 9.dp),
-                        modifier = Modifier.heightIn(min = 40.dp),
+                if (badges.isNotEmpty()) {
+                    val primaryBadge = badges.first()
+                    Box(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.18f))
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
                     ) {
-                        Text(primaryActionLabel, fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.labelLarge)
-                    }
-                    if (secondaryActionLabel != null && onSecondaryAction != null) {
-                        Box(
-                            modifier = Modifier
-                                .heightIn(min = 40.dp)
-                                .clip(CircleShape)
-                                .background(Color.White.copy(alpha = 0.22f))
-                                .clickable(onClick = onSecondaryAction)
-                                .padding(horizontal = 16.dp, vertical = 9.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(secondaryActionLabel, color = Color.White, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge)
-                        }
+                        Text(
+                            primaryBadge,
+                            color = Color.White,
+                            style = MaterialTheme.typography.labelSmall,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
                 }
             }
@@ -593,11 +612,15 @@ internal fun LinkedCardPinTile(
     val last4 = card.last4.ifBlank { digits.takeLast(4) }
     val issuer = remember(card.bankKey) { CardBranding.displayIssuerName(card.bankKey) }
 
+    val extras = LocalVaultExtraColors.current
+    val cardShape = RoundedCornerShape(24.dp)
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(22.dp))
+            .tintedElevation(if (extras.isDark) 6.dp else 10.dp, cardShape, sw.start, ambientAlpha = 0.18f, spotAlpha = 0.28f)
+            .clip(cardShape)
             .background(Brush.linearGradient(listOf(sw.start, sw.end)))
+            .specularBorder(cardShape, isOnGradient = true)
             .clickable(onClick = onEditCard),
     ) {
         Canvas(modifier = Modifier.matchParentSize()) {

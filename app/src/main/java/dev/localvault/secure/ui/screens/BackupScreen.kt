@@ -72,6 +72,8 @@ import dev.localvault.secure.ui.components.VibrantIconTile
 import dev.localvault.secure.ui.components.heroGlassShimmer
 import dev.localvault.secure.ui.theme.LocalVaultExtraColors
 import dev.localvault.secure.ui.theme.PlayfulColors
+import dev.localvault.secure.ui.theme.specularBorder
+import dev.localvault.secure.ui.theme.tintedElevation
 import java.text.DateFormat
 import java.util.Date
 
@@ -131,11 +133,14 @@ fun BackupScreen(
 
         // Joyful Lagoon -> Iris Gradient Hero Encrypted Backup Card
         item {
+            val heroShape = RoundedCornerShape(24.dp)
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(28.dp))
+                    .tintedElevation(if (extras.isDark) 6.dp else 12.dp, heroShape, PlayfulColors.backupStart, ambientAlpha = 0.20f, spotAlpha = 0.30f)
+                    .clip(heroShape)
                     .background(Brush.linearGradient(listOf(PlayfulColors.backupStart, PlayfulColors.backupEnd)))
+                    .specularBorder(heroShape, isOnGradient = true)
                     .heroGlassShimmer(),
             ) {
                 Canvas(modifier = Modifier.matchParentSize()) {
@@ -145,13 +150,17 @@ fun BackupScreen(
                 Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         Box(
-                            modifier = Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).background(Color.White.copy(alpha = 0.22f)),
+                            modifier = Modifier
+                                .size(44.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(Color.White.copy(alpha = 0.20f))
+                                .specularBorder(RoundedCornerShape(14.dp), isOnGradient = true),
                             contentAlignment = Alignment.Center,
                         ) {
                             Icon(Icons.Rounded.Lock, contentDescription = null, tint = Color.White)
                         }
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Encrypted backup", style = MaterialTheme.typography.titleLarge, color = Color.White)
+                            Text("Encrypted backup", style = MaterialTheme.typography.titleLarge, color = Color.White, fontWeight = FontWeight.Bold)
                             Text("$backupStatus · Argon2id + AES-256-GCM", style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.88f))
                         }
                     }
@@ -162,13 +171,13 @@ fun BackupScreen(
                                 modifier = Modifier
                                     .clip(CircleShape)
                                     .background(Color.White.copy(alpha = 0.20f))
-                                    .padding(horizontal = 12.dp, vertical = 5.dp),
+                                    .padding(horizontal = 12.dp, vertical = 6.dp),
                             ) {
                                 Text(
                                     "${counts[t] ?: 0} ${t.plural.lowercase()}",
                                     color = Color.White,
                                     style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-                                    fontWeight = FontWeight.Bold,
+                                    fontWeight = FontWeight.SemiBold,
                                 )
                             }
                         }
@@ -180,7 +189,7 @@ fun BackupScreen(
                         colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = PlayfulColors.backupStart),
                         modifier = Modifier.fillMaxWidth().height(52.dp),
                     ) {
-                        Text("Export encrypted backup", fontWeight = FontWeight.ExtraBold)
+                        Text("Export encrypted backup", fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -188,8 +197,16 @@ fun BackupScreen(
 
         // Zero-Permission Encrypted Google Drive Backup Card
         item {
-            Surface(shape = RoundedCornerShape(28.dp), color = extras.cardSurface, modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            val cardShape = RoundedCornerShape(24.dp)
+            Surface(
+                shape = cardShape,
+                color = extras.cardSurface,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .tintedElevation(if (extras.isDark) 0.dp else 6.dp, cardShape, Color(0xFF0E88A8), ambientAlpha = 0.08f, spotAlpha = 0.14f)
+                    .specularBorder(cardShape, isOnGradient = false, isDark = extras.isDark, accent = Color(0xFF0E88A8)),
+            ) {
+                Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         VibrantIconTile(
                             icon = Icons.Rounded.CloudUpload,
@@ -220,13 +237,19 @@ fun BackupScreen(
                                 bg = if (extras.isDark) Color(0xFF3E260A) else Color(0xFFFFEED6),
                                 fg = if (extras.isDark) Color(0xFFFFCC80) else Color(0xFF8C4504),
                             )
+                        } else {
+                            MergePill(
+                                text = "Encrypted & current",
+                                bg = extras.successContainer,
+                                fg = extras.onSuccessContainer,
+                            )
                         }
                     }
 
                     FilledTonalButton(
                         onClick = onSaveToGoogleDriveClick,
                         shape = CircleShape,
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                     ) {
                         Icon(Icons.Rounded.CloudUpload, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.size(8.dp))
@@ -235,7 +258,7 @@ fun BackupScreen(
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         OutlinedButton(
                             onClick = onShareToGoogleDriveClick,
@@ -270,7 +293,15 @@ fun BackupScreen(
 
         // Refreshing Mint -> Sky Import Card
         item {
-            Surface(shape = RoundedCornerShape(28.dp), color = extras.cardSurface, modifier = Modifier.fillMaxWidth()) {
+            val importCardShape = RoundedCornerShape(24.dp)
+            Surface(
+                shape = importCardShape,
+                color = extras.cardSurface,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .tintedElevation(if (extras.isDark) 0.dp else 6.dp, importCardShape, Color(0xFF0A6048), ambientAlpha = 0.08f, spotAlpha = 0.14f)
+                    .specularBorder(importCardShape, isOnGradient = false, isDark = extras.isDark, accent = Color(0xFF0A6048)),
+            ) {
                 Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         VibrantIconTile(

@@ -66,6 +66,8 @@ import dev.localvault.secure.ui.components.VibrantIconTile
 import dev.localvault.secure.ui.components.itemTypeIcon
 import dev.localvault.secure.ui.theme.ExpressiveMotion
 import dev.localvault.secure.ui.theme.LocalVaultExtraColors
+import dev.localvault.secure.ui.theme.specularBorder
+import dev.localvault.secure.ui.theme.tintedElevation
 import kotlinx.coroutines.launch
 
 /**
@@ -148,22 +150,23 @@ fun CardsTabContent(
 
         // Search Pill with offline Scan Card shortcut
         item(key = "ct_search") {
+            val accent = Color(0xFF0E88A8)
             Surface(
                 shape = CircleShape,
                 color = extras.cardSurface,
-                shadowElevation = if (extras.isDark) 0.dp else 2.dp,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp)
-                    .height(54.dp)
-                    .border(1.dp, cs.outlineVariant.copy(alpha = 0.4f), CircleShape),
+                    .height(52.dp)
+                    .tintedElevation(if (extras.isDark) 0.dp else 4.dp, CircleShape, accent, ambientAlpha = 0.08f, spotAlpha = 0.14f)
+                    .specularBorder(CircleShape, isOnGradient = false, isDark = extras.isDark, accent = accent),
             ) {
                 Row(
                     modifier = Modifier.fillMaxSize().padding(start = 16.dp, end = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Icon(Icons.Rounded.Search, contentDescription = null, tint = Color(0xFF0E88A8), modifier = Modifier.size(22.dp))
+                    Icon(Icons.Rounded.Search, contentDescription = null, tint = accent, modifier = Modifier.size(20.dp))
                     Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                         if (searchQuery.isEmpty()) {
                             Text("Search cards, issuers, last 4…", color = cs.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -173,7 +176,7 @@ fun CardsTabContent(
                             onValueChange = onSearchChange,
                             singleLine = true,
                             textStyle = MaterialTheme.typography.bodyLarge.copy(color = cs.onSurface),
-                            cursorBrush = SolidColor(Color(0xFF0E88A8)),
+                            cursorBrush = SolidColor(accent),
                             keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Search),
                             keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
                             modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
@@ -434,22 +437,23 @@ fun MoreTabContent(
 
         // Global search pill
         item(key = "mt_search") {
+            val accent = Color(0xFFA84705)
             Surface(
                 shape = CircleShape,
                 color = extras.cardSurface,
-                shadowElevation = if (extras.isDark) 0.dp else 2.dp,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp)
-                    .height(54.dp)
-                    .border(1.dp, cs.outlineVariant.copy(alpha = 0.4f), CircleShape),
+                    .height(52.dp)
+                    .tintedElevation(if (extras.isDark) 0.dp else 4.dp, CircleShape, accent, ambientAlpha = 0.08f, spotAlpha = 0.14f)
+                    .specularBorder(CircleShape, isOnGradient = false, isDark = extras.isDark, accent = accent),
             ) {
                 Row(
                     modifier = Modifier.fillMaxSize().padding(start = 16.dp, end = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Icon(Icons.Rounded.Search, contentDescription = null, tint = Color(0xFFA84705), modifier = Modifier.size(22.dp))
+                    Icon(Icons.Rounded.Search, contentDescription = null, tint = accent, modifier = Modifier.size(20.dp))
                     Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                         if (searchQuery.isEmpty()) {
                             Text("Search everything across Vellum…", color = cs.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -459,7 +463,7 @@ fun MoreTabContent(
                             onValueChange = onSearchChange,
                             singleLine = true,
                             textStyle = MaterialTheme.typography.bodyLarge.copy(color = cs.onSurface),
-                            cursorBrush = SolidColor(Color(0xFFA84705)),
+                            cursorBrush = SolidColor(accent),
                             keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Search),
                             keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
                             modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
@@ -481,16 +485,24 @@ fun MoreTabContent(
         if (isSearchingAll) {
             if (filteredAll.isEmpty()) {
                 item(key = "mt_empty_search") {
-                    Box(Modifier.padding(horizontal = 16.dp)) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
                         EmptyVaultCard(
                             title = "No matching items",
-                            subtitle = if (searchQuery.isNotBlank()) "Nothing matched “${searchQuery.trim()}”." else "No items match the current filter.",
-                            primaryLabel = "Clear",
+                            subtitle = if (searchQuery.isNotBlank()) "Nothing matched “${searchQuery.trim()}”. Jump straight to a section below:" else "No items match the current filter.",
+                            primaryLabel = "Clear search",
                             onPrimary = {
                                 onSearchChange("")
                                 onClearAuditFilter()
                             },
                         )
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            item { ColorfulFilterChip("Cards", cards.size, false, Color(0xFF12429E), Color(0xFF0E88A8)) { onSearchChange(""); onClearAuditFilter(); onJumpToCards() } }
+                            item { ColorfulFilterChip("PINs", standalonePins.size + cardsWithPin.size, false, Color(0xFF212D7D), Color(0xFF007799)) { onSearchChange(""); onClearAuditFilter(); onJumpToPins() } }
+                            item { ColorfulFilterChip("Passwords", logins.size, false, Color(0xFF4536B8), Color(0xFFC23676)) { onSearchChange(""); onClearAuditFilter(); onJumpToLogins() } }
+                        }
                     }
                 }
             } else {

@@ -111,7 +111,9 @@ import dev.localvault.secure.ui.components.rememberScrambleText
 import dev.localvault.secure.ui.components.rememberSecretFieldTransformation
 import dev.localvault.secure.ui.theme.ExpressiveMotion
 import dev.localvault.secure.ui.theme.LocalVaultExtraColors
+import dev.localvault.secure.ui.theme.specularBorder
 import dev.localvault.secure.ui.theme.swatch
+import dev.localvault.secure.ui.theme.tintedElevation
 import kotlinx.coroutines.delay
 
 /**
@@ -176,22 +178,23 @@ fun AuthenticatorScreen(
 
         // Search Pill
         item(key = "totp_search") {
+            val accent = Color(0xFF0A6048)
             Surface(
                 shape = CircleShape,
                 color = extras.cardSurface,
-                shadowElevation = if (extras.isDark) 0.dp else 2.dp,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp)
-                    .height(54.dp)
-                    .border(1.dp, cs.outlineVariant.copy(alpha = 0.4f), CircleShape),
+                    .height(52.dp)
+                    .tintedElevation(if (extras.isDark) 0.dp else 4.dp, CircleShape, accent, ambientAlpha = 0.08f, spotAlpha = 0.14f)
+                    .specularBorder(CircleShape, isOnGradient = false, isDark = extras.isDark, accent = accent),
             ) {
                 Row(
                     modifier = Modifier.fillMaxSize().padding(start = 16.dp, end = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Icon(Icons.Rounded.Search, contentDescription = null, tint = Color(0xFF0A6048), modifier = Modifier.size(22.dp))
+                    Icon(Icons.Rounded.Search, contentDescription = null, tint = accent, modifier = Modifier.size(20.dp))
                     Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                         if (searchQuery.isEmpty()) {
                             Text("Search 2FA accounts, issuers…", color = cs.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -201,7 +204,7 @@ fun AuthenticatorScreen(
                             onValueChange = onSearchChange,
                             singleLine = true,
                             textStyle = MaterialTheme.typography.bodyLarge.copy(color = cs.onSurface),
-                            cursorBrush = SolidColor(Color(0xFF0A6048)),
+                            cursorBrush = SolidColor(accent),
                             keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Search),
                             keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
                             modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
@@ -213,29 +216,32 @@ fun AuthenticatorScreen(
                         }
                     } else {
                         IconButton(onClick = onScanQrClick, modifier = Modifier.size(48.dp)) {
-                            Icon(Icons.Rounded.QrCodeScanner, contentDescription = "Scan 2FA QR code", tint = Color(0xFF0A6048))
+                            Icon(Icons.Rounded.QrCodeScanner, contentDescription = "Scan 2FA QR code", tint = accent)
                         }
                     }
                 }
             }
         }
 
-        // Emerald / Teal Hero Banner
+        // Compact Emerald / Teal Hero Banner so live 2FA codes stay above the fold
         item(key = "totp_hero") {
+            val heroShape = RoundedCornerShape(24.dp)
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp)
-                    .clip(RoundedCornerShape(28.dp))
+                    .tintedElevation(if (extras.isDark) 6.dp else 12.dp, heroShape, Color(0xFF0A6048), ambientAlpha = 0.20f, spotAlpha = 0.30f)
+                    .clip(heroShape)
                     .background(Brush.linearGradient(listOf(Color(0xFF0A6048), Color(0xFF0E88A8))))
+                    .specularBorder(heroShape, isOnGradient = true)
                     .heroGlassShimmer(),
             ) {
                 Canvas(modifier = Modifier.matchParentSize()) {
-                    drawCircle(Color.White.copy(alpha = 0.11f), radius = size.height * 0.65f, center = Offset(size.width * 0.92f, size.height * 0.14f))
-                    drawCircle(Color.White.copy(alpha = 0.06f), radius = size.height * 0.44f, center = Offset(size.width * 0.08f, size.height * 0.96f))
+                    drawCircle(Color.White.copy(alpha = 0.10f), radius = size.height * 0.72f, center = Offset(size.width * 0.92f, size.height * 0.14f))
+                    drawCircle(Color.White.copy(alpha = 0.05f), radius = size.height * 0.46f, center = Offset(size.width * 0.08f, size.height * 0.96f))
                 }
                 Column(
-                    modifier = Modifier.padding(20.dp),
+                    modifier = Modifier.padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     Row(
@@ -245,43 +251,24 @@ fun AuthenticatorScreen(
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(46.dp)
-                                .clip(RoundedCornerShape(15.dp))
-                                .background(Color.White.copy(alpha = 0.22f)),
+                                .size(44.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(Color.White.copy(alpha = 0.20f))
+                                .specularBorder(RoundedCornerShape(14.dp), isOnGradient = true),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Icon(Icons.Rounded.LockClock, contentDescription = null, tint = Color.White, modifier = Modifier.size(24.dp))
+                            Icon(Icons.Rounded.LockClock, contentDescription = null, tint = Color.White, modifier = Modifier.size(22.dp))
                         }
                         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text("2FA Authenticator", style = MaterialTheme.typography.titleLarge, color = Color.White, fontWeight = FontWeight.ExtraBold)
-                            Text("Scan a website QR or enter a setup key offline.", style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.88f))
+                            Text("2FA Authenticator", style = MaterialTheme.typography.titleLarge, color = Color.White, fontWeight = FontWeight.Bold)
+                            Text("RFC 6238 · Offline QR & key setup", style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.86f))
                         }
-                        Box(
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .background(Color.White.copy(alpha = 0.20f))
-                                .padding(horizontal = 12.dp, vertical = 6.dp),
-                        ) {
-                            Text(
-                                totpItems.size.toString(),
-                                color = Color.White,
-                                style = MaterialTheme.typography.titleMedium.copy(fontFamily = FontFamily.Monospace, fontFeatureSettings = "tnum"),
-                                fontWeight = FontWeight.ExtraBold,
-                            )
-                        }
-                    }
-
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf("RFC 6238 TOTP", "QR + Photo", "Encrypted offline").forEach { tag ->
-                            Box(
-                                modifier = Modifier
-                                    .clip(CircleShape)
-                                    .background(Color.White.copy(alpha = 0.20f))
-                                    .padding(horizontal = 11.dp, vertical = 4.dp),
-                            ) {
-                                Text(tag, color = Color.White, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
-                            }
-                        }
+                        Text(
+                            totpItems.size.toString(),
+                            color = Color.White,
+                            style = MaterialTheme.typography.headlineMedium.copy(fontFamily = FontFamily.Monospace, fontFeatureSettings = "tnum"),
+                            fontWeight = FontWeight.ExtraBold,
+                        )
                     }
 
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -289,39 +276,41 @@ fun AuthenticatorScreen(
                             onClick = onScanQrClick,
                             shape = CircleShape,
                             colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color(0xFF0A6048)),
-                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 9.dp),
-                            modifier = Modifier.heightIn(min = 42.dp),
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                            modifier = Modifier.heightIn(min = 40.dp),
                         ) {
                             Icon(Icons.Rounded.QrCodeScanner, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.size(6.dp))
-                            Text("Scan QR", fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.labelLarge)
+                            Spacer(Modifier.size(8.dp))
+                            Text("Scan QR", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge)
                         }
                         Box(
                             modifier = Modifier
-                                .heightIn(min = 42.dp)
+                                .heightIn(min = 40.dp)
                                 .clip(CircleShape)
-                                .background(Color.White.copy(alpha = 0.22f))
+                                .background(Color.White.copy(alpha = 0.18f))
+                                .specularBorder(CircleShape, isOnGradient = true)
                                 .clickable(onClick = onAddTotpClick)
-                                .padding(horizontal = 14.dp, vertical = 9.dp),
+                                .padding(horizontal = 16.dp, vertical = 8.dp),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Icon(Icons.Rounded.Add, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
-                                Text("Add key", color = Color.White, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge)
+                                Text("Add key", color = Color.White, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelLarge)
                             }
                         }
                         Box(
                             modifier = Modifier
-                                .heightIn(min = 42.dp)
+                                .heightIn(min = 40.dp)
                                 .clip(CircleShape)
-                                .background(Color.White.copy(alpha = 0.22f))
+                                .background(Color.White.copy(alpha = 0.18f))
+                                .specularBorder(CircleShape, isOnGradient = true)
                                 .clickable(onClick = onPasteTotpFromClipboard)
-                                .padding(horizontal = 14.dp, vertical = 9.dp),
+                                .padding(horizontal = 16.dp, vertical = 8.dp),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Icon(Icons.Rounded.ContentPaste, contentDescription = null, tint = Color.White, modifier = Modifier.size(15.dp))
-                                Text("Paste", color = Color.White, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge)
+                                Text("Paste", color = Color.White, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelLarge)
                             }
                         }
                     }
@@ -331,13 +320,18 @@ fun AuthenticatorScreen(
 
         if (filtered.isEmpty()) {
             item(key = "totp_empty") {
+                val emptyShape = RoundedCornerShape(24.dp)
                 Surface(
-                    shape = RoundedCornerShape(28.dp),
+                    shape = emptyShape,
                     color = extras.cardSurface,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
+                        .tintedElevation(if (extras.isDark) 0.dp else 6.dp, emptyShape, cs.primary, ambientAlpha = 0.06f, spotAlpha = 0.12f)
+                        .specularBorder(emptyShape, isOnGradient = false, isDark = extras.isDark, accent = cs.primary),
                 ) {
                     Column(
-                        modifier = Modifier.padding(horizontal = 24.dp, vertical = 30.dp),
+                        modifier = Modifier.padding(horizontal = 24.dp, vertical = 32.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
@@ -345,10 +339,11 @@ fun AuthenticatorScreen(
                             modifier = Modifier
                                 .size(60.dp)
                                 .clip(RoundedCornerShape(20.dp))
-                                .background(Brush.linearGradient(listOf(Color(0xFF0A6048), Color(0xFF0E88A8)))),
+                                .background(Brush.linearGradient(listOf(Color(0xFF0A6048), Color(0xFF0E88A8))))
+                                .specularBorder(RoundedCornerShape(20.dp), isOnGradient = true),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Icon(Icons.Rounded.QrCodeScanner, contentDescription = null, tint = Color.White, modifier = Modifier.size(30.dp))
+                            Icon(Icons.Rounded.QrCodeScanner, contentDescription = null, tint = Color.White, modifier = Modifier.size(28.dp))
                         }
                         Text(
                             if (totpItems.isEmpty()) "No 2FA codes yet" else "No matching accounts",
@@ -365,14 +360,14 @@ fun AuthenticatorScreen(
                             color = cs.onSurfaceVariant,
                             textAlign = TextAlign.Center,
                         )
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Button(
                                 onClick = { if (totpItems.isEmpty()) onScanQrClick() else onSearchChange("") },
                                 shape = CircleShape,
                             ) {
                                 if (totpItems.isEmpty()) {
                                     Icon(Icons.Rounded.QrCodeScanner, contentDescription = null, modifier = Modifier.size(18.dp))
-                                    Spacer(Modifier.size(6.dp))
+                                    Spacer(Modifier.size(8.dp))
                                 }
                                 Text(if (totpItems.isEmpty()) "Scan QR code" else "Clear search", fontWeight = FontWeight.Bold)
                             }
@@ -415,6 +410,7 @@ private fun TotpAuthenticatorCard(
     onEdit: () -> Unit,
 ) {
     val sw = gradient.swatch()
+    val extras = LocalVaultExtraColors.current
     val haptics = LocalHapticFeedback.current
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
@@ -434,13 +430,16 @@ private fun TotpAuthenticatorCard(
         ExpressiveMotion.fastEffects(),
         label = "tfaRing",
     )
+    val cardShape = RoundedCornerShape(24.dp)
 
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .scale(scale)
-            .clip(RoundedCornerShape(24.dp))
+            .tintedElevation(if (extras.isDark) 6.dp else 10.dp, cardShape, sw.start, ambientAlpha = 0.18f, spotAlpha = 0.28f)
+            .clip(cardShape)
             .background(Brush.linearGradient(listOf(sw.start, sw.end)))
+            .specularBorder(cardShape, isOnGradient = true)
             .clickable(
                 interactionSource = interaction,
                 indication = ripple(color = Color.White),
