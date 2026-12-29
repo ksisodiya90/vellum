@@ -150,7 +150,7 @@ fun CardsTabContent(
 
         // Search Pill with offline Scan Card shortcut
         item(key = "ct_search") {
-            val accent = Color(0xFF0E88A8)
+            val accent = extras.brandInk
             Surface(
                 shape = CircleShape,
                 color = extras.cardSurface,
@@ -188,7 +188,7 @@ fun CardsTabContent(
                         }
                     } else {
                         IconButton(onClick = onScanCard, modifier = Modifier.size(48.dp)) {
-                            Icon(Icons.Rounded.CameraAlt, contentDescription = "Scan card", tint = Color(0xFFC23676))
+                            Icon(Icons.Rounded.CameraAlt, contentDescription = "Scan card", tint = accent)
                         }
                     }
                 }
@@ -229,31 +229,31 @@ fun CardsTabContent(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     item {
-                        ColorfulFilterChip("All", cards.size, cardSubFilter == "ALL", Color(0xFF12429E), Color(0xFF0E88A8)) { cardSubFilter = "ALL" }
+                        ColorfulFilterChip("All", cards.size, cardSubFilter == "ALL", extras.brandStart, extras.brandEnd) { cardSubFilter = "ALL" }
                     }
                     if (expiringCardSet.isNotEmpty()) {
                         item {
-                            ColorfulFilterChip("Expiring", expiringCardSet.size, cardSubFilter == "EXPIRING", Color(0xFFB52F45), Color(0xFFC96F0A)) {
+                            ColorfulFilterChip("Expiring", expiringCardSet.size, cardSubFilter == "EXPIRING", extras.exportDanger, extras.accentStart) {
                                 cardSubFilter = if (cardSubFilter == "EXPIRING") "ALL" else "EXPIRING"
                             }
                         }
                     }
                     issuerOpts.forEach { issuerName ->
                         item(key = "cti_$issuerName") {
-                            ColorfulFilterChip(issuerName, null, cardSubFilter == "ISSUER:$issuerName", Color(0xFF12429E), Color(0xFF0E88A8)) {
+                            ColorfulFilterChip(issuerName, null, cardSubFilter == "ISSUER:$issuerName", extras.brandStart, extras.brandToneEnd) {
                                 cardSubFilter = if (cardSubFilter == "ISSUER:$issuerName") "ALL" else "ISSUER:$issuerName"
                             }
                         }
                     }
                     typeOpts.forEach { cType ->
                         item(key = "ctt_$cType") {
-                            ColorfulFilterChip(cType, null, cardSubFilter == "TYPE:$cType", Color(0xFF005F78), Color(0xFF4536B8)) {
+                            ColorfulFilterChip(cType, null, cardSubFilter == "TYPE:$cType", extras.brandToneStart, extras.brandToneEnd) {
                                 cardSubFilter = if (cardSubFilter == "TYPE:$cType") "ALL" else "TYPE:$cType"
                             }
                         }
                     }
                     item {
-                        ColorfulFilterChip(sortOrder.label, null, false, Color(0xFF1D4354), Color(0xFF2E6378)) { onCycleSort() }
+                        ColorfulFilterChip(sortOrder.label, null, false, extras.brandToneStart, extras.brandToneEnd) { onCycleSort() }
                     }
                 }
             }
@@ -437,7 +437,7 @@ fun MoreTabContent(
 
         // Global search pill
         item(key = "mt_search") {
-            val accent = Color(0xFFA84705)
+            val accent = extras.brandInk
             Surface(
                 shape = CircleShape,
                 color = extras.cardSurface,
@@ -475,7 +475,7 @@ fun MoreTabContent(
                         }
                     } else {
                         IconButton(onClick = onScanCard, modifier = Modifier.size(48.dp)) {
-                            Icon(Icons.Rounded.CameraAlt, contentDescription = "Scan card", tint = Color(0xFFC23676))
+                            Icon(Icons.Rounded.CameraAlt, contentDescription = "Scan card", tint = accent)
                         }
                     }
                 }
@@ -499,17 +499,17 @@ fun MoreTabContent(
                             },
                         )
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            item { ColorfulFilterChip("Cards", cards.size, false, Color(0xFF12429E), Color(0xFF0E88A8)) { onSearchChange(""); onClearAuditFilter(); onJumpToCards() } }
-                            item { ColorfulFilterChip("PINs", standalonePins.size + cardsWithPin.size, false, Color(0xFF212D7D), Color(0xFF007799)) { onSearchChange(""); onClearAuditFilter(); onJumpToPins() } }
-                            item { ColorfulFilterChip("Passwords", logins.size, false, Color(0xFF4536B8), Color(0xFFC23676)) { onSearchChange(""); onClearAuditFilter(); onJumpToLogins() } }
+                            item { ColorfulFilterChip("Cards", cards.size, false, extras.brandStart, extras.brandEnd) { onSearchChange(""); onClearAuditFilter(); onJumpToCards() } }
+                            item { ColorfulFilterChip("PINs", standalonePins.size + cardsWithPin.size, false, extras.brandToneStart, extras.brandToneEnd) { onSearchChange(""); onClearAuditFilter(); onJumpToPins() } }
+                            item { ColorfulFilterChip("Passwords", logins.size, false, extras.brandStart, extras.brandToneEnd) { onSearchChange(""); onClearAuditFilter(); onJumpToLogins() } }
                         }
                     }
                 }
             } else {
                 groupedAll.forEach { (type, groupItems) ->
-                    val (hdrStart, hdrEnd) = typeHeaderColors(type)
                     val groupColorMap = colorMapByType[type].orEmpty()
                     item(key = "mt_gh_${type.key}") {
+                        val (hdrStart, hdrEnd) = typeHeaderColors(type)
                         Row(
                             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -567,7 +567,7 @@ fun MoreTabContent(
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Text("All sections", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold, color = cs.onSurface)
-                    ColorfulFilterChip(sortOrder.label, null, false, Color(0xFF1D4354), Color(0xFF2E6378)) { onCycleSort() }
+                    ColorfulFilterChip(sortOrder.label, null, false, extras.brandToneStart, extras.brandToneEnd) { onCycleSort() }
                 }
             }
             item(key = "mt_bento") {
@@ -657,12 +657,12 @@ fun MoreTabContent(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        VibrantIconTile(sectionIcon(VaultSection.PINNED), Color(0xFFB52F45), Color(0xFFC96F0A), size = 30.dp, corner = 10.dp)
+                        VibrantIconTile(sectionIcon(VaultSection.PINNED), extras.accentStart, extras.brandEnd, size = 30.dp, corner = 10.dp)
                         Text("Pinned favorites", style = MaterialTheme.typography.titleMedium, color = cs.onSurface)
                         Text(
                             pinnedItems.size.toString(),
                             style = MaterialTheme.typography.labelMedium.copy(fontFamily = FontFamily.Monospace, fontFeatureSettings = "tnum"),
-                            color = Color(0xFFB52F45),
+                            color = extras.brandInk,
                             fontWeight = FontWeight.ExtraBold,
                         )
                     }

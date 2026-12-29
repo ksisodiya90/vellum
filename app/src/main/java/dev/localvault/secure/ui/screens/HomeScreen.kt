@@ -972,13 +972,13 @@ fun HomeScreen(
                         }
                     }
                     grouped.forEachIndexed { groupIdx, (type, groupItems) ->
-                        val (hdrStart, hdrEnd) = typeHeaderColors(type)
                         val groupColorMap = colorMapByType[type].orEmpty()
 
                         if (groupIdx > 0) {
                             item(key = "grp_gap_${type.key}") { Spacer(Modifier.height(22.dp)) }
                         }
                         item(key = "hdr_${type.key}") {
+                            val (hdrStart, hdrEnd) = typeHeaderColors(type)
                             Row(
                                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -1091,13 +1091,8 @@ fun HomeScreen(
     }
 }
 
-internal fun typeHeaderColors(type: ItemType): Pair<Color, Color> = when (type) {
-    ItemType.CARD -> Color(0xFF12429E) to Color(0xFF0E88A8)
-    ItemType.LOGIN -> Color(0xFF4536B8) to Color(0xFFC23676)
-    ItemType.PIN -> Color(0xFF212D7D) to Color(0xFF0E88A8)
-    ItemType.KEY -> Color(0xFFA84705) to Color(0xFFC96F0A)
-    ItemType.NOTE -> Color(0xFF0A6048) to Color(0xFF2E8540)
-}
+@Composable
+internal fun typeHeaderColors(type: ItemType): Pair<Color, Color> = sectionGradient(itemTypeToSection(type))
 
 internal fun displayTitle(item: VaultItem): String = when (item.type) {
     ItemType.CARD -> item.nickname.ifBlank { item.network.ifBlank { "Untitled card" } }
@@ -1271,7 +1266,7 @@ internal fun CreditCardGradientTile(
                             modifier = Modifier.weight(1f, fill = false),
                         )
                         if (item.isFavorite) {
-                            Icon(Icons.Rounded.Star, contentDescription = "Pinned", tint = Color(0xFFFFE082), modifier = Modifier.size(15.dp))
+                            Icon(Icons.Rounded.Star, contentDescription = "Pinned", tint = LocalVaultExtraColors.current.starGold, modifier = Modifier.size(15.dp))
                         }
                     }
                     val sub = buildList {
@@ -1328,14 +1323,14 @@ internal fun CreditCardGradientTile(
                         modifier = Modifier
                             .padding(end = 6.dp)
                             .clip(CircleShape)
-                            .background(if (isExpired) Color(0xFFFFDAD6) else Color(0xFFFFF0C2))
+                            .background(if (isExpired) Color(0xFFFFDAD6) else extras.warningContainer)
                             .padding(horizontal = 8.dp, vertical = 2.dp),
                     ) {
                         Text(
                             if (isExpired) "Expired" else "Soon",
                             fontSize = 10.sp,
                             fontWeight = FontWeight.ExtraBold,
-                            color = if (isExpired) Color(0xFF690005) else Color(0xFF5A3700),
+                            color = if (isExpired) Color(0xFF690005) else extras.onWarningContainer,
                         )
                     }
                 }
@@ -1457,11 +1452,12 @@ private fun ProtectedSecretChip(
             Text(mask, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
         }
     } else {
+        val tileExtras = LocalVaultExtraColors.current
         Row(
             modifier = Modifier
                 .heightIn(min = 36.dp)
                 .clip(RoundedCornerShape(18.dp))
-                .background(Color(0xFFD6FBE2))
+                .background(tileExtras.revealContainer)
                 .padding(start = 10.dp, end = 4.dp, top = 3.dp, bottom = 3.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -1485,7 +1481,7 @@ private fun ProtectedSecretChip(
                 Icon(
                     if (copied) Icons.Rounded.Check else Icons.Rounded.ContentCopy,
                     contentDescription = "Copy $hint",
-                    tint = Color(0xFF06391C),
+                    tint = tileExtras.onRevealContainer,
                     modifier = Modifier.size(13.dp),
                 )
                 val scrambledSecret = rememberScrambleText(
@@ -1496,10 +1492,10 @@ private fun ProtectedSecretChip(
                     durationMs = 340,
                     triggerKey = deadlineElapsedMs,
                 )
-                Text(hint, color = Color(0xFF0A552A), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                Text(hint, color = tileExtras.onRevealSubtle, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                 Text(
                     scrambledSecret,
-                    color = Color(0xFF06391C),
+                    color = tileExtras.onRevealContainer,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.ExtraBold,
                     fontFamily = FontFamily.Monospace,
@@ -1507,7 +1503,7 @@ private fun ProtectedSecretChip(
                 )
                 Text(
                     "${remSec}s",
-                    color = Color(0xFF0A552A).copy(alpha = 0.82f),
+                    color = tileExtras.onRevealSubtle.copy(alpha = 0.82f),
                     fontSize = 10.5.sp,
                     fontFamily = FontFamily.Monospace,
                     fontWeight = FontWeight.SemiBold,
@@ -1517,11 +1513,11 @@ private fun ProtectedSecretChip(
                 modifier = Modifier
                     .size(28.dp)
                     .clip(CircleShape)
-                    .background(Color(0xFF06391C).copy(alpha = 0.12f))
+                    .background(tileExtras.onRevealContainer.copy(alpha = 0.12f))
                     .clickable(onClick = onHide),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(Icons.Rounded.VisibilityOff, contentDescription = "Hide $hint", tint = Color(0xFF06391C), modifier = Modifier.size(14.dp))
+                Icon(Icons.Rounded.VisibilityOff, contentDescription = "Hide $hint", tint = tileExtras.onRevealContainer, modifier = Modifier.size(14.dp))
             }
         }
     }
@@ -1597,7 +1593,7 @@ internal fun PinGradientCard(
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(title, style = MaterialTheme.typography.titleMedium, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                        if (item.isFavorite) Icon(Icons.Rounded.Star, contentDescription = "Pinned", tint = Color(0xFFFFE082), modifier = Modifier.size(15.dp))
+                        if (item.isFavorite) Icon(Icons.Rounded.Star, contentDescription = "Pinned", tint = LocalVaultExtraColors.current.starGold, modifier = Modifier.size(15.dp))
                     }
                     if (item.pinApp.isNotBlank()) {
                         Text(item.pinApp, style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.86f), maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -1646,7 +1642,7 @@ internal fun PinGradientCard(
                         .fillMaxWidth()
                         .heightIn(min = 48.dp)
                         .clip(RoundedCornerShape(14.dp))
-                        .background(Color(0xFFD6FBE2))
+                        .background(extras.revealContainer)
                         .clickable {
                             if (SystemClock.elapsedRealtime() < deadline) onCopy(item.pin, "PIN")
                             else onHideSecret(pinKey)
@@ -1657,7 +1653,7 @@ internal fun PinGradientCard(
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             text = scrambledPin,
-                            color = Color(0xFF06391C),
+                            color = extras.onRevealContainer,
                             fontFamily = FontFamily.Monospace,
                             fontWeight = FontWeight.ExtraBold,
                             fontSize = 20.sp,
@@ -1665,13 +1661,13 @@ internal fun PinGradientCard(
                         )
                         Text(
                             text = "Tap to copy · ${remSec}s",
-                            color = Color(0xFF0A552A),
+                            color = extras.onRevealSubtle,
                             style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                             fontWeight = FontWeight.Bold,
                         )
                     }
-                    Box(modifier = Modifier.fillMaxWidth().height(3.dp).clip(CircleShape).background(Color(0xFF06391C).copy(alpha = 0.14f))) {
-                        Box(modifier = Modifier.fillMaxWidth(fraction).height(3.dp).clip(CircleShape).background(Color(0xFF0A6048)))
+                    Box(modifier = Modifier.fillMaxWidth().height(3.dp).clip(CircleShape).background(extras.onRevealContainer.copy(alpha = 0.14f))) {
+                        Box(modifier = Modifier.fillMaxWidth(fraction).height(3.dp).clip(CircleShape).background(extras.revealProgress))
                     }
                 }
             } else {
@@ -1782,7 +1778,7 @@ internal fun LoginGradientCard(
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(title, style = MaterialTheme.typography.titleMedium, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                        if (item.isFavorite) Icon(Icons.Rounded.Star, contentDescription = "Pinned", tint = Color(0xFFFFE082), modifier = Modifier.size(15.dp))
+                        if (item.isFavorite) Icon(Icons.Rounded.Star, contentDescription = "Pinned", tint = LocalVaultExtraColors.current.starGold, modifier = Modifier.size(15.dp))
                     }
                     if (host.isNotBlank()) {
                         Text(host, style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.86f), maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -1833,7 +1829,7 @@ internal fun LoginGradientCard(
                         .fillMaxWidth()
                         .padding(end = 8.dp)
                         .clip(RoundedCornerShape(14.dp))
-                        .background(Color(0xFFD6FBE2))
+                        .background(extras.revealContainer)
                         .clickable { onCopy(item.password, "Password") }
                         .padding(horizontal = 12.dp, vertical = 9.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -1845,7 +1841,7 @@ internal fun LoginGradientCard(
                     ) {
                         Text(
                             text = scrambledPw,
-                            color = Color(0xFF06391C),
+                            color = extras.onRevealContainer,
                             fontFamily = FontFamily.Monospace,
                             fontWeight = FontWeight.ExtraBold,
                             fontSize = 14.sp,
@@ -1855,13 +1851,13 @@ internal fun LoginGradientCard(
                         )
                         Text(
                             text = "${remSec.coerceAtLeast(1L)}s",
-                            color = Color(0xFF0A552A),
+                            color = extras.onRevealSubtle,
                             style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                             fontWeight = FontWeight.Bold,
                         )
                     }
-                    Box(modifier = Modifier.fillMaxWidth().height(3.dp).clip(CircleShape).background(Color(0xFF06391C).copy(alpha = 0.14f))) {
-                        Box(modifier = Modifier.fillMaxWidth(frac).height(3.dp).clip(CircleShape).background(Color(0xFF0A6048)))
+                    Box(modifier = Modifier.fillMaxWidth().height(3.dp).clip(CircleShape).background(extras.onRevealContainer.copy(alpha = 0.14f))) {
+                        Box(modifier = Modifier.fillMaxWidth(frac).height(3.dp).clip(CircleShape).background(extras.revealProgress))
                     }
                 }
             }
@@ -1915,7 +1911,7 @@ internal fun KeyGradientCard(
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(displayTitle(item), style = MaterialTheme.typography.titleMedium, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                        if (item.isFavorite) Icon(Icons.Rounded.Star, contentDescription = "Pinned", tint = Color(0xFFFFE082), modifier = Modifier.size(15.dp))
+                        if (item.isFavorite) Icon(Icons.Rounded.Star, contentDescription = "Pinned", tint = LocalVaultExtraColors.current.starGold, modifier = Modifier.size(15.dp))
                     }
                     Text(CardHelpers.maskKeyPreview(item.value), style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace), color = Color.White.copy(alpha = 0.86f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
@@ -1969,7 +1965,10 @@ internal fun NoteGradientCard(
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(title, style = MaterialTheme.typography.titleMedium, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                    if (item.isFavorite) Icon(Icons.Rounded.Star, contentDescription = "Pinned", tint = if (isDark) Color(0xFFFFE082) else Color(0xFFA84705), modifier = Modifier.size(15.dp))
+                    if (item.isFavorite) {
+                        val noteExtras = LocalVaultExtraColors.current
+                        Icon(Icons.Rounded.Star, contentDescription = "Pinned", tint = if (isDark) noteExtras.starGold else noteExtras.warning, modifier = Modifier.size(15.dp))
+                    }
                 }
                 if (body.isNotBlank()) {
                     Text(body, style = MaterialTheme.typography.bodySmall, color = ink.copy(alpha = 0.80f), maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -2004,9 +2003,9 @@ internal fun EmptyVaultCard(
         Column(modifier = Modifier.padding(horizontal = 24.dp, vertical = 32.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
             // Playful mini fan of colorful dots around the Vellum icon
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Box(modifier = Modifier.size(18.dp).clip(CircleShape).background(Brush.linearGradient(listOf(Color(0xFFB52F45), Color(0xFFC96F0A)))))
+                Box(modifier = Modifier.size(18.dp).clip(CircleShape).background(Brush.linearGradient(listOf(extras.brandStart, extras.brandEnd))))
                 VellumAppIcon(size = 66.dp, cornerRadius = 21.dp, contentDescription = null)
-                Box(modifier = Modifier.size(18.dp).clip(CircleShape).background(Brush.linearGradient(listOf(Color(0xFF4536B8), Color(0xFF0E88A8)))))
+                Box(modifier = Modifier.size(18.dp).clip(CircleShape).background(Brush.linearGradient(listOf(extras.brandToneStart, extras.brandToneEnd))))
             }
             Text(title, style = MaterialTheme.typography.headlineSmall, color = cs.onSurface)
             Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant, textAlign = TextAlign.Center)

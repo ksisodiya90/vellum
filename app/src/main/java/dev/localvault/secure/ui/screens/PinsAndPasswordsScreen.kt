@@ -150,7 +150,7 @@ fun PinsAndPasswordsScreen(
 
         if (selectedSubTab != PinPassTab.GENERATOR) {
             item(key = "pp_search") {
-                val accent = if (selectedSubTab == PinPassTab.PINS) Color(0xFF007799) else Color(0xFF4536B8)
+                val accent = if (selectedSubTab == PinPassTab.PINS) extras.brandInk else extras.brandStart
                 val placeholder = if (selectedSubTab == PinPassTab.PINS) "Search UPI, ATM & card PINs…" else "Search sites, usernames…"
                 Surface(
                     shape = CircleShape,
@@ -223,9 +223,9 @@ fun PinsAndPasswordsScreen(
                         contentPadding = PaddingValues(horizontal = 16.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        item { ColorfulFilterChip("All", standalonePins.size + cardsWithPin.size, pinSubFilter == "ALL", Color(0xFF212D7D), Color(0xFF007799)) { pinSubFilter = "ALL" } }
-                        item { ColorfulFilterChip("UPI & Bank", standalonePins.size, pinSubFilter == "STANDALONE", Color(0xFF005F78), Color(0xFF0E88A8)) { pinSubFilter = "STANDALONE" } }
-                        item { ColorfulFilterChip("Card PINs", cardsWithPin.size, pinSubFilter == "CARD_PINS", Color(0xFF12429E), Color(0xFF4536B8)) { pinSubFilter = "CARD_PINS" } }
+                        item { ColorfulFilterChip("All", standalonePins.size + cardsWithPin.size, pinSubFilter == "ALL", extras.brandStart, extras.brandEnd) { pinSubFilter = "ALL" } }
+                        item { ColorfulFilterChip("UPI & Bank", standalonePins.size, pinSubFilter == "STANDALONE", extras.brandToneStart, extras.brandToneEnd) { pinSubFilter = "STANDALONE" } }
+                        item { ColorfulFilterChip("Card PINs", cardsWithPin.size, pinSubFilter == "CARD_PINS", extras.brandStart, extras.brandToneEnd) { pinSubFilter = "CARD_PINS" } }
                     }
                 }
 
@@ -252,7 +252,7 @@ fun PinsAndPasswordsScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Text("UPI, ATM & Standalone PINs", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.ExtraBold, color = cs.onSurface)
-                                Text(filteredStandalone.size.toString(), style = MaterialTheme.typography.labelMedium.copy(fontFamily = FontFamily.Monospace), color = Color(0xFF007799), fontWeight = FontWeight.ExtraBold)
+                                Text(filteredStandalone.size.toString(), style = MaterialTheme.typography.labelMedium.copy(fontFamily = FontFamily.Monospace), color = extras.brandInk, fontWeight = FontWeight.ExtraBold)
                             }
                         }
                         itemsIndexed(filteredStandalone, key = { _, it -> "pp_sp_${it.id}" }) { idx, item ->
@@ -281,7 +281,7 @@ fun PinsAndPasswordsScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Text("Card PINs (from your Cards)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.ExtraBold, color = cs.onSurface)
-                                Text(filteredCardPins.size.toString(), style = MaterialTheme.typography.labelMedium.copy(fontFamily = FontFamily.Monospace), color = Color(0xFF12429E), fontWeight = FontWeight.ExtraBold)
+                                Text(filteredCardPins.size.toString(), style = MaterialTheme.typography.labelMedium.copy(fontFamily = FontFamily.Monospace), color = extras.brandInk, fontWeight = FontWeight.ExtraBold)
                             }
                         }
                         itemsIndexed(filteredCardPins, key = { _, it -> "pp_cp_${it.id}" }) { idx, card ->
@@ -339,15 +339,15 @@ fun PinsAndPasswordsScreen(
                             contentPadding = PaddingValues(horizontal = 16.dp),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            item { ColorfulFilterChip("All", logins.size, loginSubFilter == "ALL", Color(0xFF4536B8), Color(0xFFC23676)) { loginSubFilter = "ALL" } }
+                            item { ColorfulFilterChip("All", logins.size, loginSubFilter == "ALL", extras.brandStart, extras.brandEnd) { loginSubFilter = "ALL" } }
                             if (totpCount > 0) {
-                                item { ColorfulFilterChip("2FA", totpCount, loginSubFilter == "2FA", Color(0xFF0A6048), Color(0xFF13866B)) { loginSubFilter = if (loginSubFilter == "2FA") "ALL" else "2FA" } }
+                                item { ColorfulFilterChip("2FA", totpCount, loginSubFilter == "2FA", extras.brandToneStart, extras.brandToneEnd) { loginSubFilter = if (loginSubFilter == "2FA") "ALL" else "2FA" } }
                             }
                             if (flaggedLoginSet.isNotEmpty()) {
-                                item { ColorfulFilterChip("Flagged", flaggedLoginSet.size, loginSubFilter == "FLAGGED", Color(0xFFB52F45), Color(0xFFC96F0A)) { loginSubFilter = if (loginSubFilter == "FLAGGED") "ALL" else "FLAGGED" } }
+                                item { ColorfulFilterChip("Flagged", flaggedLoginSet.size, loginSubFilter == "FLAGGED", extras.exportDanger, extras.accentStart) { loginSubFilter = if (loginSubFilter == "FLAGGED") "ALL" else "FLAGGED" } }
                             }
-                            item { ColorfulFilterChip("Pinned", logins.count { it.isFavorite }, loginSubFilter == "PINNED", Color(0xFFA84705), Color(0xFFC96F0A)) { loginSubFilter = if (loginSubFilter == "PINNED") "ALL" else "PINNED" } }
-                            item { ColorfulFilterChip(sortOrder.label, null, false, Color(0xFF1D4354), Color(0xFF2E6378)) { onCycleSort() } }
+                            item { ColorfulFilterChip("Pinned", logins.count { it.isFavorite }, loginSubFilter == "PINNED", extras.accentStart, extras.accentEnd) { loginSubFilter = if (loginSubFilter == "PINNED") "ALL" else "PINNED" } }
+                            item { ColorfulFilterChip(sortOrder.label, null, false, extras.brandToneStart, extras.brandToneEnd) { onCycleSort() } }
                         }
                     }
                 }

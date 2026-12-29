@@ -1031,12 +1031,13 @@ fun SecureVaultApp(
                                                 shrinkTowards = Alignment.Bottom,
                                             ),
                                         ) {
+                                            val menuExtras = LocalVaultExtraColors.current
                                             val menuItems = listOf(
                                                 ColoredFabItem(
                                                     label = "Note",
                                                     icon = Icons.Rounded.Description,
-                                                    startColor = Color(0xFF0A6048),
-                                                    endColor = Color(0xFF2E8540),
+                                                    startColor = menuExtras.brandToneStart,
+                                                    endColor = menuExtras.brandEnd,
                                                     onClick = {
                                                         fabMenuExpanded = false; editingItem = null; prefillScan = null; prefillPassword = null
                                                         editorDefaultType = ItemType.NOTE; editorOpen = true
@@ -1045,8 +1046,8 @@ fun SecureVaultApp(
                                                 ColoredFabItem(
                                                     label = "Key",
                                                     icon = Icons.Rounded.Key,
-                                                    startColor = Color(0xFFA84705),
-                                                    endColor = Color(0xFFC96F0A),
+                                                    startColor = menuExtras.accentStart,
+                                                    endColor = menuExtras.accentEnd,
                                                     onClick = {
                                                         fabMenuExpanded = false; editingItem = null; prefillScan = null; prefillPassword = null
                                                         editorDefaultType = ItemType.KEY; editorOpen = true
@@ -1055,8 +1056,8 @@ fun SecureVaultApp(
                                                 ColoredFabItem(
                                                     label = "Scan 2FA QR",
                                                     icon = Icons.Rounded.QrCodeScanner,
-                                                    startColor = Color(0xFF0A6048),
-                                                    endColor = Color(0xFF13866B),
+                                                    startColor = menuExtras.brandStart,
+                                                    endColor = menuExtras.brandToneEnd,
                                                     onClick = {
                                                         fabMenuExpanded = false
                                                         totpScanTarget = TotpScanTarget.ADD_DIALOG
@@ -1066,8 +1067,8 @@ fun SecureVaultApp(
                                                 ColoredFabItem(
                                                     label = "2FA code",
                                                     icon = Icons.Rounded.LockClock,
-                                                    startColor = Color(0xFF0A6048),
-                                                    endColor = Color(0xFF0E88A8),
+                                                    startColor = menuExtras.brandToneStart,
+                                                    endColor = menuExtras.brandToneEnd,
                                                     onClick = {
                                                         fabMenuExpanded = false
                                                         totpPrefillSite = ""
@@ -1079,8 +1080,8 @@ fun SecureVaultApp(
                                                 ColoredFabItem(
                                                     label = "PIN",
                                                     icon = Icons.Rounded.Pin,
-                                                    startColor = Color(0xFF212D7D),
-                                                    endColor = Color(0xFF0E88A8),
+                                                    startColor = menuExtras.brandToneStart,
+                                                    endColor = menuExtras.brandEnd,
                                                     onClick = {
                                                         fabMenuExpanded = false; editingItem = null; prefillScan = null; prefillPassword = null
                                                         editorDefaultType = ItemType.PIN; editorOpen = true
@@ -1089,8 +1090,8 @@ fun SecureVaultApp(
                                                 ColoredFabItem(
                                                     label = "Login",
                                                     icon = Icons.Rounded.Person,
-                                                    startColor = Color(0xFF4536B8),
-                                                    endColor = Color(0xFF8F3BAD),
+                                                    startColor = menuExtras.brandStart,
+                                                    endColor = menuExtras.brandToneEnd,
                                                     onClick = {
                                                         fabMenuExpanded = false; editingItem = null; prefillScan = null; prefillPassword = null
                                                         editorDefaultType = ItemType.LOGIN; editorOpen = true
@@ -1099,8 +1100,8 @@ fun SecureVaultApp(
                                                 ColoredFabItem(
                                                     label = "Card",
                                                     icon = Icons.Rounded.CreditCard,
-                                                    startColor = Color(0xFF12429E),
-                                                    endColor = Color(0xFF0E88A8),
+                                                    startColor = menuExtras.brandStart,
+                                                    endColor = menuExtras.brandEnd,
                                                     onClick = {
                                                         fabMenuExpanded = false; editingItem = null; prefillScan = null; prefillPassword = null
                                                         editorDefaultType = ItemType.CARD; editorOpen = true
@@ -1109,8 +1110,8 @@ fun SecureVaultApp(
                                                 ColoredFabItem(
                                                     label = "Scan card",
                                                     icon = Icons.Rounded.CameraAlt,
-                                                    startColor = Color(0xFF961D59),
-                                                    endColor = Color(0xFFD95843),
+                                                    startColor = menuExtras.brandStart,
+                                                    endColor = menuExtras.accentEnd,
                                                     onClick = {
                                                         fabMenuExpanded = false; editingItem = null; returnToEditorOnScanCancel = false
                                                         scannerOpen = true
@@ -1555,7 +1556,7 @@ private fun VaultTopBar(
                                     modifier = Modifier
                                         .size(8.dp)
                                         .clip(CircleShape)
-                                        .background(Color(0xFFD97706)),
+                                        .background(extras.warning),
                                 )
                             }
                         },
@@ -1563,7 +1564,7 @@ private fun VaultTopBar(
                         Icon(
                             Icons.Rounded.CloudUpload,
                             contentDescription = "Backup & Google Drive",
-                            tint = Color(0xFF0E88A8),
+                            tint = extras.brandInk,
                             modifier = Modifier.size(21.dp),
                         )
                     }
@@ -1574,7 +1575,7 @@ private fun VaultTopBar(
                             Icon(
                                 Icons.Rounded.VerifiedUser,
                                 contentDescription = "Security & Settings",
-                                tint = Color(0xFF0A6048),
+                                tint = extras.brandInk,
                                 modifier = Modifier.size(21.dp),
                             )
                         }
@@ -1582,7 +1583,7 @@ private fun VaultTopBar(
                         Icon(
                             Icons.Rounded.VerifiedUser,
                             contentDescription = "Security & Settings",
-                            tint = if (extras.isDark) Color(0xFF6AE0BC) else Color(0xFF0A6048),
+                            tint = extras.success,
                             modifier = Modifier.size(21.dp),
                         )
                     }
@@ -1649,7 +1650,7 @@ private data class ColoredFabItem(
     val onClick: () -> Unit,
 )
 
-/** Material 3 Expressive expandable floating navigation dock: active tab expands into a gradient capsule with label. */
+/** Material 3 Expressive expandable floating navigation dock: active tab expands into a unified brand gradient capsule. */
 @Composable
 private fun FloatingNavToolbar(
     activeTab: SecureTab,
@@ -1658,12 +1659,7 @@ private fun FloatingNavToolbar(
 ) {
     val cs = MaterialTheme.colorScheme
     val extras = LocalVaultExtraColors.current
-    val activeAccent = when (activeTab) {
-        SecureTab.CARDS -> Color(0xFF12429E)
-        SecureTab.PIN_PASS -> Color(0xFF4536B8)
-        SecureTab.TWO_FA -> Color(0xFF0A6048)
-        SecureTab.MORE -> Color(0xFFA84705)
-    }
+    val activeAccent = extras.brandStart
     Surface(
         modifier = modifier
             .tintedElevation(if (extras.isDark) 6.dp else 12.dp, CircleShape, activeAccent, ambientAlpha = 0.14f, spotAlpha = 0.22f)
@@ -1682,12 +1678,8 @@ private fun FloatingNavToolbar(
         ) {
             SecureTab.entries.forEach { tab ->
                 val isSelected = activeTab == tab
-                val (tabStart, tabEnd) = when (tab) {
-                    SecureTab.CARDS -> Color(0xFF12429E) to Color(0xFF0E88A8)
-                    SecureTab.PIN_PASS -> Color(0xFF4536B8) to Color(0xFFC23676)
-                    SecureTab.TWO_FA -> Color(0xFF0A6048) to Color(0xFF0E88A8)
-                    SecureTab.MORE -> Color(0xFFA84705) to Color(0xFFC96F0A)
-                }
+                val tabStart = extras.brandStart
+                val tabEnd = extras.brandEnd
                 val interaction = remember { MutableInteractionSource() }
                 val pressed by interaction.collectIsPressedAsState()
                 val fg by animateColorAsState(
@@ -1763,6 +1755,7 @@ private fun ExpressiveDockFab(
     expanded: Boolean,
     onToggle: () -> Unit,
 ) {
+    val extras = LocalVaultExtraColors.current
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val corner by animateDpAsState(
@@ -1776,8 +1769,8 @@ private fun ExpressiveDockFab(
     )
     val scale by animateFloatAsState(if (pressed) 0.90f else 1f, ExpressiveMotion.fastSpatial(), label = "dockFabScale")
     val rotation by animateFloatAsState(if (expanded) 45f else 0f, ExpressiveMotion.fastSpatial(), label = "dockFabRot")
-    val c1 by animateColorAsState(if (expanded) Color(0xFFB52F45) else dev.localvault.secure.ui.theme.PlayfulColors.fabGradientStart, ExpressiveMotion.fastEffects(), label = "fabC1")
-    val c2 by animateColorAsState(if (expanded) Color(0xFF632180) else dev.localvault.secure.ui.theme.PlayfulColors.fabGradientEnd, ExpressiveMotion.fastEffects(), label = "fabC2")
+    val c1 by animateColorAsState(if (expanded) extras.brandToneStart else extras.brandStart, ExpressiveMotion.fastEffects(), label = "fabC1")
+    val c2 by animateColorAsState(if (expanded) extras.brandToneEnd else extras.brandEnd, ExpressiveMotion.fastEffects(), label = "fabC2")
     val fabShape = RoundedCornerShape(corner)
 
     Box(

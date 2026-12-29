@@ -118,8 +118,8 @@ fun BackupScreen(
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     VibrantIconTile(
                         icon = Icons.Rounded.Lock,
-                        startColor = Color(0xFFB52F45),
-                        endColor = Color(0xFFC96F0A),
+                        startColor = extras.brandStart,
+                        endColor = extras.brandEnd,
                         size = 46.dp,
                         corner = 15.dp,
                     )
@@ -131,15 +131,15 @@ fun BackupScreen(
             }
         }
 
-        // Joyful Lagoon -> Iris Gradient Hero Encrypted Backup Card
+        // Theme-harmonized Gradient Hero Encrypted Backup Card
         item {
             val heroShape = RoundedCornerShape(24.dp)
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .tintedElevation(if (extras.isDark) 6.dp else 12.dp, heroShape, PlayfulColors.backupStart, ambientAlpha = 0.20f, spotAlpha = 0.30f)
+                    .tintedElevation(if (extras.isDark) 6.dp else 12.dp, heroShape, extras.brandStart, ambientAlpha = 0.20f, spotAlpha = 0.30f)
                     .clip(heroShape)
-                    .background(Brush.linearGradient(listOf(PlayfulColors.backupStart, PlayfulColors.backupEnd)))
+                    .background(Brush.linearGradient(listOf(extras.brandStart, extras.brandEnd)))
                     .specularBorder(heroShape, isOnGradient = true)
                     .heroGlassShimmer(),
             ) {
@@ -186,7 +186,7 @@ fun BackupScreen(
                     Button(
                         onClick = onExportEncryptedClick,
                         shape = CircleShape,
-                        colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = PlayfulColors.backupStart),
+                        colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = extras.brandStart),
                         modifier = Modifier.fillMaxWidth().height(52.dp),
                     ) {
                         Text("Export encrypted backup", fontWeight = FontWeight.Bold)
@@ -203,15 +203,15 @@ fun BackupScreen(
                 color = extras.cardSurface,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .tintedElevation(if (extras.isDark) 0.dp else 6.dp, cardShape, Color(0xFF0E88A8), ambientAlpha = 0.08f, spotAlpha = 0.14f)
-                    .specularBorder(cardShape, isOnGradient = false, isDark = extras.isDark, accent = Color(0xFF0E88A8)),
+                    .tintedElevation(if (extras.isDark) 0.dp else 6.dp, cardShape, extras.brandStart, ambientAlpha = 0.08f, spotAlpha = 0.14f)
+                    .specularBorder(cardShape, isOnGradient = false, isDark = extras.isDark, accent = extras.brandStart),
             ) {
                 Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         VibrantIconTile(
                             icon = Icons.Rounded.CloudUpload,
-                            startColor = Color(0xFF0E88A8),
-                            endColor = Color(0xFF13866B),
+                            startColor = extras.brandStart,
+                            endColor = extras.brandEnd,
                             size = 44.dp,
                             corner = 14.dp,
                         )
@@ -228,14 +228,14 @@ fun BackupScreen(
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         MergePill(
                             text = "Zero internet permission",
-                            bg = if (extras.isDark) Color(0xFF0D2E2C) else Color(0xFFE0F4EE),
-                            fg = if (extras.isDark) Color(0xFF7DE8C4) else Color(0xFF0A6048),
+                            bg = extras.successContainer,
+                            fg = extras.onSuccessContainer,
                         )
                         if (backupOverdue) {
                             MergePill(
                                 text = if (lastBackupEpochMs <= 0L) "Recommended" else "Due (>30d)",
-                                bg = if (extras.isDark) Color(0xFF3E260A) else Color(0xFFFFEED6),
-                                fg = if (extras.isDark) Color(0xFFFFCC80) else Color(0xFF8C4504),
+                                bg = extras.warningContainer,
+                                fg = extras.onWarningContainer,
                             )
                         } else {
                             MergePill(
@@ -291,7 +291,7 @@ fun BackupScreen(
             }
         }
 
-        // Refreshing Mint -> Sky Import Card
+        // Theme-harmonized Import Card
         item {
             val importCardShape = RoundedCornerShape(24.dp)
             Surface(
@@ -299,15 +299,15 @@ fun BackupScreen(
                 color = extras.cardSurface,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .tintedElevation(if (extras.isDark) 0.dp else 6.dp, importCardShape, Color(0xFF0A6048), ambientAlpha = 0.08f, spotAlpha = 0.14f)
-                    .specularBorder(importCardShape, isOnGradient = false, isDark = extras.isDark, accent = Color(0xFF0A6048)),
+                    .tintedElevation(if (extras.isDark) 0.dp else 6.dp, importCardShape, extras.brandToneStart, ambientAlpha = 0.08f, spotAlpha = 0.14f)
+                    .specularBorder(importCardShape, isOnGradient = false, isDark = extras.isDark, accent = extras.brandToneStart),
             ) {
                 Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         VibrantIconTile(
                             icon = Icons.Rounded.UploadFile,
-                            startColor = Color(0xFF0A6048),
-                            endColor = Color(0xFF0E88A8),
+                            startColor = extras.brandToneStart,
+                            endColor = extras.brandToneEnd,
                             size = 42.dp,
                             corner = 14.dp,
                         )
@@ -321,8 +321,8 @@ fun BackupScreen(
                         }
                     }
 
-                    val dashColor = if (extras.isDark) Color(0xFF4CC9A7).copy(alpha = 0.55f) else Color(0xFF0E88A8).copy(alpha = 0.55f)
-                    val zoneBg = if (extras.isDark) Color(0xFF0D2E2C) else Color(0xFFE7F8F6)
+                    val dashColor = extras.brandInk.copy(alpha = 0.45f)
+                    val zoneBg = extras.brandSoft
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -347,8 +347,8 @@ fun BackupScreen(
                         ) {
                             VibrantIconTile(
                                 icon = Icons.Rounded.UploadFile,
-                                startColor = Color(0xFF0E88A8),
-                                endColor = Color(0xFF13866B),
+                                startColor = extras.brandStart,
+                                endColor = extras.brandEnd,
                                 size = 44.dp,
                                 corner = 22.dp,
                             )
@@ -389,10 +389,10 @@ fun BackupScreen(
                                         Text(preview.sourceFormatLabel, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
                                     }
                                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        MergePill("+${preview.addCount} new", Color(0xFF0A6048), Color.White)
-                                        MergePill("${preview.updateCount} matched", Color(0xFF12429E), Color.White)
+                                        MergePill("+${preview.addCount} new", extras.successContainer, extras.onSuccessContainer)
+                                        MergePill("${preview.updateCount} matched", extras.brandStart, Color.White)
                                         if (preview.assignedIdCount > 0) {
-                                            MergePill("${preview.assignedIdCount} new IDs", Color(0xFFA84705), Color.White)
+                                            MergePill("${preview.assignedIdCount} new IDs", extras.warningContainer, extras.onWarningContainer)
                                         }
                                         if (preview.skippedCount > 0) {
                                             MergePill("${preview.skippedCount} skipped", cs.surfaceContainerHighest, cs.onSurfaceVariant)
@@ -420,7 +420,15 @@ fun BackupScreen(
 
         // Calm Collapsible Transfer / Export to Other Vaults
         item {
-            Surface(shape = RoundedCornerShape(28.dp), color = extras.cardSurface, modifier = Modifier.fillMaxWidth()) {
+            val transferShape = RoundedCornerShape(24.dp)
+            Surface(
+                shape = transferShape,
+                color = extras.cardSurface,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .tintedElevation(if (extras.isDark) 0.dp else 4.dp, transferShape, cs.primary, ambientAlpha = 0.06f, spotAlpha = 0.12f)
+                    .specularBorder(transferShape, isOnGradient = false, isDark = extras.isDark, accent = cs.primary),
+            ) {
                 Column {
                     Row(
                         modifier = Modifier.fillMaxWidth().clickable { transferExpanded = !transferExpanded }.padding(20.dp),
@@ -430,8 +438,8 @@ fun BackupScreen(
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.weight(1f)) {
                             VibrantIconTile(
                                 icon = Icons.Rounded.SwapHoriz,
-                                startColor = Color(0xFF632180),
-                                endColor = Color(0xFFC23676),
+                                startColor = extras.brandToneStart,
+                                endColor = extras.brandToneEnd,
                                 size = 40.dp,
                                 corner = 13.dp,
                             )

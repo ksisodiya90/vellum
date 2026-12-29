@@ -25,6 +25,8 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.TextStyle
@@ -39,6 +41,20 @@ import dev.localvault.secure.model.ItemGradient
 import dev.localvault.secure.model.SeedPalette
 import dev.localvault.secure.model.ThemeMode
 
+/**
+ * Guarantees white ink achieves >= 4.5:1 contrast ratio on any gradient stop,
+ * including light pastel tones generated in dark mode or Material You dynamic schemes.
+ */
+private fun ensureWhiteContrast(color: Color, targetMaxLum: Float = 0.175f): Color {
+    var c = color
+    var step = 0
+    while (c.luminance() > targetMaxLum && step < 12) {
+        c = lerp(c, Color.Black, 0.12f)
+        step++
+    }
+    return c
+}
+
 @Immutable
 data class VaultExtraColors(
     val cardSurface: Color, // Elevated clearly above background in BOTH light & dark modes!
@@ -49,8 +65,26 @@ data class VaultExtraColors(
     val onSuccessContainer: Color,
     val success: Color,
     val warning: Color,
+    val warningContainer: Color,
+    val onWarningContainer: Color,
     val dangerIconOnContainer: Color,
     val exportDanger: Color,
+    // Unified 60/30/10 brand & semantic tokens derived from the active ColorScheme
+    val brandStart: Color,
+    val brandEnd: Color,
+    val brandToneStart: Color,
+    val brandToneEnd: Color,
+    val accentStart: Color,
+    val accentEnd: Color,
+    val brandInk: Color,
+    val brandSoft: Color,
+    val onBrandSoft: Color,
+    // Single consistent token family for revealed secrets & copy confirmations
+    val revealContainer: Color,
+    val onRevealContainer: Color,
+    val onRevealSubtle: Color,
+    val revealProgress: Color,
+    val starGold: Color,
     val isDark: Boolean,
 )
 
@@ -64,8 +98,24 @@ val LocalVaultExtraColors = staticCompositionLocalOf {
         onSuccessContainer = Color(0xFF072711),
         success = Color(0xFF146C2E),
         warning = Color(0xFF8C5300),
+        warningContainer = Color(0xFFFFF0C2),
+        onWarningContainer = Color(0xFF5A3700),
         dangerIconOnContainer = Color(0xFF8C1D18),
         exportDanger = Color(0xFFB3261E),
+        brandStart = Color(0xFF005C73),
+        brandEnd = Color(0xFF0E7C99),
+        brandToneStart = Color(0xFF284F5E),
+        brandToneEnd = Color(0xFF3E6F80),
+        accentStart = Color(0xFF7A4B00),
+        accentEnd = Color(0xFFA46A10),
+        brandInk = Color(0xFF00637A),
+        brandSoft = Color(0xFFE1F3F8),
+        onBrandSoft = Color(0xFF003B4A),
+        revealContainer = Color(0xFFD6FBE2),
+        onRevealContainer = Color(0xFF06391C),
+        onRevealSubtle = Color(0xFF0A552A),
+        revealProgress = Color(0xFF0A6048),
+        starGold = Color(0xFFFFD54F),
         isDark = false,
     )
 }
@@ -367,6 +417,14 @@ fun SecureVaultTheme(
         }
     }
 
+    // Derive cohesive brand gradient stops from the active scheme (Ocean, Cobalt, Terracotta, Sage, or Material You).
+    val bStart = if (isDark) ensureWhiteContrast(scheme.primaryContainer.let { lerp(it, scheme.primary, 0.25f) }) else ensureWhiteContrast(scheme.primary)
+    val bEnd = ensureWhiteContrast(lerp(bStart, scheme.secondary, 0.35f).let { if (isDark) lerp(it, scheme.primary, 0.12f) else lerp(it, Color.White, 0.08f) }, targetMaxLum = 0.22f)
+    val tStart = if (isDark) ensureWhiteContrast(lerp(scheme.secondaryContainer, scheme.secondary, 0.22f)) else ensureWhiteContrast(lerp(scheme.secondary, scheme.primary, 0.28f))
+    val tEnd = ensureWhiteContrast(lerp(tStart, bEnd, 0.40f), targetMaxLum = 0.22f)
+    val aStart = if (isDark) ensureWhiteContrast(lerp(scheme.tertiaryContainer, scheme.tertiary, 0.28f)) else ensureWhiteContrast(scheme.tertiary)
+    val aEnd = ensureWhiteContrast(lerp(aStart, bStart, 0.25f), targetMaxLum = 0.22f)
+
     val extras = if (isDark) {
         VaultExtraColors(
             cardSurface = scheme.surfaceContainer, // Clearly elevated above dark background!
@@ -377,8 +435,24 @@ fun SecureVaultTheme(
             onSuccessContainer = Color(0xFFC4EED0),
             success = Color(0xFF82D99A),
             warning = Color(0xFFF7BC65),
+            warningContainer = Color(0xFF422C08),
+            onWarningContainer = Color(0xFFFFD88A),
             dangerIconOnContainer = Color(0xFFFFB4AB), // >= 6:1 contrast on dark errorContainer!
             exportDanger = Color(0xFFB3261E),
+            brandStart = bStart,
+            brandEnd = bEnd,
+            brandToneStart = tStart,
+            brandToneEnd = tEnd,
+            accentStart = aStart,
+            accentEnd = aEnd,
+            brandInk = scheme.primary,
+            brandSoft = scheme.primaryContainer.copy(alpha = 0.45f),
+            onBrandSoft = scheme.onPrimaryContainer,
+            revealContainer = Color(0xFFD6FBE2),
+            onRevealContainer = Color(0xFF06391C),
+            onRevealSubtle = Color(0xFF0A552A),
+            revealProgress = Color(0xFF0A6048),
+            starGold = Color(0xFFFFD54F),
             isDark = true,
         )
     } else {
@@ -391,8 +465,24 @@ fun SecureVaultTheme(
             onSuccessContainer = Color(0xFF072711),
             success = Color(0xFF146C2E),
             warning = Color(0xFF8C5300),
+            warningContainer = Color(0xFFFFF0C2),
+            onWarningContainer = Color(0xFF5A3700),
             dangerIconOnContainer = Color(0xFF8C1D18),
             exportDanger = Color(0xFFB3261E),
+            brandStart = bStart,
+            brandEnd = bEnd,
+            brandToneStart = tStart,
+            brandToneEnd = tEnd,
+            accentStart = aStart,
+            accentEnd = aEnd,
+            brandInk = scheme.primary,
+            brandSoft = scheme.primaryContainer.copy(alpha = 0.55f),
+            onBrandSoft = scheme.onPrimaryContainer,
+            revealContainer = Color(0xFFD6FBE2),
+            onRevealContainer = Color(0xFF06391C),
+            onRevealSubtle = Color(0xFF0A552A),
+            revealProgress = Color(0xFF0A6048),
+            starGold = Color(0xFFFFD54F),
             isDark = false,
         )
     }

@@ -222,8 +222,8 @@ fun SecurityScreen(
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     VibrantIconTile(
                         icon = Icons.Rounded.Tune,
-                        startColor = Color(0xFF0A6048),
-                        endColor = Color(0xFF0E88A8),
+                        startColor = extras.brandStart,
+                        endColor = extras.brandEnd,
                         size = 46.dp,
                         corner = 15.dp,
                     )
@@ -258,7 +258,9 @@ fun SecurityScreen(
                             Canvas(modifier = Modifier.fillMaxSize()) {
                                 drawArc(cs.surfaceContainerHighest, 0f, 360f, false, style = Stroke(7.dp.toPx()))
                                 drawArc(
-                                    brush = Brush.sweepGradient(PlayfulColors.securityRing),
+                                    brush = Brush.sweepGradient(
+                                        listOf(extras.brandStart, extras.brandEnd, extras.brandToneEnd, extras.success, extras.brandStart),
+                                    ),
                                     startAngle = -90f,
                                     sweepAngle = scoreSweep,
                                     useCenter = false,
@@ -370,8 +372,8 @@ fun SecurityScreen(
                 GroupedSwitchItem(
                     shape = segmentedRowShape(0, 4),
                     icon = Icons.Rounded.Fingerprint,
-                    iconStart = Color(0xFF4536B8),
-                    iconEnd = Color(0xFF8F3BAD),
+                    iconStart = extras.brandStart,
+                    iconEnd = extras.brandEnd,
                     title = "Fingerprint or face unlock",
                     desc = "Open Vellum quickly using your phone's biometrics.",
                     checked = biometricEnrolled,
@@ -384,7 +386,7 @@ fun SecurityScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        VibrantIconTile(Icons.Rounded.Key, Color(0xFF005F78), Color(0xFF0E88A8), size = 38.dp, corner = 12.dp)
+                        VibrantIconTile(Icons.Rounded.Key, extras.brandStart, extras.brandEnd, size = 38.dp, corner = 12.dp)
                         Column(modifier = Modifier.weight(1f)) {
                             Text("Main password", style = MaterialTheme.typography.titleMedium)
                             Text("Change the passphrase used to lock this vault.", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
@@ -395,7 +397,7 @@ fun SecurityScreen(
                 Surface(shape = segmentedRowShape(2, 4), color = extras.cardSurface, modifier = Modifier.fillMaxWidth()) {
                     Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            VibrantIconTile(Icons.Rounded.Pin, Color(0xFF212D7D), Color(0xFF0E88A8), size = 38.dp, corner = 12.dp)
+                            VibrantIconTile(Icons.Rounded.Pin, extras.brandStart, extras.brandEnd, size = 38.dp, corner = 12.dp)
                             Column(modifier = Modifier.weight(1f)) {
                                 Text("6-digit security PIN", style = MaterialTheme.typography.titleMedium)
                                 Text(
@@ -421,7 +423,7 @@ fun SecurityScreen(
                 Surface(shape = segmentedRowShape(3, 4), color = extras.cardSurface, modifier = Modifier.fillMaxWidth()) {
                     Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            VibrantIconTile(Icons.Rounded.Schedule, Color(0xFFA84705), Color(0xFFC96F0A), size = 38.dp, corner = 12.dp)
+                            VibrantIconTile(Icons.Rounded.Schedule, extras.brandToneStart, extras.brandToneEnd, size = 38.dp, corner = 12.dp)
                             Column {
                                 Text("Auto-lock", style = MaterialTheme.typography.titleMedium)
                                 Text("Lock after leaving the app.", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
@@ -445,7 +447,7 @@ fun SecurityScreen(
                 Surface(shape = segmentedRowShape(0, 4), color = extras.cardSurface, modifier = Modifier.fillMaxWidth()) {
                     Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            VibrantIconTile(Icons.Rounded.VerifiedUser, Color(0xFF005F78), Color(0xFF0E88A8), size = 38.dp, corner = 12.dp)
+                            VibrantIconTile(Icons.Rounded.VerifiedUser, extras.brandStart, extras.brandToneEnd, size = 38.dp, corner = 12.dp)
                             Column(modifier = Modifier.weight(1f)) {
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Text("System Autofill", style = MaterialTheme.typography.titleMedium)
@@ -484,8 +486,8 @@ fun SecurityScreen(
                 GroupedSwitchItem(
                     shape = segmentedRowShape(1, 4),
                     icon = Icons.Rounded.Lock,
-                    iconStart = Color(0xFF212D7D),
-                    iconEnd = Color(0xFF4536B8),
+                    iconStart = extras.brandToneStart,
+                    iconEnd = extras.brandToneEnd,
                     title = "Ask again before filling CVV",
                     desc = "Extra confirmation before entering your card security code.",
                     checked = prefs.autofillRequireStepUpForCvv,
@@ -494,8 +496,8 @@ fun SecurityScreen(
                 GroupedSwitchItem(
                     shape = segmentedRowShape(2, 4),
                     icon = Icons.Rounded.Key,
-                    iconStart = Color(0xFF0A6048),
-                    iconEnd = Color(0xFF13866B),
+                    iconStart = extras.brandToneStart,
+                    iconEnd = extras.brandToneEnd,
                     title = "Copy 2FA code automatically",
                     desc = "Copies your 6-digit code when filling a verified site.",
                     checked = prefs.autofillCopyTotp,
@@ -504,8 +506,8 @@ fun SecurityScreen(
                 GroupedSwitchItem(
                     shape = segmentedRowShape(3, 4),
                     icon = Icons.Rounded.ContentPaste,
-                    iconStart = Color(0xFFA84705),
-                    iconEnd = Color(0xFFC96F0A),
+                    iconStart = extras.brandToneStart,
+                    iconEnd = extras.brandToneEnd,
                     title = "Offer to save new logins & cards",
                     desc = "Prompts to save after you submit a form on your phone.",
                     checked = prefs.autofillSavePrompt,
@@ -522,8 +524,8 @@ fun SecurityScreen(
                 GroupedSwitchItem(
                     shape = segmentedRowShape(0, 2),
                     icon = Icons.Rounded.VisibilityOff,
-                    iconStart = Color(0xFF961D59),
-                    iconEnd = Color(0xFFC23676),
+                    iconStart = extras.brandStart,
+                    iconEnd = extras.brandToneEnd,
                     title = "Block screenshots & previews",
                     desc = "Hides Vellum from screenshots and the recent-apps switcher.",
                     checked = prefs.blockScreenshots,
@@ -536,7 +538,7 @@ fun SecurityScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
-                            VibrantIconTile(Icons.Rounded.ContentPaste, Color(0xFF0A6048), Color(0xFF13866B), size = 38.dp, corner = 12.dp)
+                            VibrantIconTile(Icons.Rounded.ContentPaste, extras.brandToneStart, extras.brandToneEnd, size = 38.dp, corner = 12.dp)
                             Column(modifier = Modifier.weight(1f)) {
                                 Text("Clear clipboard automatically", style = MaterialTheme.typography.titleMedium)
                                 Text("Removes copied secrets after a timer or when leaving Vellum.", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
@@ -577,7 +579,7 @@ fun SecurityScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
-                                VibrantIconTile(Icons.Rounded.AutoAwesome, Color(0xFF632180), Color(0xFFC23676), size = 38.dp, corner = 12.dp)
+                                VibrantIconTile(Icons.Rounded.AutoAwesome, extras.accentStart, extras.brandEnd, size = 38.dp, corner = 12.dp)
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text("Dynamic wallpaper color", style = MaterialTheme.typography.titleMedium)
                                     Text("Blend buttons and surfaces with your wallpaper.", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
@@ -632,7 +634,7 @@ fun SecurityScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        VibrantIconTile(Icons.Rounded.Shield, Color(0xFF1D4354), Color(0xFF2E6378), size = 38.dp, corner = 12.dp)
+                        VibrantIconTile(Icons.Rounded.Shield, extras.brandToneStart, extras.brandToneEnd, size = 38.dp, corner = 12.dp)
                         Column(modifier = Modifier.weight(1f)) {
                             Text("Advanced & device check", style = MaterialTheme.typography.titleMedium)
                             Text("Phone security status, auto-erase & reset vault", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
@@ -667,7 +669,7 @@ fun SecurityScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
-                                VibrantIconTile(Icons.Rounded.DeleteSweep, Color(0xFFB52F45), Color(0xFFD95843), size = 34.dp, corner = 10.dp)
+                                VibrantIconTile(Icons.Rounded.DeleteSweep, extras.exportDanger, extras.exportDanger, size = 34.dp, corner = 10.dp)
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text("Auto-erase after 10 wrong tries", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                                     Text("Erases vault if main password fails 10 times.", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
@@ -703,9 +705,9 @@ fun SecurityScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        VibrantIconTile(Icons.Rounded.Info, Color(0xFF0E88A8), Color(0xFF4536B8), size = 38.dp, corner = 12.dp)
+                        VibrantIconTile(Icons.Rounded.Info, extras.brandStart, extras.brandEnd, size = 38.dp, corner = 12.dp)
                         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text("Vellum v4.3.0", style = MaterialTheme.typography.titleMedium)
+                            Text("Vellum v4.4.0", style = MaterialTheme.typography.titleMedium)
                             Text(
                                 "Encrypted on-device with Argon2id + AES-256-GCM. No internet access, accounts, ads, or trackers.",
                                 style = MaterialTheme.typography.bodySmall,
@@ -728,7 +730,7 @@ fun SecurityScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        VibrantIconTile(Icons.Rounded.Gavel, Color(0xFF632180), Color(0xFF4536B8), size = 38.dp, corner = 12.dp)
+                        VibrantIconTile(Icons.Rounded.Gavel, extras.brandToneStart, extras.brandToneEnd, size = 38.dp, corner = 12.dp)
                         Column(modifier = Modifier.weight(1f)) {
                             Text("Open-source licenses", style = MaterialTheme.typography.titleMedium)
                             Text("Apache 2.0, BSD, Bouncy Castle, ZXing & ML Kit notices", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)

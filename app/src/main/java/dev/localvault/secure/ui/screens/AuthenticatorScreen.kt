@@ -178,7 +178,7 @@ fun AuthenticatorScreen(
 
         // Search Pill
         item(key = "totp_search") {
-            val accent = Color(0xFF0A6048)
+            val accent = extras.brandInk
             Surface(
                 shape = CircleShape,
                 color = extras.cardSurface,
@@ -223,16 +223,16 @@ fun AuthenticatorScreen(
             }
         }
 
-        // Compact Emerald / Teal Hero Banner so live 2FA codes stay above the fold
+        // Compact theme-harmonized 2FA Hero Banner so live 2FA codes stay above the fold
         item(key = "totp_hero") {
             val heroShape = RoundedCornerShape(24.dp)
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp)
-                    .tintedElevation(if (extras.isDark) 6.dp else 12.dp, heroShape, Color(0xFF0A6048), ambientAlpha = 0.20f, spotAlpha = 0.30f)
+                    .tintedElevation(if (extras.isDark) 6.dp else 12.dp, heroShape, extras.brandStart, ambientAlpha = 0.20f, spotAlpha = 0.30f)
                     .clip(heroShape)
-                    .background(Brush.linearGradient(listOf(Color(0xFF0A6048), Color(0xFF0E88A8))))
+                    .background(Brush.linearGradient(listOf(extras.brandStart, extras.brandEnd)))
                     .specularBorder(heroShape, isOnGradient = true)
                     .heroGlassShimmer(),
             ) {
@@ -275,7 +275,7 @@ fun AuthenticatorScreen(
                         Button(
                             onClick = onScanQrClick,
                             shape = CircleShape,
-                            colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color(0xFF0A6048)),
+                            colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = extras.brandStart),
                             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
                             modifier = Modifier.heightIn(min = 40.dp),
                         ) {
@@ -339,7 +339,7 @@ fun AuthenticatorScreen(
                             modifier = Modifier
                                 .size(60.dp)
                                 .clip(RoundedCornerShape(20.dp))
-                                .background(Brush.linearGradient(listOf(Color(0xFF0A6048), Color(0xFF0E88A8))))
+                                .background(Brush.linearGradient(listOf(extras.brandStart, extras.brandEnd)))
                                 .specularBorder(RoundedCornerShape(20.dp), isOnGradient = true),
                             contentAlignment = Alignment.Center,
                         ) {
@@ -486,7 +486,7 @@ private fun TotpAuthenticatorCard(
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f, fill = false),
                         )
-                        if (item.isFavorite) Icon(Icons.Rounded.Star, contentDescription = "Pinned", tint = Color(0xFFFFE082), modifier = Modifier.size(15.dp))
+                        if (item.isFavorite) Icon(Icons.Rounded.Star, contentDescription = "Pinned", tint = extras.starGold, modifier = Modifier.size(15.dp))
                     }
                     if (subtitle.isNotBlank()) {
                         Text(
@@ -573,7 +573,7 @@ private fun TotpAuthenticatorCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Icon(Icons.Rounded.Warning, contentDescription = null, tint = Color(0xFFFFE082), modifier = Modifier.size(18.dp))
+                    Icon(Icons.Rounded.Warning, contentDescription = null, tint = extras.starGold, modifier = Modifier.size(18.dp))
                     Text("Invalid 2FA key — tap to edit", color = Color.White, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
                 }
             }

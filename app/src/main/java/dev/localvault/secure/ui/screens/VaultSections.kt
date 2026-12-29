@@ -91,13 +91,17 @@ import dev.localvault.secure.ui.theme.swatch
 import dev.localvault.secure.ui.theme.tintedElevation
 import kotlinx.coroutines.delay
 
-internal fun sectionGradient(section: VaultSection): Pair<Color, Color> = when (section) {
-    VaultSection.CARDS -> Color(0xFF12429E) to Color(0xFF0E88A8)
-    VaultSection.PINS -> Color(0xFF212D7D) to Color(0xFF007799)
-    VaultSection.LOGINS -> Color(0xFF4536B8) to Color(0xFFC23676)
-    VaultSection.KEYS -> Color(0xFFA84705) to Color(0xFFC96F0A)
-    VaultSection.NOTES -> Color(0xFF0A6048) to Color(0xFF2E8540)
-    VaultSection.PINNED -> Color(0xFFB52F45) to Color(0xFFC96F0A)
+@Composable
+internal fun sectionGradient(section: VaultSection): Pair<Color, Color> {
+    val extras = LocalVaultExtraColors.current
+    return when (section) {
+        VaultSection.CARDS -> extras.brandStart to extras.brandEnd
+        VaultSection.PINS -> extras.brandToneStart to extras.brandToneEnd
+        VaultSection.LOGINS -> extras.brandStart to extras.brandToneEnd
+        VaultSection.KEYS -> extras.accentStart to extras.accentEnd
+        VaultSection.NOTES -> extras.brandToneStart to extras.brandEnd
+        VaultSection.PINNED -> extras.accentStart to extras.brandEnd
+    }
 }
 
 internal fun sectionIcon(section: VaultSection): ImageVector = when (section) {
@@ -524,7 +528,7 @@ internal fun UpcomingCardDatesStrip(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Icon(Icons.Rounded.CalendarMonth, contentDescription = null, tint = Color(0xFF0E88A8), modifier = Modifier.size(16.dp))
+            Icon(Icons.Rounded.CalendarMonth, contentDescription = null, tint = extras.brandInk, modifier = Modifier.size(16.dp))
             Text("Billing dates", style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant, fontWeight = FontWeight.Bold)
         }
         LazyRow(
@@ -563,7 +567,7 @@ internal fun UpcomingCardDatesStrip(
                             Text(
                                 dateStr,
                                 style = MaterialTheme.typography.labelSmall,
-                                color = Color(0xFF0E88A8),
+                                color = extras.brandInk,
                                 fontWeight = FontWeight.SemiBold,
                             )
                         }
@@ -682,7 +686,7 @@ internal fun LinkedCardPinTile(
                         .fillMaxWidth()
                         .heightIn(min = 48.dp)
                         .clip(RoundedCornerShape(14.dp))
-                        .background(Color(0xFFD6FBE2))
+                        .background(extras.revealContainer)
                         .clickable {
                             if (SystemClock.elapsedRealtime() < deadline) onCopy(card.pin, "Card PIN")
                             else onHideSecret(pinKey)
@@ -697,7 +701,7 @@ internal fun LinkedCardPinTile(
                     ) {
                         Text(
                             text = scrambledPin,
-                            color = Color(0xFF06391C),
+                            color = extras.onRevealContainer,
                             fontFamily = FontFamily.Monospace,
                             fontWeight = FontWeight.ExtraBold,
                             fontSize = 19.sp,
@@ -705,13 +709,13 @@ internal fun LinkedCardPinTile(
                         )
                         Text(
                             text = "Tap to copy · ${remSec}s",
-                            color = Color(0xFF0A552A),
+                            color = extras.onRevealSubtle,
                             style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                             fontWeight = FontWeight.Bold,
                         )
                     }
-                    Box(modifier = Modifier.fillMaxWidth().height(3.dp).clip(CircleShape).background(Color(0xFF06391C).copy(alpha = 0.14f))) {
-                        Box(modifier = Modifier.fillMaxWidth(fraction).height(3.dp).clip(CircleShape).background(Color(0xFF0A6048)))
+                    Box(modifier = Modifier.fillMaxWidth().height(3.dp).clip(CircleShape).background(extras.onRevealContainer.copy(alpha = 0.14f))) {
+                        Box(modifier = Modifier.fillMaxWidth(fraction).height(3.dp).clip(CircleShape).background(extras.revealProgress))
                     }
                 }
             } else {
@@ -823,10 +827,11 @@ private fun NoteGridTile(
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (item.isFavorite) {
+                        val noteExtras = LocalVaultExtraColors.current
                         Icon(
                             Icons.Rounded.Star,
                             contentDescription = "Pinned",
-                            tint = if (isDark) Color(0xFFFFE082) else Color(0xFFA84705),
+                            tint = if (isDark) noteExtras.starGold else noteExtras.warning,
                             modifier = Modifier.size(15.dp),
                         )
                         Spacer(Modifier.width(2.dp))

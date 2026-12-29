@@ -103,8 +103,8 @@ fun GeneratorScreen(
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 VibrantIconTile(
                     icon = Icons.Rounded.AutoAwesome,
-                    startColor = Color(0xFF4536B8),
-                    endColor = Color(0xFFC23676),
+                    startColor = dev.localvault.secure.ui.theme.LocalVaultExtraColors.current.brandStart,
+                    endColor = dev.localvault.secure.ui.theme.LocalVaultExtraColors.current.brandEnd,
                     size = 46.dp,
                     corner = 15.dp,
                 )
@@ -173,20 +173,21 @@ fun GeneratorInlineContent(
     val strength = remember(value) { PasswordGenerator.estimateStrength(value) }
     val enabledPoolCount = listOf(useUpper, useLower, useDigits, useSymbols).count { it }
 
-    // Smoothly morph hero gradient colors with password strength!
+    // Smoothly morph hero gradient colors within the active theme + semantic status family!
+    val genExtras = LocalVaultExtraColors.current
     val (targetG1, targetG2) = when (strength.score) {
-        0 -> Color(0xFFA8243B) to Color(0xFFD6513B) // Coral / Rose
-        1 -> Color(0xFFA34B05) to Color(0xFFC9730B) // Mango / Amber
-        2 -> Color(0xFF005F78) to Color(0xFF3949B8) // Lagoon / Iris
-        else -> Color(0xFF0A6048) to Color(0xFF0D7D94) // Mint / Sky Teal
+        0 -> genExtras.exportDanger to genExtras.accentStart // Weak (semantic danger)
+        1 -> genExtras.accentStart to genExtras.accentEnd // Fair / Amber warning family
+        2 -> genExtras.brandToneStart to genExtras.brandEnd // Good (tonal brand)
+        else -> genExtras.brandStart to genExtras.brandEnd // Strong (primary brand)
     }
     val g1 by animateColorAsState(targetG1, ExpressiveMotion.defaultEffects(), label = "genG1")
     val g2 by animateColorAsState(targetG2, ExpressiveMotion.defaultEffects(), label = "genG2")
 
     val modeAccent = when (mode) {
-        GeneratorMode.RANDOM -> Color(0xFF5B4BDB)
-        GeneratorMode.PASSPHRASE -> Color(0xFF13866B)
-        GeneratorMode.PIN -> Color(0xFFC94A38)
+        GeneratorMode.RANDOM -> genExtras.brandStart
+        GeneratorMode.PASSPHRASE -> genExtras.brandToneStart
+        GeneratorMode.PIN -> genExtras.accentStart
     }
 
     fun regenerate() {
@@ -375,19 +376,19 @@ fun GeneratorInlineContent(
                             colors = SliderDefaults.colors(thumbColor = modeAccent, activeTrackColor = modeAccent),
                         )
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            ColorfulPoolChip("A–Z", useUpper, Color(0xFF1A56C4)) {
+                            ColorfulPoolChip("A–Z", useUpper, genExtras.brandStart) {
                                 if (!useUpper || enabledPoolCount > 1) { useUpper = !useUpper; value = buildValue(u = useUpper) }
                             }
-                            ColorfulPoolChip("a–z", useLower, Color(0xFF0E7490)) {
+                            ColorfulPoolChip("a–z", useLower, genExtras.brandEnd) {
                                 if (!useLower || enabledPoolCount > 1) { useLower = !useLower; value = buildValue(l = useLower) }
                             }
-                            ColorfulPoolChip("0–9", useDigits, Color(0xFFD96B16)) {
+                            ColorfulPoolChip("0–9", useDigits, genExtras.brandToneStart) {
                                 if (!useDigits || enabledPoolCount > 1) { useDigits = !useDigits; value = buildValue(d = useDigits) }
                             }
-                            ColorfulPoolChip("!@#", useSymbols, Color(0xFFC23676)) {
+                            ColorfulPoolChip("!@#", useSymbols, genExtras.accentStart) {
                                 if (!useSymbols || enabledPoolCount > 1) { useSymbols = !useSymbols; value = buildValue(s = useSymbols) }
                             }
-                            ColorfulPoolChip("No 0/O/1/l", avoidAmbiguous, Color(0xFF13866B)) {
+                            ColorfulPoolChip("No 0/O/1/l", avoidAmbiguous, genExtras.brandToneEnd) {
                                 avoidAmbiguous = !avoidAmbiguous; value = buildValue(aa = avoidAmbiguous)
                             }
                         }

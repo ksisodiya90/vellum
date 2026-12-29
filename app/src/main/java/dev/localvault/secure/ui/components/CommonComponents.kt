@@ -181,7 +181,7 @@ fun MorphCopyIconButton(
     )
     val bg by animateColorAsState(
         when {
-            copied && onGradient -> Color(0xFFD6FBE2)
+            copied && onGradient -> extras.revealContainer
             copied -> extras.successContainer
             onGradient -> Color.White.copy(alpha = 0.22f)
             else -> cs.primaryContainer
@@ -191,7 +191,7 @@ fun MorphCopyIconButton(
     )
     val fg by animateColorAsState(
         when {
-            copied && onGradient -> Color(0xFF06391C)
+            copied && onGradient -> extras.onRevealContainer
             copied -> extras.onSuccessContainer
             onGradient -> Color.White
             else -> cs.onPrimaryContainer
@@ -257,7 +257,7 @@ fun InlineCopyChip(
     val scale by animateFloatAsState(if (pressed) 0.92f else if (copied) 1.04f else 1f, ExpressiveMotion.fastSpatial(), label = "icS")
     val bg by animateColorAsState(
         when {
-            copied && onGradient -> Color(0xFFD6FBE2)
+            copied && onGradient -> extras.revealContainer
             copied -> extras.successContainer
             onGradient -> Color.White.copy(alpha = 0.20f)
             else -> cs.surfaceContainerHigh
@@ -267,7 +267,7 @@ fun InlineCopyChip(
     )
     val fg by animateColorAsState(
         when {
-            copied && onGradient -> Color(0xFF06391C)
+            copied && onGradient -> extras.onRevealContainer
             copied -> extras.onSuccessContainer
             onGradient -> Color.White
             else -> cs.onSurface
@@ -544,16 +544,17 @@ fun CardMiniPreview(
     val issuerLabel = remember(bankKey) {
         dev.localvault.secure.model.CardBranding.displayIssuerName(bankKey)
     }
+    val extras = LocalVaultExtraColors.current
     val (rawC1, rawC2) = if (gradient != null) {
         val sw = gradient.swatch()
         sw.start to sw.end
     } else {
         when (network.lowercase(java.util.Locale.ROOT)) {
-            "credit" -> Color(0xFF12429E) to Color(0xFF0E88A8)
-            "debit" -> Color(0xFF0A6048) to Color(0xFF0E88A8)
-            "prepaid" -> Color(0xFFA84705) to Color(0xFFC96F0A)
-            "virtual" -> Color(0xFF4536B8) to Color(0xFF8F3BAD)
-            else -> Color(0xFF1D4354) to Color(0xFF3E4EB0)
+            "credit" -> extras.brandStart to extras.brandEnd
+            "debit" -> extras.brandToneStart to extras.brandEnd
+            "prepaid" -> extras.accentStart to extras.accentEnd
+            "virtual" -> extras.brandStart to extras.brandToneEnd
+            else -> extras.brandToneStart to extras.brandToneEnd
         }
     }
     val c1 by animateColorAsState(rawC1, ExpressiveMotion.defaultEffects(), label = "cmpC1")

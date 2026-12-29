@@ -59,20 +59,32 @@ private data class AuroraPalette(
     val orbD: Color,
 )
 
-private fun moodPalette(mood: AuroraMood): AuroraPalette = when (mood) {
-    AuroraMood.AUTH -> AuroraPalette(Color(0xFF19A7CE), Color(0xFF6B5CE0), Color(0xFFF4845F), Color(0xFF2CB58B))
-    AuroraMood.VAULT -> AuroraPalette(Color(0xFF19A7CE), Color(0xFF6B5CE0), Color(0xFFF4845F), Color(0xFF2CB58B))
-    AuroraMood.CARDS -> AuroraPalette(Color(0xFF2567D1), Color(0xFF19A7CE), Color(0xFF5CE1E6), Color(0xFF3E4EB0))
-    AuroraMood.PINS -> AuroraPalette(Color(0xFF3E4EB0), Color(0xFF0E88A8), Color(0xFF6B5CE0), Color(0xFF5CE1E6))
-    AuroraMood.LOGINS -> AuroraPalette(Color(0xFF6B5CE0), Color(0xFFC23676), Color(0xFF8F3BAD), Color(0xFF19A7CE))
-    AuroraMood.TWO_FA -> AuroraPalette(Color(0xFF0A8767), Color(0xFF19A7CE), Color(0xFF2CB58B), Color(0xFF3E4EB0))
-    AuroraMood.MORE -> AuroraPalette(Color(0xFFD96B16), Color(0xFF6B5CE0), Color(0xFF2CB58B), Color(0xFFF2992E))
-    AuroraMood.KEYS -> AuroraPalette(Color(0xFFD96B16), Color(0xFFF2992E), Color(0xFFC95134), Color(0xFFF7BC65))
-    AuroraMood.NOTES -> AuroraPalette(Color(0xFF13866B), Color(0xFF2E8540), Color(0xFF2CB58B), Color(0xFF19A7CE))
-    AuroraMood.PINNED -> AuroraPalette(Color(0xFFD95843), Color(0xFFC23676), Color(0xFFF2992E), Color(0xFF6B5CE0))
-    AuroraMood.GENERATOR -> AuroraPalette(Color(0xFF5B4BDB), Color(0xFFC23676), Color(0xFF19A7CE), Color(0xFF8F3BAD))
-    AuroraMood.SECURITY -> AuroraPalette(Color(0xFF13866B), Color(0xFF0E88A8), Color(0xFF2CB58B), Color(0xFF3E4EB0))
-    AuroraMood.BACKUP -> AuroraPalette(Color(0xFF0E88A8), Color(0xFF4536B8), Color(0xFF2CB58B), Color(0xFFC23676))
+/**
+ * Theme-harmonized mood shifts anchored strictly in the active MaterialTheme palette
+ * (60/30/10 rule: zero clashing rainbow hues behind Ocean/Cobalt/Terracotta/Sage/Material You).
+ */
+@Composable
+private fun rememberMoodPalette(mood: AuroraMood): AuroraPalette {
+    val cs = MaterialTheme.colorScheme
+    val extras = LocalVaultExtraColors.current
+    val p = cs.primary
+    val s = cs.secondary
+    val t = cs.tertiary
+    val b = extras.brandEnd
+    return when (mood) {
+        AuroraMood.AUTH, AuroraMood.VAULT -> AuroraPalette(p, s, b, t)
+        AuroraMood.CARDS -> AuroraPalette(p, b, s, p)
+        AuroraMood.PINS -> AuroraPalette(s, p, b, s)
+        AuroraMood.LOGINS -> AuroraPalette(b, s, p, t)
+        AuroraMood.TWO_FA -> AuroraPalette(extras.success, p, b, s)
+        AuroraMood.MORE -> AuroraPalette(t, s, p, b)
+        AuroraMood.KEYS -> AuroraPalette(t, p, s, b)
+        AuroraMood.NOTES -> AuroraPalette(extras.success, s, p, b)
+        AuroraMood.PINNED -> AuroraPalette(t, b, p, s)
+        AuroraMood.GENERATOR -> AuroraPalette(p, t, b, s)
+        AuroraMood.SECURITY -> AuroraPalette(extras.success, b, p, s)
+        AuroraMood.BACKUP -> AuroraPalette(b, p, s, extras.success)
+    }
 }
 
 private val BOKEH_SEEDS = arrayOf(
@@ -87,7 +99,7 @@ private val BOKEH_SEEDS = arrayOf(
 /**
  * Silky-smooth GPU draw-phase animated aurora backdrop:
  * - Soft radial gradient orbs drift continuously along organic Lissajous paths.
- * - Cross-fades mood colors smoothly when navigating tabs or sections.
+ * - Cross-fades mood colors smoothly while staying harmonized with the active seed palette.
  * - Reads animation phases strictly inside Canvas draw lambda (zero per-frame recomposition).
  * - Automatically falls back to a calm static aurora when Android Reduced Motion is enabled.
  */
@@ -101,7 +113,7 @@ fun DynamicAuroraBackdrop(
     val context = LocalContext.current
     val reducedMotion = remember(context) { ExpressiveMotion.isReducedMotion(context) }
 
-    val target = moodPalette(mood)
+    val target = rememberMoodPalette(mood)
     val cA by animateColorAsState(target.orbA, ExpressiveMotion.defaultEffects(), label = "auA")
     val cB by animateColorAsState(target.orbB, ExpressiveMotion.defaultEffects(), label = "auB")
     val cC by animateColorAsState(target.orbC, ExpressiveMotion.defaultEffects(), label = "auC")
@@ -127,9 +139,9 @@ fun DynamicAuroraBackdrop(
         label = "auroraPhaseDrift",
     )
 
-    // 60/30/10 calm balance: subtle ambient depth so elevated cards & gradient focal tiles lead hierarchy.
-    val baseAlpha = if (extras.isDark) 0.17f else 0.11f
-    val bokehAlpha = if (extras.isDark) 0.06f else 0.05f
+    // 60/30/10 calm balance: subtle theme-harmonized depth so elevated cards & gradient focal tiles lead hierarchy.
+    val baseAlpha = if (extras.isDark) 0.16f else 0.10f
+    val bokehAlpha = if (extras.isDark) 0.05f else 0.04f
 
     Canvas(
         modifier = modifier
@@ -271,8 +283,8 @@ fun Modifier.heroGlassShimmer(): Modifier = composed {
 /** Subtle animated breathing glow halo behind the Vellum shield icon on Unlock/Onboarding. */
 @Composable
 fun BreathingIconHalo(
-    colorStart: Color = Color(0xFF19A7CE),
-    colorEnd: Color = Color(0xFF6B5CE0),
+    colorStart: Color = MaterialTheme.colorScheme.primary,
+    colorEnd: Color = MaterialTheme.colorScheme.tertiary,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
