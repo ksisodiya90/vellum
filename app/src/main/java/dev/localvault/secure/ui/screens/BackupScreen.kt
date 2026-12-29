@@ -139,7 +139,7 @@ fun BackupScreen(
                         }
                         Column(modifier = Modifier.weight(1f)) {
                             Text("Encrypted backup", style = MaterialTheme.typography.titleLarge, color = Color.White)
-                            Text("Recommended · Safe for Drive or USB", style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.86f))
+                            Text("Recommended · Safe for cloud storage or USB", style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.86f))
                         }
                     }
 
@@ -188,7 +188,7 @@ fun BackupScreen(
                         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text("Import from any vault", style = MaterialTheme.typography.titleLarge)
                             Text(
-                                "Auto-detects Vellum / SecureVault JSON, Bitwarden JSON/CSV, Chrome, Edge, Firefox, 1Password, and KeePassXC CSV.",
+                                "Supports Vellum JSON backups and compatible browser/password-manager CSV or JSON exports.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = cs.onSurfaceVariant,
                             )
@@ -226,8 +226,8 @@ fun BackupScreen(
                                 size = 44.dp,
                                 corner = 22.dp,
                             )
-                            Text("Choose Chrome CSV or Vault file", style = MaterialTheme.typography.titleMedium)
-                            Text("Smart-matches logins on re-import · Never deletes items", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                            Text("Choose CSV or Vault backup file", style = MaterialTheme.typography.titleMedium)
+                            Text("Smart-matches logins on re-import · Preserves 2FA & history", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
                         }
                     }
 
@@ -237,11 +237,11 @@ fun BackupScreen(
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                            Text("Import from Chrome", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.ExtraBold, color = cs.onSurface)
+                            Text("Import from browser export", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.ExtraBold, color = cs.onSurface)
                             Text(
-                                "1. Chrome → Settings → Password Manager → Settings → Export passwords.\n" +
-                                    "2. Pick the saved CSV file above (re-imports update matched logins without duplicating).\n" +
-                                    "3. Delete the CSV file afterwards. Chrome only exports passwords — scan or add credit cards in Cards.",
+                                "1. Export saved passwords as CSV from your browser (e.g. Chrome Settings → Password Manager → Export passwords).\n" +
+                                    "2. Pick the saved CSV file above (re-imports update matched logins while preserving 2FA secrets and password history).\n" +
+                                    "3. Delete the plaintext CSV file afterwards. Browser CSVs only contain logins — add or scan cards in Cards.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = cs.onSurfaceVariant,
                             )
@@ -311,7 +311,7 @@ fun BackupScreen(
                             )
                             Column {
                                 Text("Move to another vault", style = MaterialTheme.typography.titleMedium)
-                                Text("Export Bitwarden JSON, CSV, or plaintext", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                                Text("Export compatible JSON, CSV, or plaintext", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
                             }
                         }
                         Icon(if (transferExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, contentDescription = null, tint = cs.onSurfaceVariant)
@@ -323,7 +323,7 @@ fun BackupScreen(
                                 Row(modifier = Modifier.padding(12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Top) {
                                     Icon(Icons.Rounded.Warning, contentDescription = null, tint = extras.dangerIconOnContainer, modifier = Modifier.size(18.dp))
                                     Text(
-                                        "These exports are unencrypted and require your master passphrase. CSV metadata cells starting with formula characters are prefixed with '. Import into your target vault immediately, then delete the exported file.",
+                                        "These exports are unencrypted and require your master passphrase. Do not open exported CSV files in spreadsheet apps. Formula-like metadata cells are prefixed with ' for safety. Import into your target vault right away, then delete the exported file.",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = cs.onErrorContainer,
                                     )
@@ -334,13 +334,13 @@ fun BackupScreen(
                                 shape = CircleShape,
                                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
                                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                            ) { Text("Export Bitwarden JSON (all item types)") }
+                            ) { Text("Export Bitwarden-compatible JSON") }
                             OutlinedButton(
                                 onClick = { onExportFormatClick(ExportFormat.GENERIC_LOGIN_CSV) },
                                 shape = CircleShape,
                                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
                                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                            ) { Text("Export Logins CSV (Chrome / KeePass)") }
+                            ) { Text("Export Logins CSV (browser-compatible)") }
                             Button(
                                 onClick = { onExportFormatClick(ExportFormat.PLAIN_JSON) },
                                 shape = CircleShape,

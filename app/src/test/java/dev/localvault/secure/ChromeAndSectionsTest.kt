@@ -76,6 +76,66 @@ class ChromeAndSectionsTest {
     }
 
     @Test
+    fun csvReimportPreservesSecretsMetadataRefusesDowngradeAndIsolatesPorts() {
+        val storage = VaultStorage(tempDir.newFile("vault3.json"), tempDir.newFile("prefs3.json"))
+        val existing = listOf(
+            VaultItem(
+                id = "gh-1",
+                type = ItemType.LOGIN,
+                createdAt = "2025-01-01T00:00:00Z",
+                isFavorite = true,
+                colorKey = "berry",
+                site = "GitHub",
+                url = "https://github.com/login",
+                username = "alice@example.com",
+                password = "OldSecret!1",
+                totpSecret = "JBSWY3DPEHPK3PXP",
+                passwordHistory = listOf("Older!0"),
+                notes = "Keep me",
+            ),
+            VaultItem(
+                id = "admin-8443",
+                type = ItemType.LOGIN,
+                site = "Router",
+                url = "https://home.local:8443",
+                username = "admin",
+                password = "RouterPass",
+            ),
+            VaultItem(
+                id = "dup-in",
+                type = ItemType.LOGIN,
+                site = "Shop",
+                url = "https://shop.example.com",
+                username = "alice",
+                password = "Orig",
+            ),
+        )
+        val csv = buildString {
+            append("name,url,username,password,note\n")
+            // Downgrade attempt http://github.com should NOT overwrite https://github.com/login
+            append("GitHub,http://github.com/login,alice@example.com,NewSecret!2,\n")
+            // Different port :9000 must NOT collide with :8443
+            append("Router2,https://home.local:9000,admin,OtherPass,\n")
+            // Ambiguous incoming duplicate rows must NOT blindly merge over dup-in
+            append("Shop,https://shop.example.com,alice,First,\n")
+            append("Shop,https://shop.example.com,alice,Second,\n")
+        }
+        val preview = storage.parseAnyImportPreview("passwords.csv", csv, existing)
+        assertEquals(1, preview.updateCount)
+        assertEquals(3, preview.addCount)
+
+        val mergedGh = preview.incomingItems.first { it.id == "gh-1" }
+        assertEquals("JBSWY3DPEHPK3PXP", mergedGh.totpSecret)
+        assertEquals(true, mergedGh.isFavorite)
+        assertEquals("berry", mergedGh.colorKey)
+        assertEquals("2025-01-01T00:00:00Z", mergedGh.createdAt)
+        assertEquals("Keep me", mergedGh.notes)
+        assertEquals("https://github.com/login", mergedGh.url)
+        assertEquals(listOf("OldSecret!1", "Older!0"), mergedGh.passwordHistory)
+        assertEquals("NewSecret!2", mergedGh.password)
+    }
+
+    @Test
     fun vaultSectionsIncludeCardsPinsAndMoreWithUniqueKeys() {
         val keys = VaultSection.entries.map { it.key }
         assertEquals(keys.size, keys.toSet().size)

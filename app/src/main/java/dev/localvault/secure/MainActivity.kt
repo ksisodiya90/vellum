@@ -26,6 +26,7 @@ class MainActivity : FragmentActivity() {
 
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         window.decorView.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
+        window.decorView.filterTouchesWhenObscured = true
         window.decorView.findViewById<View>(android.R.id.content)?.filterTouchesWhenObscured = true
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             runCatching { window.setHideOverlayWindows(true) }
@@ -36,7 +37,8 @@ class MainActivity : FragmentActivity() {
                 viewModel.ui.collect { state ->
                     val mustSecure = state.prefs.blockScreenshots ||
                         state.loadState != VaultLoadState.Unlocked ||
-                        state.revealedSecrets.isNotEmpty()
+                        state.revealedSecrets.isNotEmpty() ||
+                        state.activePeekCount > 0
                     if (mustSecure) {
                         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
                     } else {

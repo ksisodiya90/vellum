@@ -55,4 +55,21 @@ class ScrambleRevealTest {
             assertTrue("Unexpected char ${half[i]}", half[i] in ScrambleCharset.PASSWORD.chars)
         }
     }
+
+    @Test
+    fun surrogatePairEmojiDoesNotSplitOrCorruptLength() {
+        val secret = "ab\uD83D\uDD11cd" // ab🔑cd (length 6 UTF-16 units, 5 code points)
+        val mid = ScrambleRevealLogic.scrambleFrame(secret, 0.5f, 3, ScrambleCharset.PASSWORD, seed = 21)
+        assertEquals(secret.length, mid.length)
+        // Ensure zero lone surrogates exist in any intermediate frame
+        for (i in mid.indices) {
+            val ch = mid[i]
+            if (Character.isHighSurrogate(ch)) {
+                assertTrue("Lone high surrogate at $i", i + 1 < mid.length && Character.isLowSurrogate(mid[i + 1]))
+            } else if (Character.isLowSurrogate(ch)) {
+                assertTrue("Lone low surrogate at $i", i > 0 && Character.isHighSurrogate(mid[i - 1]))
+            }
+        }
+        assertEquals(secret, ScrambleRevealLogic.scrambleFrame(secret, 1f, 3, ScrambleCharset.PASSWORD, seed = 21))
+    }
 }

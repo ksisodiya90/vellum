@@ -78,8 +78,8 @@ import dev.localvault.secure.model.ItemGradient
 import dev.localvault.secure.model.ItemType
 import dev.localvault.secure.model.VaultItem
 import dev.localvault.secure.model.VaultSection
-import dev.localvault.secure.ui.components.BankLogoBadge
-import dev.localvault.secure.ui.components.CardNetworkLogoBadge
+import dev.localvault.secure.ui.components.CardTypeBadge
+import dev.localvault.secure.ui.components.IssuerMonogramBadge
 import dev.localvault.secure.ui.components.MorphCopyIconButton
 import dev.localvault.secure.ui.components.expressiveEntrance
 import dev.localvault.secure.ui.components.heroGlassShimmer
@@ -513,9 +513,7 @@ internal fun UpcomingCardDatesStrip(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             items(withDates, key = { "date_${it.id}" }) { card ->
-                val bank = remember(card.bankKey, card.nickname) {
-                    CardBranding.findBank(card.bankKey) ?: CardBranding.detectBankFromText(card.nickname)
-                }
+                val issuer = remember(card.bankKey) { CardBranding.displayIssuerName(card.bankKey) }
                 Surface(
                     shape = RoundedCornerShape(16.dp),
                     color = extras.cardSurface,
@@ -528,8 +526,8 @@ internal fun UpcomingCardDatesStrip(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        if (bank != null) {
-                            BankLogoBadge(bank = bank, size = 26.dp, corner = 8.dp)
+                        if (issuer.isNotBlank()) {
+                            IssuerMonogramBadge(issuer = issuer, size = 26.dp, corner = 8.dp)
                         }
                         Column {
                             Text(
@@ -593,9 +591,7 @@ internal fun LinkedCardPinTile(
     val title = displayTitle(card)
     val digits = CardHelpers.digitsOnly(card.number)
     val last4 = card.last4.ifBlank { digits.takeLast(4) }
-    val bank = remember(card.bankKey, card.nickname) {
-        CardBranding.findBank(card.bankKey) ?: CardBranding.detectBankFromText(card.nickname)
-    }
+    val issuer = remember(card.bankKey) { CardBranding.displayIssuerName(card.bankKey) }
 
     Box(
         modifier = Modifier
@@ -616,8 +612,8 @@ internal fun LinkedCardPinTile(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                if (bank != null) {
-                    BankLogoBadge(bank = bank, size = 40.dp, corner = 12.dp)
+                if (issuer.isNotBlank()) {
+                    IssuerMonogramBadge(issuer = issuer, size = 40.dp, corner = 12.dp)
                 } else {
                     Box(
                         modifier = Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(Color.White.copy(alpha = 0.22f)),
@@ -634,11 +630,11 @@ internal fun LinkedCardPinTile(
                         color = Color.White.copy(alpha = 0.86f),
                     )
                 }
-                CardNetworkLogoBadge(network = card.network, compact = true)
+                CardTypeBadge(cardType = card.network, digits = digits, compact = true)
                 if (isRevealed) {
                     Box(
                         modifier = Modifier
-                            .size(38.dp)
+                            .size(48.dp)
                             .clip(CircleShape)
                             .background(Color.White.copy(alpha = 0.22f))
                             .clickable { onHideSecret(pinKey) },
@@ -661,6 +657,7 @@ internal fun LinkedCardPinTile(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .heightIn(min = 48.dp)
                         .clip(RoundedCornerShape(14.dp))
                         .background(Color(0xFFD6FBE2))
                         .clickable {
@@ -698,6 +695,7 @@ internal fun LinkedCardPinTile(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .heightIn(min = 48.dp)
                         .clip(RoundedCornerShape(14.dp))
                         .background(Color.White.copy(alpha = 0.20f))
                         .clickable { onRequestReveal(pinKey, "$title · Card PIN") }

@@ -361,7 +361,7 @@ object InteropCodecs {
                 ItemType.CARD -> {
                     o.put("type", 3)
                     o.put("name", item.nickname.ifBlank { "${item.network} ${item.last4}".trim() })
-                    val bankName = dev.localvault.secure.model.CardBranding.findBank(item.bankKey)?.fullName
+                    val bankName = dev.localvault.secure.model.CardBranding.displayIssuerName(item.bankKey).takeIf { it.isNotBlank() }
                     val tierLabel = dev.localvault.secure.model.CardTier.fromKey(item.cardTier)?.label
                     val extraSchedule = listOfNotNull(
                         bankName?.let { "Bank: $it" },
@@ -386,7 +386,7 @@ object InteropCodecs {
                 ItemType.PIN -> {
                     o.put("type", 2)
                     o.put("name", item.label.ifBlank { "PIN" })
-                    val bankName = dev.localvault.secure.model.CardBranding.findBank(item.bankKey)?.fullName
+                    val bankName = dev.localvault.secure.model.CardBranding.displayIssuerName(item.bankKey).takeIf { it.isNotBlank() }
                     val pinBody = listOfNotNull(
                         bankName?.let { "Bank: $it" },
                         item.pinApp.takeIf { it.isNotBlank() },
@@ -443,10 +443,10 @@ object InteropCodecs {
     private fun neutralizeFormula(raw: String): String {
         if (raw.isEmpty()) return raw
         val first = raw[0]
-        val firstNonSpace = raw.firstOrNull { it != ' ' }
-        return if (first == '=' || first == '+' || first == '-' || first == '@' || first == '\t' || first == '\r' ||
-            (firstNonSpace != null && (firstNonSpace == '=' || firstNonSpace == '+' || firstNonSpace == '-' || firstNonSpace == '@'))
-        ) {
+        val firstNonWs = raw.firstOrNull { !it.isWhitespace() && it != '\uFEFF' }
+        val dangerousLeading = first == '\t' || first == '\r' || first == '\n' || first == '\u000B' || first == '\u000C'
+        val dangerousToken = firstNonWs != null && (firstNonWs == '=' || firstNonWs == '+' || firstNonWs == '-' || firstNonWs == '@')
+        return if (dangerousLeading || dangerousToken) {
             "'$raw"
         } else {
             raw

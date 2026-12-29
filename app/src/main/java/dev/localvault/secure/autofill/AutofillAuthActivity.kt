@@ -1,14 +1,9 @@
 package dev.localvault.secure.autofill
 
 import android.app.assist.AssistStructure
-import android.content.ClipData
-import android.content.ClipDescription
-import android.content.ClipboardManager
-import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
-import android.os.PersistableBundle
 import android.os.SystemClock
 import android.provider.Settings
 import android.view.View
@@ -81,7 +76,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -89,6 +83,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.SecureFlagPolicy
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.lifecycleScope
+import dev.localvault.secure.clipboard.VaultClipboardManager
 import dev.localvault.secure.crypto.BiometricCapability
 import dev.localvault.secure.crypto.BiometricResult
 import dev.localvault.secure.crypto.BiometricVaultHelper
@@ -105,10 +100,10 @@ import dev.localvault.secure.model.ItemGradient
 import dev.localvault.secure.model.ItemType
 import dev.localvault.secure.model.StepUpPinConfig
 import dev.localvault.secure.model.VaultItem
-import dev.localvault.secure.ui.components.BankLogoBadge
-import dev.localvault.secure.ui.components.CardNetworkLogoBadge
 import dev.localvault.secure.ui.components.CardTierPill
+import dev.localvault.secure.ui.components.CardTypeBadge
 import dev.localvault.secure.ui.components.ExpressiveSegmentedControl
+import dev.localvault.secure.ui.components.IssuerMonogramBadge
 import dev.localvault.secure.ui.components.SecureDialogWindow
 import dev.localvault.secure.ui.components.VellumAppIcon
 import dev.localvault.secure.ui.theme.LocalVaultExtraColors
@@ -117,6 +112,7 @@ import dev.localvault.secure.ui.theme.swatch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.util.Arrays
 import javax.crypto.AEADBadTagException
@@ -125,9 +121,9 @@ import javax.crypto.AEADBadTagException
  * Non-exported, FLAG_SECURE, overlay-protected activity serving both:
  *  - MODE_FILL: unlocks vault with BiometricPrompt (CryptoObject) or master passphrase,
  *    shows origin-matched logins or cards, gates CVV autofill behind step-up auth,
- *    and optionally copies live 2FA TOTP code to sensitive clipboard.
+ *    and optionally copies live 2FA TOTP code via shared sensitive clipboard manager.
  *  - MODE_SAVE: unlocks vault, previews candidate from in-memory `AutofillSaveBuffer`,
- *    and saves encrypted into `vault.enc.json`.
+ *    and saves encrypted into `vault.enc.json` under process-wide mutex coordination.
  */
 class AutofillAuthActivity : FragmentActivity() {
     companion object {
@@ -141,7 +137,9 @@ class AutofillAuthActivity : FragmentActivity() {
 
     private lateinit var storage: VaultStorage
     private var envelope: VaultEnvelope? = null
-    private var activeDek: ByteArray? = null
+    private var envelopeRevisionAtLoad: Long = VaultEnvelopeRevision.current()
+    @Volatile private var destroyedFlag: Boolean = false
+    @Volatile private var activeDek: ByteArray? = null
     private var stepUpPinConfig: StepUpPinConfig? = null
     private var parsedForm: ParsedAutofillForm? = null
     private var saveToken: String? = null
@@ -159,6 +157,7 @@ class AutofillAuthActivity : FragmentActivity() {
     private val stepUpBusyState = mutableStateOf(false)
     private val stepUpErrorState = mutableStateOf<String?>(null)
     private val pendingCvvCardState = mutableStateOf<VaultItem?>(null)
+    private val pendingInsecureLoginState = mutableStateOf<VaultItem?>(null)
     private val showStepUpDialogState = mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -166,6 +165,7 @@ class AutofillAuthActivity : FragmentActivity() {
         enableEdgeToEdge()
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         window.decorView.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
+        window.decorView.filterTouchesWhenObscured = true
         window.decorView.findViewById<View>(android.R.id.content)?.filterTouchesWhenObscured = true
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             runCatching { window.setHideOverlayWindows(true) }
@@ -175,6 +175,7 @@ class AutofillAuthActivity : FragmentActivity() {
         prefsState.value = normalizeLockout(storage.loadPrefs())
         mode = intent.getStringExtra(EXTRA_MODE) ?: MODE_FILL
 
+        envelopeRevisionAtLoad = VaultEnvelopeRevision.current()
         val envResult = storage.loadEnvelopeResult()
         if (envResult !is EnvelopeLoadResult.Loaded) {
             finishCancelled("Vault not initialized or unreadable.")
@@ -216,6 +217,7 @@ class AutofillAuthActivity : FragmentActivity() {
             val bioEnrolled by bioEnrolledState
             val bioReady by bioReadyState
             val pendingCvvCard by pendingCvvCardState
+            val pendingInsecureLogin by pendingInsecureLoginState
             val showStepUp by showStepUpDialogState
             val hasPin by hasStepUpPinState
             val stepUpBusy by stepUpBusyState
@@ -271,11 +273,17 @@ class AutofillAuthActivity : FragmentActivity() {
                         )
                     }
                 } else {
-                    val form = parsedForm!!
+                    val form = parsedForm ?: return@SecureVaultTheme
                     AutofillPickerScreen(
                         form = form,
                         items = items,
-                        onSelectLogin = ::completeLoginFill,
+                        onSelectLogin = { item ->
+                            if (AutofillMatcher.requiresInsecureConfirm(item, form.origin)) {
+                                pendingInsecureLoginState.value = item
+                            } else {
+                                completeLoginFill(item)
+                            }
+                        },
                         onSelectCard = { card ->
                             val needsCvvStepUp = form.hasCardCvvField &&
                                 card.cvv.isNotBlank() &&
@@ -288,6 +296,36 @@ class AutofillAuthActivity : FragmentActivity() {
                         },
                         onCancel = { finishCancelled() },
                     )
+
+                    pendingInsecureLogin?.let { login ->
+                        AlertDialog(
+                            onDismissRequest = { pendingInsecureLoginState.value = null },
+                            properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
+                            icon = {
+                                SecureDialogWindow(blockScreenshots = true, forceSecure = true)
+                                Icon(Icons.Rounded.Warning, contentDescription = null, tint = MaterialTheme.colorScheme.error)
+                            },
+                            title = { Text("Fill on unverified destination?", fontWeight = FontWeight.Bold) },
+                            text = {
+                                Text(
+                                    "\"${login.site.ifBlank { CardHelpers.displayHost(login.url) }}\" is saved as HTTPS, but this destination is ${form.origin.displayLabel}. Fill anyway?",
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                            },
+                            confirmButton = {
+                                Button(
+                                    shape = CircleShape,
+                                    onClick = {
+                                        pendingInsecureLoginState.value = null
+                                        completeLoginFill(login)
+                                    },
+                                ) { Text("Fill anyway") }
+                            },
+                            dismissButton = {
+                                TextButton(onClick = { pendingInsecureLoginState.value = null }) { Text("Cancel") }
+                            },
+                        )
+                    }
 
                     pendingCvvCard?.let { card ->
                         CardCvvChoiceDialog(
@@ -310,6 +348,7 @@ class AutofillAuthActivity : FragmentActivity() {
                             busy = stepUpBusy,
                             errorMessage = stepUpErr,
                             lockoutRemainingMs = stepUpLockMs,
+                            masterLockoutRemainingMs = lockoutMs,
                             onClearError = { stepUpErrorState.value = null },
                             onTryBiometric = {
                                 pendingCvvCard?.let { triggerCardCvvStepUp(it) }
@@ -341,6 +380,13 @@ class AutofillAuthActivity : FragmentActivity() {
         }
     }
 
+    override fun onStop() {
+        super.onStop()
+        if (!isChangingConfigurations && !isFinishing) {
+            finishCancelled()
+        }
+    }
+
     private fun currentBootCount(): Int = runCatching {
         Settings.Global.getInt(contentResolver, Settings.Global.BOOT_COUNT)
     }.getOrDefault(-1)
@@ -357,8 +403,7 @@ class AutofillAuthActivity : FragmentActivity() {
         return out
     }
 
-    private fun remainingMasterLockoutMs(): Long {
-        val p = prefsState.value
+    private fun remainingMasterLockoutMs(p: AppPrefs = prefsState.value): Long {
         val byEpoch = (p.lockoutUntilEpochMs - System.currentTimeMillis()).coerceAtLeast(0L)
         val byElapsed = if (p.lockoutUntilElapsedMs > 0L) {
             (p.lockoutUntilElapsedMs - SystemClock.elapsedRealtime()).coerceAtLeast(0L)
@@ -366,8 +411,7 @@ class AutofillAuthActivity : FragmentActivity() {
         return maxOf(byEpoch, byElapsed)
     }
 
-    private fun remainingStepUpLockoutMs(): Long {
-        val p = prefsState.value
+    private fun remainingStepUpLockoutMs(p: AppPrefs = prefsState.value): Long {
         val byEpoch = (p.stepUpLockoutUntilEpochMs - System.currentTimeMillis()).coerceAtLeast(0L)
         val byElapsed = if (p.stepUpLockoutUntilElapsedMs > 0L) {
             (p.stepUpLockoutUntilElapsedMs - SystemClock.elapsedRealtime()).coerceAtLeast(0L)
@@ -375,60 +419,77 @@ class AutofillAuthActivity : FragmentActivity() {
         return maxOf(byEpoch, byElapsed)
     }
 
-    private fun recordMasterFailure(): Pair<Boolean, String> {
-        val cur = storage.loadPrefs()
-        val nextFail = cur.failedAttempts + 1
-        val delayMs = storage.computeLockoutDelayMs(nextFail)
-        val updated = cur.copy(
-            failedAttempts = nextFail,
-            lockoutUntilEpochMs = if (delayMs > 0L) System.currentTimeMillis() + delayMs else 0L,
-            lockoutUntilElapsedMs = if (delayMs > 0L) SystemClock.elapsedRealtime() + delayMs else 0L,
-            lockoutBootCount = currentBootCount(),
-        )
-        storage.savePrefs(updated)
-        prefsState.value = updated
+    private suspend fun recordMasterFailure(): Pair<Boolean, String> {
+        val updated = VaultCoordination.prefsMutex.withLock {
+            val cur = storage.loadPrefs()
+            val nextFail = cur.failedAttempts + 1
+            val delayMs = storage.computeLockoutDelayMs(nextFail)
+            val next = cur.copy(
+                failedAttempts = nextFail,
+                lockoutUntilEpochMs = if (delayMs > 0L) System.currentTimeMillis() + delayMs else 0L,
+                lockoutUntilElapsedMs = if (delayMs > 0L) SystemClock.elapsedRealtime() + delayMs else 0L,
+                lockoutBootCount = currentBootCount(),
+            )
+            storage.savePrefs(next)
+            next
+        }
+        withContext(Dispatchers.Main) { prefsState.value = updated }
         VaultEnvelopeRevision.bump()
         if (updated.wipeOnMaxFailures && updated.failedAttempts >= 10) {
-            storage.wipeVaultFileAndKey()
-            val reset = updated.copy(
-                failedAttempts = 0,
-                lockoutUntilEpochMs = 0L,
-                lockoutUntilElapsedMs = 0L,
-                stepUpFailedAttempts = 0,
-                stepUpLockoutUntilEpochMs = 0L,
-                stepUpLockoutUntilElapsedMs = 0L,
-            )
-            storage.savePrefs(reset)
+            VaultCoordination.vaultMutex.withLock {
+                storage.wipeVaultFileAndKey()
+            }
+            AutofillSaveBuffer.clearAll()
+            VaultClipboardManager.shared(this).clearNow("vault wiped", showFeedback = false, force = true)
+            val reset = VaultCoordination.prefsMutex.withLock {
+                val r = updated.copy(
+                    failedAttempts = 0,
+                    lockoutUntilEpochMs = 0L,
+                    lockoutUntilElapsedMs = 0L,
+                    stepUpFailedAttempts = 0,
+                    stepUpLockoutUntilEpochMs = 0L,
+                    stepUpLockoutUntilElapsedMs = 0L,
+                )
+                storage.savePrefs(r)
+                r
+            }
+            withContext(Dispatchers.Main) { prefsState.value = reset }
             VaultEnvelopeRevision.bump()
             return true to "Vault wiped after 10 failed attempts."
         }
-        val rem = remainingMasterLockoutMs()
+        val rem = remainingMasterLockoutMs(updated)
         val msg = if (rem > 0L) {
             "Incorrect master passphrase. Wait ${((rem + 999L) / 1000L).coerceAtLeast(1L)}s."
         } else "Incorrect master passphrase."
         return false to msg
     }
 
-    private fun resetMasterFailures() {
-        val updated = storage.loadPrefs().copy(
-            failedAttempts = 0,
-            lockoutUntilEpochMs = 0L,
-            lockoutUntilElapsedMs = 0L,
-            lockoutBootCount = currentBootCount(),
-        )
-        storage.savePrefs(updated)
-        prefsState.value = updated
+    private suspend fun resetMasterFailures() {
+        val updated = VaultCoordination.prefsMutex.withLock {
+            val next = storage.loadPrefs().copy(
+                failedAttempts = 0,
+                lockoutUntilEpochMs = 0L,
+                lockoutUntilElapsedMs = 0L,
+                lockoutBootCount = currentBootCount(),
+            )
+            storage.savePrefs(next)
+            next
+        }
+        withContext(Dispatchers.Main) { prefsState.value = updated }
     }
 
-    private fun resetStepUpFailures() {
-        val updated = storage.loadPrefs().copy(
-            stepUpFailedAttempts = 0,
-            stepUpLockoutUntilEpochMs = 0L,
-            stepUpLockoutUntilElapsedMs = 0L,
-            stepUpLockoutBootCount = currentBootCount(),
-        )
-        storage.savePrefs(updated)
-        prefsState.value = updated
+    private suspend fun resetStepUpFailures() {
+        val updated = VaultCoordination.prefsMutex.withLock {
+            val next = storage.loadPrefs().copy(
+                stepUpFailedAttempts = 0,
+                stepUpLockoutUntilEpochMs = 0L,
+                stepUpLockoutUntilElapsedMs = 0L,
+                stepUpLockoutBootCount = currentBootCount(),
+            )
+            storage.savePrefs(next)
+            next
+        }
+        withContext(Dispatchers.Main) { prefsState.value = updated }
     }
 
     private fun triggerBiometricUnlock() {
@@ -438,15 +499,23 @@ class AutofillAuthActivity : FragmentActivity() {
             when (result) {
                 is BiometricResult.Unlocked -> onBiometricUnlocked(result.dek)
                 BiometricResult.KeyInvalidated -> {
-                    envelope?.let { env ->
-                        val cleared = env.copy(biometricSlot = null)
-                        storage.saveEnvelope(cleared)
-                        envelope = cleared
-                        VaultEnvelopeRevision.bump()
+                    lifecycleScope.launch(Dispatchers.IO) {
+                        val updated = VaultCoordination.vaultMutex.withLock {
+                            envelope?.let { env ->
+                                val cleared = env.copy(biometricSlot = null)
+                                storage.saveEnvelope(cleared)
+                                envelope = cleared
+                                VaultEnvelopeRevision.bump()
+                                envelopeRevisionAtLoad = VaultEnvelopeRevision.current()
+                                cleared
+                            }
+                        }
+                        if (updated != null) BiometricVaultHelper.deleteAllVaultKeys()
+                        withContext(Dispatchers.Main) {
+                            bioEnrolledState.value = false
+                            errorState.value = "Biometric key invalidated. Unlock with your master passphrase."
+                        }
                     }
-                    BiometricVaultHelper.deleteAllVaultKeys()
-                    bioEnrolledState.value = false
-                    errorState.value = "Biometric key invalidated. Unlock with your master passphrase."
                 }
                 is BiometricResult.Error -> errorState.value = result.message
                 else -> Unit
@@ -464,17 +533,22 @@ class AutofillAuthActivity : FragmentActivity() {
                 plain = VaultCrypto.decryptPayload(env, dek)
                 val decoded = storage.decodePayloadBytes(plain)
                 resetMasterFailures()
-                activeDek?.let { Arrays.fill(it, 0.toByte()) }
-                activeDek = dek
-                kept = true
-                stepUpPinConfig = decoded.stepUpPin
-                withContext(Dispatchers.Main) {
-                    itemsState.value = decoded.items
-                    hasStepUpPinState.value = decoded.stepUpPin != null
-                    busyState.value = false
-                    errorState.value = null
-                    unlockedState.value = true
+                val committed = withContext(Dispatchers.Main) {
+                    if (destroyedFlag || isFinishing || isDestroyed) {
+                        false
+                    } else {
+                        activeDek?.let { Arrays.fill(it, 0.toByte()) }
+                        activeDek = dek
+                        stepUpPinConfig = decoded.stepUpPin
+                        itemsState.value = decoded.items
+                        hasStepUpPinState.value = decoded.stepUpPin != null
+                        busyState.value = false
+                        errorState.value = null
+                        unlockedState.value = true
+                        true
+                    }
                 }
+                kept = committed
             } catch (_: Exception) {
                 withContext(Dispatchers.Main) {
                     busyState.value = false
@@ -504,17 +578,22 @@ class AutofillAuthActivity : FragmentActivity() {
                 plain = uPlain
                 val decoded = storage.decodePayloadBytes(uPlain)
                 resetMasterFailures()
-                activeDek?.let { Arrays.fill(it, 0.toByte()) }
-                activeDek = uDek
-                dek = null
-                stepUpPinConfig = decoded.stepUpPin
-                withContext(Dispatchers.Main) {
-                    itemsState.value = decoded.items
-                    hasStepUpPinState.value = decoded.stepUpPin != null
-                    busyState.value = false
-                    errorState.value = null
-                    unlockedState.value = true
+                val committed = withContext(Dispatchers.Main) {
+                    if (destroyedFlag || isFinishing || isDestroyed) {
+                        false
+                    } else {
+                        activeDek?.let { Arrays.fill(it, 0.toByte()) }
+                        activeDek = uDek
+                        stepUpPinConfig = decoded.stepUpPin
+                        itemsState.value = decoded.items
+                        hasStepUpPinState.value = decoded.stepUpPin != null
+                        busyState.value = false
+                        errorState.value = null
+                        unlockedState.value = true
+                        true
+                    }
                 }
+                if (committed) dek = null
             } catch (_: AEADBadTagException) {
                 val (wiped, msg) = recordMasterFailure()
                 withContext(Dispatchers.Main) {
@@ -556,7 +635,7 @@ class AutofillAuthActivity : FragmentActivity() {
             ) { result ->
                 when (result) {
                     BiometricResult.StepUpVerified -> {
-                        resetStepUpFailures()
+                        lifecycleScope.launch(Dispatchers.IO) { resetStepUpFailures() }
                         showStepUpDialogState.value = false
                         pendingCvvCardState.value = null
                         completeCardFill(card, includeCvv = true)
@@ -600,29 +679,36 @@ class AutofillAuthActivity : FragmentActivity() {
                     onSuccess()
                 }
             } else {
-                val cur = storage.loadPrefs()
-                val nextFail = cur.stepUpFailedAttempts + 1
-                val cooldownMs = when {
-                    nextFail < 5 -> 0L
-                    nextFail == 5 -> 30_000L
-                    nextFail == 6 -> 60_000L
-                    nextFail == 7 -> 180_000L
-                    nextFail == 8 -> 300_000L
-                    nextFail == 9 -> 600_000L
-                    else -> 900_000L
+                val updated = VaultCoordination.prefsMutex.withLock {
+                    val cur = storage.loadPrefs()
+                    val nextFail = cur.stepUpFailedAttempts + 1
+                    val cooldownMs = when {
+                        nextFail < 5 -> 0L
+                        nextFail == 5 -> 30_000L
+                        nextFail == 6 -> 60_000L
+                        nextFail == 7 -> 180_000L
+                        nextFail == 8 -> 300_000L
+                        nextFail == 9 -> 600_000L
+                        else -> 900_000L
+                    }
+                    val next = cur.copy(
+                        stepUpFailedAttempts = nextFail,
+                        stepUpLockoutUntilEpochMs = if (cooldownMs > 0L) System.currentTimeMillis() + cooldownMs else 0L,
+                        stepUpLockoutUntilElapsedMs = if (cooldownMs > 0L) SystemClock.elapsedRealtime() + cooldownMs else 0L,
+                        stepUpLockoutBootCount = currentBootCount(),
+                    )
+                    storage.savePrefs(next)
+                    next
                 }
-                val updated = cur.copy(
-                    stepUpFailedAttempts = nextFail,
-                    stepUpLockoutUntilEpochMs = if (cooldownMs > 0L) System.currentTimeMillis() + cooldownMs else 0L,
-                    stepUpLockoutUntilElapsedMs = if (cooldownMs > 0L) SystemClock.elapsedRealtime() + cooldownMs else 0L,
-                    stepUpLockoutBootCount = currentBootCount(),
-                )
-                storage.savePrefs(updated)
-                prefsState.value = updated
                 VaultEnvelopeRevision.bump()
-                val msg = if (cooldownMs > 0L) "Wrong PIN. Locked for ${cooldownMs / 1000L}s."
-                else "Wrong 6-digit security PIN (${(5 - nextFail).coerceAtLeast(1)} tries left)."
+                val msg = if (updated.stepUpLockoutUntilElapsedMs > 0L) {
+                    val sec = ((remainingStepUpLockoutMs(updated) + 999L) / 1000L).coerceAtLeast(1L)
+                    "Wrong PIN. Locked for ${sec}s."
+                } else {
+                    "Wrong 6-digit security PIN (${(5 - updated.stepUpFailedAttempts).coerceAtLeast(1)} tries left)."
+                }
                 withContext(Dispatchers.Main) {
+                    prefsState.value = updated
                     stepUpBusyState.value = false
                     stepUpErrorState.value = msg
                 }
@@ -666,10 +752,15 @@ class AutofillAuthActivity : FragmentActivity() {
             finishCancelled("No matching fields to fill.")
             return
         }
-        if (prefsState.value.autofillCopyTotp && item.totpSecret.isNotBlank()) {
+        val originUnsafe = form.origin.isHttpInsecure || form.origin.isSchemeUnknown || form.origin.unverifiedWebClaim
+        if (prefsState.value.autofillCopyTotp && item.totpSecret.isNotBlank() && !originUnsafe) {
             TotpGenerator.generate(item.totpSecret)?.let { totp ->
-                copySensitiveCode(totp.code)
-                Toast.makeText(this, "2FA code copied to clipboard", Toast.LENGTH_SHORT).show()
+                VaultClipboardManager.shared(this).copy(
+                    text = totp.code,
+                    label = "2FA code",
+                    autoClearEnabled = prefsState.value.clipboardClear,
+                    timeoutSec = prefsState.value.clipboardTimeoutSec,
+                )
             }
         }
         val reply = Intent().putExtra(AutofillManager.EXTRA_AUTHENTICATION_RESULT, dataset)
@@ -691,40 +782,46 @@ class AutofillAuthActivity : FragmentActivity() {
         finish()
     }
 
-    private fun copySensitiveCode(code: String) {
-        runCatching {
-            val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-            val clip = ClipData.newPlainText("", code).apply {
-                description.extras = PersistableBundle().apply {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                        putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
-                    }
-                }
-            }
-            cm.setPrimaryClip(clip)
-        }
-    }
-
     private fun saveCandidateItem(editedTitle: String) {
-        val curEnv = envelope ?: run { finishCancelled(); return }
         val dekCopy = activeDek?.copyOf() ?: run { finishCancelled(); return }
         val pending = savePending ?: run { Arrays.fill(dekCopy, 0.toByte()); finishCancelled(); return }
+        val snapshotItems = itemsState.value
+        val snapshotStepUp = stepUpPinConfig
         busyState.value = true
         errorState.value = null
         lifecycleScope.launch(Dispatchers.IO) {
-            val raw = pending.item
-            val finalItem = when (raw.type) {
-                ItemType.CARD -> raw.copy(nickname = editedTitle.trim().ifBlank { raw.nickname })
-                ItemType.LOGIN -> raw.copy(site = editedTitle.trim().ifBlank { raw.site })
-                else -> raw
-            }
-            val updatedItems = listOf(finalItem) + itemsState.value
-            val plain = storage.encodePayloadBytes(updatedItems, stepUpPinConfig)
+            var plain: ByteArray? = null
             try {
-                val updatedEnv = VaultCrypto.updatePayload(curEnv, dekCopy, plain)
-                storage.saveEnvelope(updatedEnv)
-                envelope = updatedEnv
-                VaultEnvelopeRevision.bump()
+                val saveOutcome = VaultCoordination.vaultMutex.withLock {
+                    if (VaultEnvelopeRevision.current() != envelopeRevisionAtLoad) {
+                        return@withLock "Vault was updated in another window. Please close and try again."
+                    }
+                    val curEnv = envelope ?: return@withLock "Vault unavailable."
+                    val raw = pending.item
+                    val finalItem = when (raw.type) {
+                        ItemType.CARD -> raw.copy(nickname = editedTitle.trim().take(120).ifBlank { raw.nickname })
+                        ItemType.LOGIN -> raw.copy(site = editedTitle.trim().take(120).ifBlank { raw.site })
+                        else -> raw
+                    }
+                    val updatedItems = listOf(finalItem) + snapshotItems
+                    plain = storage.encodePayloadBytes(updatedItems, snapshotStepUp)
+                    if (plain!!.size.toLong() > VaultStorage.MAX_VAULT_FILE_BYTES) {
+                        return@withLock "Vault size limit reached."
+                    }
+                    val updatedEnv = VaultCrypto.updatePayload(curEnv, dekCopy, plain!!)
+                    storage.saveEnvelope(updatedEnv)
+                    envelope = updatedEnv
+                    VaultEnvelopeRevision.bump()
+                    envelopeRevisionAtLoad = VaultEnvelopeRevision.current()
+                    null
+                }
+                if (saveOutcome != null) {
+                    withContext(Dispatchers.Main) {
+                        busyState.value = false
+                        errorState.value = saveOutcome
+                    }
+                    return@launch
+                }
                 AutofillSaveBuffer.consume(saveToken)
                 withContext(Dispatchers.Main) {
                     Toast.makeText(this@AutofillAuthActivity, "Saved encrypted to Vellum", Toast.LENGTH_SHORT).show()
@@ -738,7 +835,7 @@ class AutofillAuthActivity : FragmentActivity() {
                 }
             } finally {
                 Arrays.fill(dekCopy, 0.toByte())
-                Arrays.fill(plain, 0.toByte())
+                plain?.let { Arrays.fill(it, 0.toByte()) }
             }
         }
     }
@@ -756,11 +853,15 @@ class AutofillAuthActivity : FragmentActivity() {
         activeDek?.let { Arrays.fill(it, 0.toByte()) }
         activeDek = null
         stepUpPinConfig = null
+        savePending = null
+        parsedForm = null
         itemsState.value = emptyList()
         pendingCvvCardState.value = null
+        pendingInsecureLoginState.value = null
     }
 
     override fun onDestroy() {
+        destroyedFlag = true
         super.onDestroy()
         if (isFinishing && mode == MODE_SAVE) {
             AutofillSaveBuffer.consume(saveToken)
@@ -926,7 +1027,7 @@ private fun AutofillPickerScreen(
         val base = if (showAllLogins || matchedLogins.isEmpty() || search.isNotBlank()) {
             allLogins.map { item ->
                 val hit = matchedLogins.firstOrNull { it.item.id == item.id }
-                AutofillMatchResult(item, hit?.score ?: 0, hit?.reason.orEmpty())
+                AutofillMatchResult(item, hit?.score ?: 0, hit?.reason.orEmpty(), hit?.isVerifiedMatch ?: false)
             }
         } else matchedLogins
         val q = search.trim()
@@ -997,9 +1098,7 @@ private fun AutofillPickerScreen(
                 } else {
                     items(visibleCards, key = { it.id }) { card ->
                         val sw = ItemGradient.pickForItem(card.colorKey, card.id).swatch()
-                        val bank = remember(card.bankKey, card.nickname) {
-                            CardBranding.findBank(card.bankKey) ?: CardBranding.detectBankFromText(card.nickname)
-                        }
+                        val issuer = remember(card.bankKey) { CardBranding.displayIssuerName(card.bankKey) }
                         val last4 = card.last4.ifBlank { CardHelpers.digitsOnly(card.number).takeLast(4) }
                         Box(
                             modifier = Modifier
@@ -1010,8 +1109,8 @@ private fun AutofillPickerScreen(
                                 .padding(14.dp),
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                if (bank != null) {
-                                    BankLogoBadge(bank = bank, size = 38.dp, corner = 10.dp)
+                                if (issuer.isNotBlank()) {
+                                    IssuerMonogramBadge(issuer = issuer, size = 38.dp, corner = 10.dp)
                                 } else {
                                     Box(
                                         modifier = Modifier.size(38.dp).clip(RoundedCornerShape(10.dp)).background(Color.White.copy(alpha = 0.22f)),
@@ -1038,7 +1137,7 @@ private fun AutofillPickerScreen(
                                     )
                                 }
                                 Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                    CardNetworkLogoBadge(network = card.network, compact = true)
+                                    CardTypeBadge(cardType = card.network, compact = true)
                                     CardTierPill(tierKey = card.cardTier)
                                 }
                             }
@@ -1049,7 +1148,7 @@ private fun AutofillPickerScreen(
                 if (matchedLogins.isNotEmpty() && !showAllLogins && search.isBlank()) {
                     item {
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                            Text("Matched for ${form.origin.displayLabel}", style = MaterialTheme.typography.labelLarge, color = cs.primary)
+                            Text("Matched for ${form.origin.displayLabel}", style = MaterialTheme.typography.labelLarge, color = cs.primary, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                             TextButton(onClick = { showAllLogins = true }) { Text("Show all") }
                         }
                     }
@@ -1095,9 +1194,17 @@ private fun AutofillPickerScreen(
                                 }
                                 if (res.reason.isNotBlank()) {
                                     Box(
-                                        modifier = Modifier.clip(CircleShape).background(Color.White.copy(alpha = 0.24f)).padding(horizontal = 8.dp, vertical = 4.dp),
+                                        modifier = Modifier
+                                            .clip(CircleShape)
+                                            .background(if (res.isVerifiedMatch) Color.White.copy(alpha = 0.24f) else cs.errorContainer.copy(alpha = 0.92f))
+                                            .padding(horizontal = 8.dp, vertical = 4.dp),
                                     ) {
-                                        Text(res.reason, color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                        Text(
+                                            res.reason,
+                                            color = if (res.isVerifiedMatch) Color.White else cs.onErrorContainer,
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Bold,
+                                        )
                                     }
                                 }
                             }
@@ -1183,10 +1290,17 @@ private fun AutofillSaveScreen(
 @Composable
 private fun OriginBanner(origin: AutofillOrigin, prefix: String) {
     val cs = MaterialTheme.colorScheme
-    val insecure = origin.isHttpInsecure
+    val warnMsg = when {
+        origin.unverifiedWebClaim -> "This app isn't a verified browser — confirm its package name before filling."
+        origin.isHttpInsecure -> "Insecure HTTP page — verify carefully before filling."
+        origin.isSchemeUnknown -> "Connection security could not be verified — check before filling."
+        origin.isPunycode -> "Internationalized (punycode) domain — verify spelling carefully."
+        else -> null
+    }
+    val warn = warnMsg != null
     Surface(
         shape = RoundedCornerShape(14.dp),
-        color = if (insecure) cs.errorContainer else cs.secondaryContainer,
+        color = if (warn) cs.errorContainer else cs.secondaryContainer,
         modifier = Modifier.fillMaxWidth(),
     ) {
         Row(
@@ -1195,22 +1309,22 @@ private fun OriginBanner(origin: AutofillOrigin, prefix: String) {
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Icon(
-                if (insecure) Icons.Rounded.Warning else Icons.Rounded.Lock,
+                if (warn) Icons.Rounded.Warning else Icons.Rounded.Lock,
                 contentDescription = null,
-                tint = if (insecure) cs.onErrorContainer else cs.onSecondaryContainer,
+                tint = if (warn) cs.onErrorContainer else cs.onSecondaryContainer,
                 modifier = Modifier.size(18.dp),
             )
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     "$prefix ${origin.displayLabel}",
                     style = MaterialTheme.typography.labelLarge,
-                    color = if (insecure) cs.onErrorContainer else cs.onSecondaryContainer,
-                    maxLines = 1,
+                    color = if (warn) cs.onErrorContainer else cs.onSecondaryContainer,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
-                if (insecure) {
+                if (warnMsg != null) {
                     Text(
-                        "Insecure HTTP page — verify carefully before filling.",
+                        warnMsg,
                         style = MaterialTheme.typography.labelSmall,
                         color = cs.onErrorContainer,
                     )
@@ -1267,6 +1381,7 @@ private fun AutofillStepUpDialog(
     busy: Boolean,
     errorMessage: String?,
     lockoutRemainingMs: Long,
+    masterLockoutRemainingMs: Long,
     onClearError: () -> Unit,
     onTryBiometric: () -> Unit,
     onVerifyPin: (CharArray) -> Unit,
@@ -1278,6 +1393,8 @@ private fun AutofillStepUpDialog(
     var passInput by remember { mutableStateOf("") }
     val lockSec = ((lockoutRemainingMs + 999L) / 1000L).coerceAtLeast(0L)
     val lockedOut = lockSec > 0L
+    val masterLockSec = ((masterLockoutRemainingMs + 999L) / 1000L).coerceAtLeast(0L)
+    val masterLockedOut = masterLockSec > 0L
 
     AlertDialog(
         onDismissRequest = { if (!busy) onDismiss() },
@@ -1320,7 +1437,7 @@ private fun AutofillStepUpDialog(
                     OutlinedTextField(
                         value = passInput,
                         onValueChange = { passInput = it; onClearError() },
-                        enabled = !busy,
+                        enabled = !busy && !masterLockedOut,
                         label = { Text("Master passphrase") },
                         visualTransformation = PasswordVisualTransformation(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false, imeAction = ImeAction.Done),
@@ -1330,13 +1447,17 @@ private fun AutofillStepUpDialog(
                     )
                 }
                 if (biometricAvailable) {
-                    OutlinedButton(onClick = onTryBiometric, enabled = !busy, shape = CircleShape, modifier = Modifier.fillMaxWidth()) {
+                    OutlinedButton(onClick = onTryBiometric, enabled = !busy && !masterLockedOut, shape = CircleShape, modifier = Modifier.fillMaxWidth()) {
                         Icon(Icons.Rounded.Fingerprint, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.size(8.dp))
                         Text("Use fingerprint")
                     }
                 }
-                val msg = if (usePin && lockedOut) "Too many attempts · wait ${lockSec}s" else errorMessage
+                val msg = when {
+                    usePin && lockedOut -> "Too many attempts · wait ${lockSec}s"
+                    !usePin && masterLockedOut -> "Too many attempts · wait ${masterLockSec}s"
+                    else -> errorMessage
+                }
                 if (!msg.isNullOrBlank()) {
                     Text(msg, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                 }
@@ -1344,7 +1465,7 @@ private fun AutofillStepUpDialog(
         },
         confirmButton = {
             Button(
-                enabled = !busy && !(usePin && lockedOut),
+                enabled = !busy && if (usePin) !lockedOut else !masterLockedOut,
                 shape = CircleShape,
                 onClick = {
                     if (usePin && pinInput.length == 6) {

@@ -67,32 +67,55 @@ data class ParsedAutofillForm(
 object AutofillParser {
     private const val MAX_NODES = 1_500
     private const val MAX_DEPTH = 48
+    private const val MAX_OPTIONS = 100
+    private const val MAX_OPTION_LEN = 120
+
+    private val TRUSTED_BROWSER_PACKAGES = setOf(
+        "com.android.chrome",
+        "com.chrome.beta",
+        "com.chrome.dev",
+        "com.chrome.canary",
+        "com.brave.browser",
+        "org.mozilla.firefox",
+        "org.mozilla.fenix",
+        "com.microsoft.emmx",
+        "com.sec.android.app.sbrowser",
+        "com.opera.browser",
+        "com.opera.mini.native",
+        "com.duckduckgo.mobile.android",
+        "com.vivaldi.browser",
+        "com.kiwibrowser.browser",
+    )
+
+    private class WindowParseResult(
+        var webDomain: String = "",
+        var webScheme: String = "",
+        var focusedWebDomain: String = "",
+        var focusedWebScheme: String = "",
+        var hasFocusedField: Boolean = false,
+        val fields: MutableList<ParsedAutofillField> = mutableListOf(),
+    )
 
     fun parse(structure: AssistStructure?): ParsedAutofillForm? {
         if (structure == null) return null
-        val pkg = structure.activityComponent?.packageName.orEmpty()
-        var webDomain = ""
-        var webScheme = ""
-        var focusedWebDomain = ""
-        var focusedWebScheme = ""
+        val pkg = structure.activityComponent?.packageName.orEmpty().lowercase(Locale.ROOT)
         var nodeCount = 0
+        val windows = mutableListOf<WindowParseResult>()
 
-        val fields = mutableListOf<ParsedAutofillField>()
-
-        fun walk(node: AssistStructure.ViewNode, depth: Int) {
+        fun walk(win: WindowParseResult, node: AssistStructure.ViewNode, depth: Int) {
             if (depth > MAX_DEPTH || nodeCount >= MAX_NODES) return
             nodeCount += 1
 
             val nodeDomain = node.webDomain.orEmpty()
             val nodeScheme = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) node.webScheme.orEmpty() else ""
             if (nodeDomain.isNotBlank()) {
-                if (webDomain.isEmpty()) {
-                    webDomain = nodeDomain
-                    webScheme = nodeScheme
+                if (win.webDomain.isEmpty()) {
+                    win.webDomain = nodeDomain
+                    win.webScheme = nodeScheme
                 }
-                if (node.isFocused && focusedWebDomain.isEmpty()) {
-                    focusedWebDomain = nodeDomain
-                    focusedWebScheme = nodeScheme
+                if (node.isFocused && win.focusedWebDomain.isEmpty()) {
+                    win.focusedWebDomain = nodeDomain
+                    win.focusedWebScheme = nodeScheme
                 }
             }
 
@@ -138,15 +161,16 @@ object AutofillParser {
                 )
 
                 if (role != null) {
-                    val options = node.autofillOptions?.map { it.toString() }.orEmpty()
+                    val options = node.autofillOptions?.take(MAX_OPTIONS)?.map { it.toString().take(MAX_OPTION_LEN) }.orEmpty()
                     val afValue = node.autofillValue
                     val textVal = when {
                         afValue == null -> ""
-                        afValue.isText -> afValue.textValue?.toString().orEmpty()
+                        afValue.isText -> afValue.textValue?.toString().orEmpty().take(4_096)
                         afValue.isList && afValue.listValue in options.indices -> options[afValue.listValue]
                         else -> ""
                     }
-                    fields.add(
+                    if (node.isFocused) win.hasFocusedField = true
+                    win.fields.add(
                         ParsedAutofillField(
                             id = id,
                             role = role,
@@ -162,20 +186,28 @@ object AutofillParser {
             }
 
             for (i in 0 until node.childCount) {
-                walk(node.getChildAt(i), depth + 1)
+                walk(win, node.getChildAt(i), depth + 1)
             }
         }
 
         for (w in 0 until structure.windowNodeCount) {
-            walk(structure.getWindowNodeAt(w).rootViewNode, 0)
+            val win = WindowParseResult()
+            walk(win, structure.getWindowNodeAt(w).rootViewNode, 0)
+            if (win.fields.isNotEmpty()) windows.add(win)
         }
 
-        if (fields.isEmpty()) return null
+        // Scope origin and fields strictly to ONE window (focused field's window, else last with fields).
+        val targetWin = windows.lastOrNull { it.hasFocusedField } ?: windows.lastOrNull() ?: return null
+        val fields = targetWin.fields
+        val resolvedDomain = targetWin.focusedWebDomain.ifBlank { targetWin.webDomain }
+        val resolvedScheme = targetWin.focusedWebScheme.ifBlank { targetWin.webScheme }
+        val unverifiedClaim = resolvedDomain.isNotBlank() && pkg !in TRUSTED_BROWSER_PACKAGES
 
         val origin = AutofillOrigin(
             packageName = pkg,
-            webDomain = focusedWebDomain.ifBlank { webDomain },
-            webScheme = focusedWebScheme.ifBlank { webScheme },
+            webDomain = resolvedDomain,
+            webScheme = resolvedScheme,
+            unverifiedWebClaim = unverifiedClaim,
         )
 
         fun pick(vararg roles: AutofillFieldRole): ParsedAutofillField? {
@@ -202,8 +234,8 @@ object AutofillParser {
 
     /** Builds a candidate VaultItem from `onSaveRequest` fields, or null if insufficient data. */
     fun extractSaveCandidate(form: ParsedAutofillForm): VaultItem? {
-        val originHost = form.origin.normalizedWebHost
-        val label = originHost.ifBlank { form.origin.packageName.substringAfterLast('.') }
+        val originHost = if (form.origin.unverifiedWebClaim) "" else form.origin.normalizedWebHost
+        val label = originHost.ifBlank { form.origin.packageName.substringAfterLast('.') }.take(120)
         if (form.kind == AutofillFormKind.CARD || (form.kind == AutofillFormKind.MIXED && form.cardNumberField?.textValue?.isNotBlank() == true)) {
             val digits = CardHelpers.digitsOnly(form.cardNumberField?.textValue.orEmpty()).take(19)
             if (digits.length < 12) return null
@@ -213,12 +245,12 @@ object AutofillParser {
                     "${form.cardExpMonthField!!.textValue}/${form.cardExpYearField!!.textValue}"
                 else -> ""
             }
-            val network = CardHelpers.detectCardNetwork(digits)
-            val title = listOf(label.replaceFirstChar { it.uppercase(Locale.ROOT) }, network).filter { it.isNotBlank() }.joinToString(" ")
+            val title = listOf(label.replaceFirstChar { it.uppercase(Locale.ROOT) }, "Card")
+                .filter { it.isNotBlank() }.joinToString(" ").take(120)
             return VaultItem(
                 type = ItemType.CARD,
-                nickname = title.ifBlank { "$network ${digits.takeLast(4)}".trim() },
-                network = network,
+                nickname = title.ifBlank { "Card ${digits.takeLast(4)}".trim() },
+                network = "Credit",
                 number = CardHelpers.formatCardFours(digits),
                 last4 = digits.takeLast(4),
                 expiry = CardHelpers.normalizeExpiry(expRaw).ifEmpty { expRaw.trim().take(7) },
@@ -228,22 +260,23 @@ object AutofillParser {
             )
         }
 
-        val pw = form.passwordField?.textValue.orEmpty()
-        val user = form.usernameField?.textValue.orEmpty().trim()
+        val pw = form.passwordField?.textValue.orEmpty().take(4_096)
+        val user = form.usernameField?.textValue.orEmpty().trim().take(512)
         if (pw.isEmpty() || (user.isEmpty() && originHost.isEmpty() && form.origin.packageName.isEmpty())) {
             return null
         }
         val url = when {
             originHost.isNotBlank() -> {
-                val scheme = form.origin.webScheme.takeIf { it.equals("http", true) || it.equals("https", true) } ?: "https"
-                "$scheme://$originHost"
+                val explicitScheme = form.origin.webScheme.lowercase(Locale.ROOT)
+                if (explicitScheme == "http" || explicitScheme == "https") "$explicitScheme://$originHost"
+                else ""
             }
             form.origin.packageName.isNotBlank() -> "androidapp://${form.origin.packageName}"
             else -> ""
-        }
+        }.take(2_048)
         return VaultItem(
             type = ItemType.LOGIN,
-            site = label.replaceFirstChar { it.uppercase(Locale.ROOT) }.ifBlank { "Saved login" },
+            site = label.replaceFirstChar { it.uppercase(Locale.ROOT) }.ifBlank { "Saved login" }.take(120),
             url = url,
             username = user,
             password = pw,

@@ -5,6 +5,7 @@ import android.os.SystemClock
 import android.provider.Settings
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import dev.localvault.secure.autofill.VaultCoordination
 import dev.localvault.secure.autofill.VaultEnvelopeRevision
 import dev.localvault.secure.clipboard.VaultClipboardManager
 import dev.localvault.secure.crypto.BIO_KEY_ALIAS
@@ -34,7 +35,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.util.Arrays
@@ -58,6 +58,7 @@ data class VaultUiState(
     val bioInvalidatedNotice: Boolean = false,
     val hasStepUpPin: Boolean = false,
     val revealedSecrets: Map<String, Long> = emptyMap(), // secretKey -> elapsedRealtime deadline
+    val activePeekCount: Int = 0, // local inline/editor peeks forcing FLAG_SECURE while active
     val stepUpBusy: Boolean = false,
     val stepUpError: String? = null,
     val authBusy: Boolean = false,
@@ -71,18 +72,19 @@ data class VaultUiState(
 
 /**
  * Hardened session ViewModel:
- * - Atomic sessionGeneration + dekGeneration + authoritative vaultMutex encoding prevent DEK-rotation races (C1).
- * - Master passphrase re-auth gates encrypted backup creation (C2) and every in-session check shares lockout/auto-wipe (H1/M8).
- * - Step-Up PIN lockout persists across lock/unlock/process kill in AppPrefs (H2/M4).
- * - Active background auto-lock coroutine zeroizes DEK & staged exports even if app never resumes (H6).
- * - Clipboard background clear runs BEFORE SAF early return and retries on foreground (H3).
+ * - Process-wide VaultCoordination mutexes + revision tracking prevent cross-activity races (H3).
+ * - Atomic sessionGeneration + dekGeneration + authoritative encoding prevent DEK-rotation races.
+ * - Master passphrase re-auth gates encrypted backup creation and shares lockout/auto-wipe.
+ * - Step-Up PIN lockout persists across lock/unlock/process kill in AppPrefs.
+ * - Active background auto-lock coroutine zeroizes DEK & staged exports even if app never resumes.
+ * - Shared VaultClipboardManager enforces consistent marker/timer clearing across app & autofill.
  */
 class VaultViewModel(application: Application) : AndroidViewModel(application) {
     val storage = VaultStorage(application)
-    val clipboard = VaultClipboardManager(application, viewModelScope)
+    val clipboard = VaultClipboardManager.shared(application)
 
-    private val vaultMutex = Mutex()
-    private val prefsMutex = Mutex()
+    private val vaultMutex get() = VaultCoordination.vaultMutex
+    private val prefsMutex get() = VaultCoordination.prefsMutex
     private val sessionGeneration = AtomicLong(0L)
     private val dekGeneration = AtomicLong(0L)
 
@@ -97,7 +99,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
     private var backgroundedForSaf: Boolean = false
     private var autoLockJob: Job? = null
     private var undoExpiryJob: Job? = null
-    private var lastSeenEnvelopeRev: Long = VaultEnvelopeRevision.current()
+    @Volatile private var lastSeenEnvelopeRev: Long = VaultEnvelopeRevision.current()
 
     // One-shot master-auth grant required before creating an encrypted backup export.
     @Volatile private var encryptedExportAuthDeadlineElapsedMs: Long = 0L
@@ -130,6 +132,11 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
             biometricReady = bioReady,
         )
         refreshDevicePosture()
+    }
+
+    private fun bumpEnvelopeRev() {
+        VaultEnvelopeRevision.bump()
+        lastSeenEnvelopeRev = VaultEnvelopeRevision.current()
     }
 
     private fun currentBootCount(): Int = runCatching {
@@ -166,6 +173,13 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         return maxOf(byEpoch, byElapsed)
     }
 
+    fun onPeekChanged(active: Boolean) {
+        _ui.update { st ->
+            val next = if (active) st.activePeekCount + 1 else (st.activePeekCount - 1).coerceAtLeast(0)
+            if (next == st.activePeekCount) st else st.copy(activePeekCount = next)
+        }
+    }
+
     fun refreshDevicePosture() {
         viewModelScope.launch(Dispatchers.IO) {
             val posture = SecurityAudit.inspectDevice(getApplication())
@@ -176,7 +190,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
     fun updatePrefs(transform: (AppPrefs) -> AppPrefs) {
         viewModelScope.launch(Dispatchers.IO + NonCancellable) {
             val next = prefsMutex.withLock {
-                val updated = transform(_ui.value.prefs)
+                val updated = transform(storage.loadPrefs())
                 storage.savePrefs(updated)
                 updated
             }
@@ -187,7 +201,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
 
     private suspend fun savePrefsLocked(transform: (AppPrefs) -> AppPrefs): AppPrefs {
         val next = prefsMutex.withLock {
-            val updated = transform(_ui.value.prefs)
+            val updated = transform(storage.loadPrefs())
             storage.savePrefs(updated)
             updated
         }
@@ -206,6 +220,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
                 lockoutBootCount = currentBootCount(),
             )
         }
+        bumpEnvelopeRev()
         if (p.wipeOnMaxFailures && p.failedAttempts >= 10) {
             withContext(Dispatchers.Main) {
                 wipeAndReset("Vault wiped after 10 failed attempts.")
@@ -242,7 +257,6 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         hideAllSecrets()
         val p = _ui.value.prefs
         val nowElapsed = SystemClock.elapsedRealtime()
-        // Always enforce clipboard background clearing BEFORE SAF suppression early exit (H3).
         clipboard.onBackground(p.clipboardClear)
 
         val isSaf = suppressAutoLockOnce && nowElapsed <= suppressAutoLockDeadlineElapsedMs
@@ -346,7 +360,8 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
 
     fun hideAllSecrets() {
         _ui.update { st ->
-            if (st.revealedSecrets.isEmpty()) st else st.copy(revealedSecrets = emptyMap())
+            if (st.revealedSecrets.isEmpty() && st.activePeekCount == 0) st
+            else st.copy(revealedSecrets = emptyMap(), activePeekCount = 0)
         }
     }
 
@@ -387,6 +402,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
                 biometricEnrolled = envelope?.biometricSlot != null,
                 hasStepUpPin = false,
                 revealedSecrets = emptyMap(),
+                activePeekCount = 0,
                 stepUpBusy = false,
                 stepUpError = null,
                 authBusy = false,
@@ -404,10 +420,11 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         _ui.update { it.copy(authBusy = true, authError = null) }
         val gen = sessionGeneration.incrementAndGet()
         viewModelScope.launch(Dispatchers.IO) {
-            val plain = storage.encodePayloadBytes(emptyList())
+            var plain: ByteArray? = null
             var dek: ByteArray? = null
             try {
-                val (newEnv, createdDek) = VaultCrypto.createEnvelope(passphrase, plain)
+                plain = storage.encodePayloadBytes(emptyList())
+                val (newEnv, createdDek) = VaultCrypto.createEnvelope(passphrase, plain!!)
                 dek = createdDek
                 val saved = vaultMutex.withLock {
                     if (sessionGeneration.get() != gen) {
@@ -415,6 +432,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
                     } else {
                         storage.saveEnvelope(newEnv)
                         envelope = newEnv
+                        bumpEnvelopeRev()
                         activeDek = createdDek
                         dekGeneration.incrementAndGet()
                         latestItems = emptyList()
@@ -433,6 +451,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
                             biometricEnrolled = false,
                             hasStepUpPin = false,
                             revealedSecrets = emptyMap(),
+                            activePeekCount = 0,
                             authBusy = false,
                             authError = null,
                         )
@@ -446,7 +465,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
                 }
             } finally {
                 passphrase.fill('\u0000')
-                Arrays.fill(plain, 0.toByte())
+                plain?.let { Arrays.fill(it, 0.toByte()) }
                 dek?.let { Arrays.fill(it, 0.toByte()) }
             }
         }
@@ -554,6 +573,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
                 val updated = cur.copy(biometricSlot = slot)
                 storage.saveEnvelope(updated)
                 envelope = updated
+                bumpEnvelopeRev()
                 true to previousAlias
             }
             if (!saved) {
@@ -584,6 +604,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
                 // Persist null slot BEFORE deleting Keystore key to avoid dangling reference.
                 storage.saveEnvelope(updated)
                 envelope = updated
+                bumpEnvelopeRev()
                 prev
             }
             if (oldAlias != null) BiometricVaultHelper.deleteKey(oldAlias)
@@ -633,6 +654,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
                             items = decoded.items,
                             hasStepUpPin = decoded.stepUpPin != null,
                             revealedSecrets = emptyMap(),
+                            activePeekCount = 0,
                             authBusy = false,
                             authError = null,
                             bioInvalidatedNotice = false,
@@ -661,6 +683,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
                 val cleared = cur.copy(biometricSlot = null)
                 storage.saveEnvelope(cleared)
                 envelope = cleared
+                bumpEnvelopeRev()
                 prev
             }
             oldAlias?.let { BiometricVaultHelper.deleteKey(it) }
@@ -744,7 +767,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    /** Encodes authoritative latestItems + stepUpPinConfig INSIDE vaultMutex using live activeDek (fixes C1). */
+    /** Encodes authoritative latestItems + stepUpPinConfig INSIDE vaultMutex using live activeDek (fixes C1, M8). */
     private fun persistItems(nextItems: List<VaultItem>) {
         if (_ui.value.loadState != VaultLoadState.Unlocked) return
         val gen = sessionGeneration.get()
@@ -755,14 +778,16 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
                 if (sessionGeneration.get() != gen) return@withLock
                 val curEnv = envelope ?: return@withLock
                 val dekCopy = activeDek?.copyOf() ?: return@withLock
-                val plain = storage.encodePayloadBytes(latestItems, stepUpPinConfig)
+                var plain: ByteArray? = null
                 try {
-                    val updated = VaultCrypto.updatePayload(curEnv, dekCopy, plain)
+                    plain = storage.encodePayloadBytes(latestItems, stepUpPinConfig)
+                    val updated = VaultCrypto.updatePayload(curEnv, dekCopy, plain!!)
                     storage.saveEnvelope(updated)
                     envelope = updated
+                    bumpEnvelopeRev()
                 } finally {
                     Arrays.fill(dekCopy, 0.toByte())
-                    Arrays.fill(plain, 0.toByte())
+                    plain?.let { Arrays.fill(it, 0.toByte()) }
                 }
             }
         }
@@ -789,16 +814,18 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
                     if (sessionGeneration.get() != gen) return@withLock false
                     val curEnv = envelope ?: return@withLock false
                     val dekCopy = activeDek?.copyOf() ?: return@withLock false
-                    val plain = storage.encodePayloadBytes(latestItems, cfg)
+                    var plain: ByteArray? = null
                     try {
-                        val updated = VaultCrypto.updatePayload(curEnv, dekCopy, plain)
+                        plain = storage.encodePayloadBytes(latestItems, cfg)
+                        val updated = VaultCrypto.updatePayload(curEnv, dekCopy, plain!!)
                         storage.saveEnvelope(updated)
                         envelope = updated
                         stepUpPinConfig = cfg
+                        bumpEnvelopeRev()
                         true
                     } finally {
                         Arrays.fill(dekCopy, 0.toByte())
-                        Arrays.fill(plain, 0.toByte())
+                        plain?.let { Arrays.fill(it, 0.toByte()) }
                     }
                 }
                 if (!saved) return@launch
@@ -836,16 +863,18 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
                 if (sessionGeneration.get() != gen) return@withLock false
                 val curEnv = envelope ?: return@withLock false
                 val dekCopy = activeDek?.copyOf() ?: return@withLock false
-                val plain = storage.encodePayloadBytes(latestItems, stepUpPin = null)
+                var plain: ByteArray? = null
                 try {
-                    val updated = VaultCrypto.updatePayload(curEnv, dekCopy, plain)
+                    plain = storage.encodePayloadBytes(latestItems, stepUpPin = null)
+                    val updated = VaultCrypto.updatePayload(curEnv, dekCopy, plain!!)
                     storage.saveEnvelope(updated)
                     envelope = updated
                     stepUpPinConfig = null
+                    bumpEnvelopeRev()
                     true
                 } finally {
                     Arrays.fill(dekCopy, 0.toByte())
-                    Arrays.fill(plain, 0.toByte())
+                    plain?.let { Arrays.fill(it, 0.toByte()) }
                 }
             }
             if (!saved) return@launch
@@ -923,6 +952,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
                         stepUpLockoutBootCount = currentBootCount(),
                     )
                 }
+                bumpEnvelopeRev()
                 val remNow = remainingStepUpLockoutMs()
                 val msg = if (remNow > 0L) {
                     val sec = ((remNow + 999L) / 1000L).coerceAtLeast(1L)
@@ -1022,24 +1052,26 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
             resetMasterFailuresSync()
             var newDek: ByteArray? = null
             try {
-                // Serialize full encode + DEK rotation + envelope commit inside vaultMutex (fixes C1!).
+                // Serialize full encode + DEK rotation + envelope commit inside vaultMutex (fixes C1, M8).
                 val oldAlias = vaultMutex.withLock {
                     if (sessionGeneration.get() != gen) return@withLock null
                     val curEnv = envelope ?: return@withLock null
                     val prevAlias = curEnv.biometricSlot?.keyAlias
-                    val plain = storage.encodePayloadBytes(latestItems, stepUpPinConfig)
+                    var plain: ByteArray? = null
                     try {
-                        val (rotatedEnv, createdDek) = VaultCrypto.rotatePassphraseAndDek(newPass, plain)
+                        plain = storage.encodePayloadBytes(latestItems, stepUpPinConfig)
+                        val (rotatedEnv, createdDek) = VaultCrypto.rotatePassphraseAndDek(newPass, plain!!)
                         newDek = createdDek
                         storage.saveEnvelope(rotatedEnv)
                         envelope = rotatedEnv
+                        bumpEnvelopeRev()
                         activeDek?.let { Arrays.fill(it, 0.toByte()) }
                         activeDek = createdDek
                         newDek = null
                         dekGeneration.incrementAndGet()
                         prevAlias
                     } finally {
-                        Arrays.fill(plain, 0.toByte())
+                        plain?.let { Arrays.fill(it, 0.toByte()) }
                     }
                 }
                 if (sessionGeneration.get() != gen) return@launch
@@ -1337,7 +1369,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         pendingEncryptedImportRaw = null
         lastDeletedItem = null
         // Clear clipboard unconditionally on wipe regardless of auto-clear setting.
-        clipboard.clearNow("vault wiped", showFeedback = false, force = false)
+        clipboard.clearNow("vault wiped", showFeedback = false, force = true)
         // Synchronously clear UI state so no stale vault items remain visible during IO wipe.
         _ui.value = VaultUiState(
             loadState = VaultLoadState.NeedsOnboarding,
@@ -1350,6 +1382,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
             vaultMutex.withLock {
                 storage.wipeVaultFileAndKey()
                 envelope = null
+                bumpEnvelopeRev()
             }
             val cleanPrefs = prefsMutex.withLock {
                 val reset = storage.loadPrefs().copy(
@@ -1381,12 +1414,13 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         super.onCleared()
         autoLockJob?.cancel()
         undoExpiryJob?.cancel()
+        val hadActiveSession = activeDek != null || clipboard.banner.value.active
         activeDek?.let { Arrays.fill(it, 0.toByte()) }
         activeDek = null
         stagedExportBytes?.let { Arrays.fill(it, 0.toByte()) }
         stagedExportBytes = null
         pendingEncryptedImportRaw = null
         lastDeletedItem = null
-        clipboard.clearNow("app closed", showFeedback = false, force = false)
+        clipboard.clearNow("app closed", showFeedback = false, force = hadActiveSession)
     }
 }

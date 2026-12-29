@@ -1,5 +1,6 @@
 package dev.localvault.secure.ui.screens
 
+import android.os.Build
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
@@ -21,28 +22,37 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.DeleteSweep
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Fingerprint
+import androidx.compose.material.icons.rounded.Gavel
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Pin
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -54,6 +64,7 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -66,10 +77,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import android.os.Build
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.SecureFlagPolicy
 import dev.localvault.secure.clipboard.ClipboardBannerState
 import dev.localvault.secure.crypto.DevicePosture
 import dev.localvault.secure.crypto.VaultAuditReport
@@ -79,11 +93,17 @@ import dev.localvault.secure.model.ClipboardTimeoutOption
 import dev.localvault.secure.model.SeedPalette
 import dev.localvault.secure.model.ThemeMode
 import dev.localvault.secure.ui.components.ExpressiveSegmentedControl
+import dev.localvault.secure.ui.components.SecureDialogWindow
 import dev.localvault.secure.ui.components.VibrantIconTile
 import dev.localvault.secure.ui.components.segmentedRowShape
 import dev.localvault.secure.ui.theme.ExpressiveMotion
 import dev.localvault.secure.ui.theme.LocalVaultExtraColors
 import dev.localvault.secure.ui.theme.PlayfulColors
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+private fun pluralize(count: Int, singular: String, plural: String = "${singular}s"): String =
+    if (count == 1) "$count $singular" else "$count $plural"
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -115,10 +135,15 @@ fun SecurityScreen(
     onToggleAutofillStepUpCvv: (Boolean) -> Unit = {},
     onToggleAutofillCopyTotp: (Boolean) -> Unit = {},
 ) {
+    val context = LocalContext.current
     val cs = MaterialTheme.colorScheme
     val extras = LocalVaultExtraColors.current
     var showWipeConfirmDialog by remember { mutableStateOf(false) }
     var showAutoWipeDialog by remember { mutableStateOf(false) }
+    var showLicensesDialog by remember { mutableStateOf(false) }
+    var advancedExpanded by remember { mutableStateOf(false) }
+    var healthExpanded by remember(audit.issueCount) { mutableStateOf(audit.issueCount > 0) }
+
     val scoreSweep by animateFloatAsState((audit.healthScore / 100f * 360f).coerceIn(0f, 360f), ExpressiveMotion.slowSpatial(), label = "scoreArc")
     val scoreColor = when {
         audit.healthScore >= 85 -> extras.success
@@ -129,16 +154,14 @@ fun SecurityScreen(
     if (showAutoWipeDialog) {
         AlertDialog(
             onDismissRequest = { showAutoWipeDialog = false },
-            properties = androidx.compose.ui.window.DialogProperties(
-                securePolicy = androidx.compose.ui.window.SecureFlagPolicy.SecureOn,
-            ),
+            properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
             title = {
-                dev.localvault.secure.ui.components.SecureDialogWindow(prefs.blockScreenshots, forceSecure = true)
-                Text("Enable auto-wipe?")
+                SecureDialogWindow(prefs.blockScreenshots, forceSecure = true)
+                Text("Turn on auto-erase?")
             },
-            text = { Text("After 10 wrong master passphrase attempts, this vault and its biometric key are permanently wiped. Keep an encrypted backup first.") },
+            text = { Text("If someone enters the wrong main password 10 times, Vellum will permanently erase your saved items from this phone. Keep an encrypted backup somewhere safe first.") },
             confirmButton = {
-                Button(onClick = { showAutoWipeDialog = false; onToggleWipeOnFailure(true) }, shape = CircleShape) { Text("Enable") }
+                Button(onClick = { showAutoWipeDialog = false; onToggleWipeOnFailure(true) }, shape = CircleShape) { Text("Turn on") }
             },
             dismissButton = {
                 TextButton(onClick = { showAutoWipeDialog = false }) { Text("Cancel") }
@@ -149,20 +172,18 @@ fun SecurityScreen(
     if (showWipeConfirmDialog) {
         AlertDialog(
             onDismissRequest = { showWipeConfirmDialog = false },
-            properties = androidx.compose.ui.window.DialogProperties(
-                securePolicy = androidx.compose.ui.window.SecureFlagPolicy.SecureOn,
-            ),
+            properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
             title = {
-                dev.localvault.secure.ui.components.SecureDialogWindow(prefs.blockScreenshots, forceSecure = true)
-                Text("Wipe vault permanently?")
+                SecureDialogWindow(prefs.blockScreenshots, forceSecure = true)
+                Text("Erase everything?")
             },
-            text = { Text("Overwrites and deletes vault.enc.json and removes all Android Keystore biometric keys. This cannot be undone.") },
+            text = { Text("This permanently deletes your saved cards, logins, PINs, keys, notes, and unlock keys from this phone. This cannot be undone.") },
             confirmButton = {
                 Button(
                     onClick = { showWipeConfirmDialog = false; onResetVault() },
                     shape = CircleShape,
                     colors = ButtonDefaults.buttonColors(containerColor = extras.exportDanger, contentColor = Color.White),
-                ) { Text("Wipe forever") }
+                ) { Text("Erase vault") }
             },
             dismissButton = {
                 TextButton(onClick = { showWipeConfirmDialog = false }) { Text("Cancel") }
@@ -170,135 +191,213 @@ fun SecurityScreen(
         )
     }
 
+    if (showLicensesDialog) {
+        OpenSourceLicensesDialog(
+            blockScreenshots = prefs.blockScreenshots,
+            loadNotices = {
+                runCatching {
+                    context.assets.open("licenses/open_source_notices.txt").bufferedReader().use { it.readText() }
+                }.getOrDefault("Open-source notices file could not be loaded.")
+            },
+            loadFullMlKitLicenses = {
+                runCatching {
+                    context.assets.open("licenses/mlkit_third_party_licenses.txt").bufferedReader().use { it.readLines() }
+                }.getOrDefault(listOf("Full third-party license text could not be loaded."))
+            },
+            onDismiss = { showLicensesDialog = false },
+        )
+    }
+
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 148.dp),
-        verticalArrangement = Arrangement.spacedBy(20.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
         item {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 VibrantIconTile(
-                    icon = Icons.Rounded.VerifiedUser,
+                    icon = Icons.Rounded.Tune,
                     startColor = Color(0xFF0A6048),
                     endColor = Color(0xFF0E88A8),
                     size = 46.dp,
                     corner = 15.dp,
                 )
                 Column {
-                    Text("Security", style = MaterialTheme.typography.displaySmall, color = cs.onSurface)
-                    Text("Health audit, biometrics & protection", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                    Text("Settings", style = MaterialTheme.typography.displaySmall, color = cs.onSurface)
+                    Text("Unlocking, privacy, look & legal info", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
                 }
             }
         }
 
-        // Animated Multi-Color Sweep-Gradient Health Score Ring + Tappable Findings
+        // Compact Vault Checkup Ring
         item {
-            Surface(shape = RoundedCornerShape(28.dp), color = extras.cardSurface, modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                        Box(modifier = Modifier.size(72.dp), contentAlignment = Alignment.Center) {
+            Surface(shape = RoundedCornerShape(26.dp), color = extras.cardSurface, modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { if (audit.issueCount > 0) healthExpanded = !healthExpanded },
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    ) {
+                        Box(modifier = Modifier.size(64.dp), contentAlignment = Alignment.Center) {
                             Canvas(modifier = Modifier.fillMaxSize()) {
-                                drawArc(cs.surfaceContainerHighest, 0f, 360f, false, style = Stroke(8.dp.toPx()))
+                                drawArc(cs.surfaceContainerHighest, 0f, 360f, false, style = Stroke(7.dp.toPx()))
                                 drawArc(
                                     brush = Brush.sweepGradient(PlayfulColors.securityRing),
                                     startAngle = -90f,
                                     sweepAngle = scoreSweep,
                                     useCenter = false,
-                                    style = Stroke(8.dp.toPx(), cap = StrokeCap.Round),
+                                    style = Stroke(7.dp.toPx(), cap = StrokeCap.Round),
                                 )
                             }
                             Text(
                                 audit.healthScore.toString(),
-                                style = MaterialTheme.typography.titleLarge.copy(fontFamily = FontFamily.Monospace, fontFeatureSettings = "tnum"),
+                                style = MaterialTheme.typography.titleMedium.copy(fontFamily = FontFamily.Monospace, fontFeatureSettings = "tnum"),
+                                fontWeight = FontWeight.ExtraBold,
                                 color = scoreColor,
                             )
                         }
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(if (audit.issueCount == 0) "Vault looks super healthy" else "${audit.issueCount} check(s) need attention", style = MaterialTheme.typography.titleLarge)
-                            Text("Computed offline in memory · Tap a finding to view items.", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                if (audit.issueCount == 0) "Everything looks safe"
+                                else "${pluralize(audit.issueCount, "item")} to review",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            Text(
+                                "Checked offline on this phone — tap any tip to fix it.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = cs.onSurfaceVariant,
+                            )
+                        }
+                        if (audit.issueCount > 0) {
+                            Icon(
+                                if (healthExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                                contentDescription = null,
+                                tint = cs.onSurfaceVariant,
+                            )
                         }
                     }
 
-                    if (audit.weakPasswordItemIds.isNotEmpty()) {
-                        AuditFindingRow("${audit.weakPasswordItemIds.size} weak password(s)", false) {
-                            onJumpToAuditItems(audit.weakPasswordItemIds.toSet())
+                    AnimatedVisibility(visible = healthExpanded && audit.issueCount > 0) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (audit.weakPasswordItemIds.isNotEmpty()) {
+                                AuditFindingRow("${pluralize(audit.weakPasswordItemIds.size, "weak password")}", false) {
+                                    onJumpToAuditItems(audit.weakPasswordItemIds.toSet())
+                                }
+                            }
+                            if (audit.emptyPasswordItemIds.isNotEmpty()) {
+                                AuditFindingRow("${pluralize(audit.emptyPasswordItemIds.size, "login")} missing a password", false) {
+                                    onJumpToAuditItems(audit.emptyPasswordItemIds.toSet())
+                                }
+                            }
+                            if (audit.reusedPasswordGroups.isNotEmpty()) {
+                                val allIds = audit.reusedPasswordGroups.flatten().toSet()
+                                AuditFindingRow("${pluralize(audit.reusedLoginCount, "login")} share a reused password", false) {
+                                    onJumpToAuditItems(allIds)
+                                }
+                            }
+                            if (audit.weakPinItemIds.isNotEmpty()) {
+                                AuditFindingRow("${pluralize(audit.weakPinItemIds.size, "easy-to-guess PIN")}", false) {
+                                    onJumpToAuditItems(audit.weakPinItemIds.toSet())
+                                }
+                            }
+                            if (audit.reusedPinGroups.isNotEmpty()) {
+                                val allPinIds = audit.reusedPinGroups.flatten().toSet()
+                                AuditFindingRow("${pluralize(audit.reusedPinCount, "item")} share a reused PIN", false) {
+                                    onJumpToAuditItems(allPinIds)
+                                }
+                            }
+                            if (audit.insecureHttpLoginIds.isNotEmpty()) {
+                                AuditFindingRow("${pluralize(audit.insecureHttpLoginIds.size, "login")} use unencrypted http://", false) {
+                                    onJumpToAuditItems(audit.insecureHttpLoginIds.toSet())
+                                }
+                            }
+                            if (audit.expiredCardIds.isNotEmpty()) {
+                                AuditFindingRow("${pluralize(audit.expiredCardIds.size, "expired card")}", false) {
+                                    onJumpToAuditItems(audit.expiredCardIds.toSet())
+                                }
+                            }
+                            if (audit.expiringSoonCardIds.isNotEmpty()) {
+                                AuditFindingRow("${pluralize(audit.expiringSoonCardIds.size, "card")} expiring soon", false) {
+                                    onJumpToAuditItems(audit.expiringSoonCardIds.toSet())
+                                }
+                            }
                         }
                     }
-                    if (audit.emptyPasswordItemIds.isNotEmpty()) {
-                        AuditFindingRow("${audit.emptyPasswordItemIds.size} login(s) missing password", false) {
-                            onJumpToAuditItems(audit.emptyPasswordItemIds.toSet())
-                        }
-                    }
-                    if (audit.reusedPasswordGroups.isNotEmpty()) {
-                        val allIds = audit.reusedPasswordGroups.flatten().toSet()
-                        AuditFindingRow("${audit.reusedLoginCount} logins share ${audit.reusedPasswordGroups.size} reused password(s)", false) {
-                            onJumpToAuditItems(allIds)
-                        }
-                    }
-                    if (audit.weakPinItemIds.isNotEmpty()) {
-                        AuditFindingRow("${audit.weakPinItemIds.size} weak or predictable PIN(s)", false) {
-                            onJumpToAuditItems(audit.weakPinItemIds.toSet())
-                        }
-                    }
-                    if (audit.reusedPinGroups.isNotEmpty()) {
-                        val allPinIds = audit.reusedPinGroups.flatten().toSet()
-                        AuditFindingRow("${audit.reusedPinCount} items share ${audit.reusedPinGroups.size} reused PIN(s)", false) {
-                            onJumpToAuditItems(allPinIds)
-                        }
-                    }
-                    if (audit.insecureHttpLoginIds.isNotEmpty()) {
-                        AuditFindingRow("${audit.insecureHttpLoginIds.size} login(s) use insecure http:// URL", false) {
-                            onJumpToAuditItems(audit.insecureHttpLoginIds.toSet())
-                        }
-                    }
-                    if (audit.expiredCardIds.isNotEmpty()) {
-                        AuditFindingRow("${audit.expiredCardIds.size} expired card(s)", false) {
-                            onJumpToAuditItems(audit.expiredCardIds.toSet())
-                        }
-                    }
-                    if (audit.expiringSoonCardIds.isNotEmpty()) {
-                        AuditFindingRow("${audit.expiringSoonCardIds.size} card(s) expiring within 2 months", false) {
-                            onJumpToAuditItems(audit.expiringSoonCardIds.toSet())
-                        }
-                    }
+
                     if (audit.issueCount == 0) {
-                        StatusLine(true, "No weak, reused, empty, insecure, or expiring items.")
+                        StatusLine(true, "No weak, reused, missing, or expired items found.")
                     }
                 }
             }
         }
 
-        // Segmented Group: Authentication
+        // Unlock & Access
         item {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                GroupLabel("AUTHENTICATION")
+                GroupLabel("UNLOCK & ACCESS")
                 Spacer(Modifier.height(4.dp))
                 GroupedSwitchItem(
-                    shape = segmentedRowShape(0, 3),
+                    shape = segmentedRowShape(0, 4),
                     icon = Icons.Rounded.Fingerprint,
                     iconStart = Color(0xFF4536B8),
                     iconEnd = Color(0xFF8F3BAD),
-                    title = "Biometric unlock",
-                    desc = "Class 3 fingerprint or face bound to Keystore key.",
+                    title = "Fingerprint or face unlock",
+                    desc = "Open Vellum quickly using your phone's biometrics.",
                     checked = biometricEnrolled,
                     enabled = posture.biometricReady || biometricEnrolled,
                     onCheckedChange = onToggleBiometric,
                 )
-                Surface(shape = segmentedRowShape(1, 3), color = extras.cardSurface, modifier = Modifier.fillMaxWidth()) {
-                    Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Surface(shape = segmentedRowShape(1, 4), color = extras.cardSurface, modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
                         VibrantIconTile(Icons.Rounded.Key, Color(0xFF005F78), Color(0xFF0E88A8), size = 38.dp, corner = 12.dp)
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Master passphrase", style = MaterialTheme.typography.titleMedium)
-                            Text("Rotates DEK and salt on change.", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                            Text("Main password", style = MaterialTheme.typography.titleMedium)
+                            Text("Change the passphrase used to lock this vault.", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
                         }
                         FilledTonalButton(onClick = onChangePassphraseClick, shape = CircleShape) { Text("Change") }
                     }
                 }
-                Surface(shape = segmentedRowShape(2, 3), color = extras.cardSurface, modifier = Modifier.fillMaxWidth()) {
+                Surface(shape = segmentedRowShape(2, 4), color = extras.cardSurface, modifier = Modifier.fillMaxWidth()) {
+                    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            VibrantIconTile(Icons.Rounded.Pin, Color(0xFF212D7D), Color(0xFF0E88A8), size = 38.dp, corner = 12.dp)
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("6-digit security PIN", style = MaterialTheme.typography.titleMedium)
+                                Text(
+                                    if (hasStepUpPin) "Set up · Quick backup when viewing card CVVs or PINs."
+                                    else "Optional quick check alongside biometrics when revealing CVVs or PINs.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = cs.onSurfaceVariant,
+                                )
+                            }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilledTonalButton(onClick = onSetOrChangeStepUpPin, shape = CircleShape) {
+                                Text(if (hasStepUpPin) "Change PIN" else "Set PIN")
+                            }
+                            if (hasStepUpPin) {
+                                OutlinedButton(onClick = onRemoveStepUpPin, shape = CircleShape) {
+                                    Text("Remove", color = cs.error)
+                                }
+                            }
+                        }
+                    }
+                }
+                Surface(shape = segmentedRowShape(3, 4), color = extras.cardSurface, modifier = Modifier.fillMaxWidth()) {
                     Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             VibrantIconTile(Icons.Rounded.Schedule, Color(0xFFA84705), Color(0xFFC96F0A), size = 38.dp, corner = 12.dp)
-                            Text("Auto-lock after background", style = MaterialTheme.typography.titleMedium)
+                            Column {
+                                Text("Auto-lock", style = MaterialTheme.typography.titleMedium)
+                                Text("Lock after leaving the app.", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                            }
                         }
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             for (opt in AutoLockOption.entries) {
@@ -310,79 +409,47 @@ fun SecurityScreen(
             }
         }
 
-        // Segmented Group: Step-Up Reveal Lock for CVV & PINs
+        // Autofill
         item {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                GroupLabel("REVEAL LOCK (CVV & PINS)")
-                Spacer(Modifier.height(4.dp))
-                Surface(shape = segmentedRowShape(0, 2), color = extras.cardSurface, modifier = Modifier.fillMaxWidth()) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        VibrantIconTile(Icons.Rounded.Lock, Color(0xFF212D7D), Color(0xFF0E88A8), size = 38.dp, corner = 12.dp)
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("Step-up re-authentication", style = MaterialTheme.typography.titleMedium)
-                            Text("Always required to reveal or copy CVVs, card PINs & standalone PINs. Auto-hides after 20s.", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
-                        }
-                    }
-                }
-                Surface(shape = segmentedRowShape(1, 2), color = extras.cardSurface, modifier = Modifier.fillMaxWidth()) {
-                    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            VibrantIconTile(Icons.Rounded.Pin, Color(0xFF4536B8), Color(0xFF0E88A8), size = 38.dp, corner = 12.dp)
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text("6-digit security PIN", style = MaterialTheme.typography.titleMedium)
-                                Text(
-                                    if (hasStepUpPin) "Configured · Argon2id hash inside encrypted vault."
-                                    else "Not set · Optional fallback alongside biometrics & passphrase.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = cs.onSurfaceVariant,
-                                )
-                            }
-                        }
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            FilledTonalButton(onClick = onSetOrChangeStepUpPin, shape = CircleShape) {
-                                Text(if (hasStepUpPin) "Change PIN" else "Set 6-digit PIN")
-                            }
-                            if (hasStepUpPin) {
-                                OutlinedButton(onClick = onRemoveStepUpPin, shape = CircleShape) {
-                                    Text("Remove", color = cs.error)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // Segmented Group: System Autofill (Passwords & Cards)
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                GroupLabel("AUTOFILL (PASSWORDS & CARDS)")
+                GroupLabel("AUTOFILL")
                 Spacer(Modifier.height(4.dp))
                 Surface(shape = segmentedRowShape(0, 4), color = extras.cardSurface, modifier = Modifier.fillMaxWidth()) {
                     Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             VibrantIconTile(Icons.Rounded.VerifiedUser, Color(0xFF005F78), Color(0xFF0E88A8), size = 38.dp, corner = 12.dp)
                             Column(modifier = Modifier.weight(1f)) {
-                                Text("Android Autofill Service", style = MaterialTheme.typography.titleMedium)
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text("System Autofill", style = MaterialTheme.typography.titleMedium)
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(CircleShape)
+                                            .background(if (autofillEnabled) extras.successContainer else cs.surfaceContainerHighest)
+                                            .padding(horizontal = 8.dp, vertical = 2.dp),
+                                    ) {
+                                        Text(
+                                            if (autofillEnabled) "On" else "Off",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (autofillEnabled) extras.onSuccessContainer else cs.onSurfaceVariant,
+                                        )
+                                    }
+                                }
                                 Text(
-                                    if (autofillEnabled) "Vellum is active for passwords & cards."
-                                    else "Not selected yet · enable to see Vellum suggestions in apps & browsers.",
+                                    if (autofillEnabled) "Ready in apps and browsers."
+                                    else "Turn on to fill logins and cards without leaving your app.",
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = if (autofillEnabled) extras.success else cs.onSurfaceVariant,
+                                    color = cs.onSurfaceVariant,
                                 )
                             }
                         }
-                        StatusLine(
-                            autofillEnabled,
-                            if (autofillEnabled) "Active · Chrome also needs: Settings → Autofill services → Autofill using another service."
-                            else "Tip: In Chrome, switch Settings → Autofill services → Autofill using another service.",
+                        Text(
+                            "Tip: In Chrome, open Settings → Autofill services and choose \"Autofill using another service\".",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = cs.onSurfaceVariant,
                         )
                         FilledTonalButton(onClick = onOpenAutofillSettings, shape = CircleShape) {
-                            Text(if (autofillEnabled) "Change Autofill Service" else "Enable Vellum Autofill")
+                            Text(if (autofillEnabled) "Manage in Android" else "Turn on Autofill")
                         }
                     }
                 }
@@ -391,8 +458,8 @@ fun SecurityScreen(
                     icon = Icons.Rounded.Lock,
                     iconStart = Color(0xFF212D7D),
                     iconEnd = Color(0xFF4536B8),
-                    title = "Verify before filling CVV",
-                    desc = "Requires fresh step-up auth before filling card CVV.",
+                    title = "Ask again before filling CVV",
+                    desc = "Extra confirmation before entering your card security code.",
                     checked = prefs.autofillRequireStepUpForCvv,
                     onCheckedChange = onToggleAutofillStepUpCvv,
                 )
@@ -401,8 +468,8 @@ fun SecurityScreen(
                     icon = Icons.Rounded.Key,
                     iconStart = Color(0xFF0A6048),
                     iconEnd = Color(0xFF13866B),
-                    title = "Auto-copy 2FA code on fill",
-                    desc = "Copies live TOTP code to sensitive clipboard when filling a login.",
+                    title = "Copy 2FA code automatically",
+                    desc = "Copies your 6-digit code when filling a verified site.",
                     checked = prefs.autofillCopyTotp,
                     onCheckedChange = onToggleAutofillCopyTotp,
                 )
@@ -411,30 +478,30 @@ fun SecurityScreen(
                     icon = Icons.Rounded.ContentPaste,
                     iconStart = Color(0xFFA84705),
                     iconEnd = Color(0xFFC96F0A),
-                    title = "Prompt to save new items",
-                    desc = "Offers to save submitted logins and cards encrypted in memory.",
+                    title = "Offer to save new logins & cards",
+                    desc = "Prompts to save after you submit a form on your phone.",
                     checked = prefs.autofillSavePrompt,
                     onCheckedChange = onToggleAutofillSavePrompt,
                 )
             }
         }
 
-        // Segmented Group: Privacy & Clipboard
+        // Privacy & Clipboard
         item {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                GroupLabel("PRIVACY & HARDENING")
+                GroupLabel("PRIVACY & CLIPBOARD")
                 Spacer(Modifier.height(4.dp))
                 GroupedSwitchItem(
-                    shape = segmentedRowShape(0, 3),
+                    shape = segmentedRowShape(0, 2),
                     icon = Icons.Rounded.VisibilityOff,
                     iconStart = Color(0xFF961D59),
                     iconEnd = Color(0xFFC23676),
-                    title = "Block screenshots & recents",
-                    desc = "Applies FLAG_SECURE across app & dialogs.",
+                    title = "Block screenshots & previews",
+                    desc = "Hides Vellum from screenshots and the recent-apps switcher.",
                     checked = prefs.blockScreenshots,
                     onCheckedChange = onToggleBlockScreenshots,
                 )
-                Surface(shape = segmentedRowShape(1, 3), color = extras.cardSurface, modifier = Modifier.fillMaxWidth()) {
+                Surface(shape = segmentedRowShape(1, 2), color = extras.cardSurface, modifier = Modifier.fillMaxWidth()) {
                     Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Row(
                             modifier = Modifier.fillMaxWidth().clickable { onToggleClipboardClear(!prefs.clipboardClear) },
@@ -443,8 +510,8 @@ fun SecurityScreen(
                         ) {
                             VibrantIconTile(Icons.Rounded.ContentPaste, Color(0xFF0A6048), Color(0xFF13866B), size = 38.dp, corner = 12.dp)
                             Column(modifier = Modifier.weight(1f)) {
-                                Text("Auto-clear clipboard", style = MaterialTheme.typography.titleMedium)
-                                Text("Clears on timer & background. Sensitive preview masked on Android 13+.", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                                Text("Clear clipboard automatically", style = MaterialTheme.typography.titleMedium)
+                                Text("Removes copied secrets after a timer or when leaving Vellum.", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
                             }
                             ExpressiveSwitch(prefs.clipboardClear, onToggleClipboardClear)
                         }
@@ -456,40 +523,10 @@ fun SecurityScreen(
                                     onSelect = onClipboardTimeoutChange,
                                 )
                                 OutlinedButton(onClick = onClearClipboardNow, shape = CircleShape, modifier = Modifier.fillMaxWidth()) {
-                                    Text(if (clipboardBanner.active) "Clear clipboard now (${clipboardBanner.remainingSec}s)" else "Clear clipboard now")
+                                    Text(if (clipboardBanner.active) "Clear now (${clipboardBanner.remainingSec}s left)" else "Clear clipboard now")
                                 }
                             }
                         }
-                    }
-                }
-                GroupedSwitchItem(
-                    shape = segmentedRowShape(2, 3),
-                    icon = Icons.Rounded.DeleteSweep,
-                    iconStart = Color(0xFFB52F45),
-                    iconEnd = Color(0xFFD95843),
-                    title = "Wipe after 10 failed unlocks",
-                    desc = "Destroys vault if wrong passphrase entered 10 times.",
-                    checked = prefs.wipeOnMaxFailures,
-                    onCheckedChange = { wantEnable ->
-                        if (wantEnable) showAutoWipeDialog = true else onToggleWipeOnFailure(false)
-                    },
-                )
-            }
-        }
-
-        // Device Posture Summary
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                GroupLabel("DEVICE POSTURE")
-                Surface(shape = RoundedCornerShape(20.dp), color = extras.cardSurface, modifier = Modifier.fillMaxWidth()) {
-                    Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        StatusLine(posture.deviceLockEnabled, if (posture.deviceLockEnabled) "Device screen lock active" else "No device screen lock configured")
-                        StatusLine(posture.biometricReady, if (posture.biometricReady) "Class 3 biometric hardware ready" else "No strong biometric enrolled")
-                        if (biometricEnrolled) {
-                            StatusLine(posture.keyLevel.name != "SOFTWARE", posture.keyLevel.description)
-                        }
-                        StatusLine(!posture.rootOrDebugAdvisory, if (posture.rootOrDebugAdvisory) "Advisory: debuggable build or root indicator detected" else "No root indicators detected")
-                        StatusLine(true, "Zero INTERNET permission · Cloud backups disabled")
                     }
                 }
             }
@@ -499,8 +536,8 @@ fun SecurityScreen(
         item {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 GroupLabel("APPEARANCE")
-                Surface(shape = RoundedCornerShape(20.dp), color = extras.cardSurface, modifier = Modifier.fillMaxWidth()) {
-                    Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                Surface(shape = RoundedCornerShape(22.dp), color = extras.cardSurface, modifier = Modifier.fillMaxWidth()) {
+                    Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                         ExpressiveSegmentedControl(
                             options = ThemeMode.entries.map { it to it.label },
                             selected = prefs.theme,
@@ -512,34 +549,40 @@ fun SecurityScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
-                                VibrantIconTile(Icons.Rounded.Palette, Color(0xFF632180), Color(0xFFC23676), size = 38.dp, corner = 12.dp)
+                                VibrantIconTile(Icons.Rounded.AutoAwesome, Color(0xFF632180), Color(0xFFC23676), size = 38.dp, corner = 12.dp)
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text("Material You dynamic color", style = MaterialTheme.typography.titleMedium)
-                                    Text("Match wallpaper colors on Android 12+.", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                                    Text("Dynamic wallpaper color", style = MaterialTheme.typography.titleMedium)
+                                    Text("Blend buttons and surfaces with your wallpaper.", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
                                 }
                                 ExpressiveSwitch(prefs.dynamicColor, onDynamicColorChange)
                             }
                         }
                         AnimatedVisibility(visible = !prefs.dynamicColor || Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
-                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                for (pal in SeedPalette.entries) {
-                                    val selected = prefs.palette == pal
-                                    val dotColor = Color(if (extras.isDark) pal.darkHex else pal.lightHex)
-                                    Row(
-                                        modifier = Modifier
-                                            .heightIn(min = 48.dp)
-                                            .clip(CircleShape)
-                                            .background(if (selected) cs.primaryContainer else cs.surfaceContainerLow)
-                                            .border(if (selected) 2.dp else 1.dp, if (selected) cs.primary else cs.outlineVariant.copy(alpha = 0.5f), CircleShape)
-                                            .clickable { onPaletteChange(pal) }
-                                            .padding(start = 10.dp, end = 16.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    ) {
-                                        Box(modifier = Modifier.size(22.dp).clip(CircleShape).background(dotColor), contentAlignment = Alignment.Center) {
-                                            if (selected) Icon(Icons.Rounded.Check, contentDescription = null, tint = if (extras.isDark) Color.Black else Color.White, modifier = Modifier.size(14.dp))
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Icon(Icons.Rounded.Palette, contentDescription = null, tint = cs.onSurfaceVariant, modifier = Modifier.size(16.dp))
+                                    Text("Accent theme", style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
+                                }
+                                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    for (pal in SeedPalette.entries) {
+                                        val selected = prefs.palette == pal
+                                        val dotColor = Color(if (extras.isDark) pal.darkHex else pal.lightHex)
+                                        Row(
+                                            modifier = Modifier
+                                                .heightIn(min = 48.dp)
+                                                .clip(CircleShape)
+                                                .background(if (selected) cs.primaryContainer else cs.surfaceContainerLow)
+                                                .border(if (selected) 2.dp else 1.dp, if (selected) cs.primary else cs.outlineVariant.copy(alpha = 0.5f), CircleShape)
+                                                .clickable { onPaletteChange(pal) }
+                                                .padding(start = 10.dp, end = 16.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        ) {
+                                            Box(modifier = Modifier.size(22.dp).clip(CircleShape).background(dotColor), contentAlignment = Alignment.Center) {
+                                                if (selected) Icon(Icons.Rounded.Check, contentDescription = null, tint = if (extras.isDark) Color.Black else Color.White, modifier = Modifier.size(14.dp))
+                                            }
+                                            Text(pal.label, style = MaterialTheme.typography.labelLarge, color = if (selected) cs.onPrimaryContainer else cs.onSurface)
                                         }
-                                        Text(pal.label, style = MaterialTheme.typography.labelLarge, color = if (selected) cs.onPrimaryContainer else cs.onSurface)
                                     }
                                 }
                             }
@@ -549,24 +592,192 @@ fun SecurityScreen(
             }
         }
 
-        // Danger Zone: Standalone row opening AlertDialog
+        // Collapsible Advanced & Device Check + Danger Zone
         item {
-            Surface(shape = RoundedCornerShape(20.dp), color = extras.cardSurface, modifier = Modifier.fillMaxWidth()) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().clickable { showWipeConfirmDialog = true }.padding(horizontal = 16.dp, vertical = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    VibrantIconTile(Icons.Rounded.Shield, Color(0xFFB3261E), Color(0xFFD95843), size = 38.dp, corner = 12.dp)
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("Reset & wipe vault", style = MaterialTheme.typography.titleMedium, color = cs.error)
-                        Text("Deletes encrypted vault and biometric key.", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+            Surface(shape = RoundedCornerShape(22.dp), color = extras.cardSurface, modifier = Modifier.fillMaxWidth()) {
+                Column {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { advancedExpanded = !advancedExpanded }
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        VibrantIconTile(Icons.Rounded.Shield, Color(0xFF1D4354), Color(0xFF2E6378), size = 38.dp, corner = 12.dp)
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Advanced & device check", style = MaterialTheme.typography.titleMedium)
+                            Text("Phone security status, auto-erase & reset vault", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                        }
+                        Icon(if (advancedExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, contentDescription = null, tint = cs.onSurfaceVariant)
                     }
-                    Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = cs.error)
+                    AnimatedVisibility(visible = advancedExpanded) {
+                        Column(
+                            modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Surface(shape = RoundedCornerShape(16.dp), color = cs.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
+                                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    StatusLine(posture.deviceLockEnabled, if (posture.deviceLockEnabled) "Phone screen lock is active" else "No phone screen lock detected")
+                                    StatusLine(posture.biometricReady, if (posture.biometricReady) "Strong biometrics are ready" else "No strong biometric enrolled")
+                                    if (biometricEnrolled) {
+                                        StatusLine(posture.keyLevel.name != "SOFTWARE", posture.keyLevel.description)
+                                    }
+                                    StatusLine(!posture.rootOrDebugAdvisory, if (posture.rootOrDebugAdvisory) "Debug build or root signal detected" else "No root signals detected")
+                                    StatusLine(true, "Offline only — zero internet permission & backups off")
+                                }
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(cs.surfaceContainerLow)
+                                    .clickable {
+                                        if (prefs.wipeOnMaxFailures) onToggleWipeOnFailure(false) else showAutoWipeDialog = true
+                                    }
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                VibrantIconTile(Icons.Rounded.DeleteSweep, Color(0xFFB52F45), Color(0xFFD95843), size = 34.dp, corner = 10.dp)
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text("Auto-erase after 10 wrong tries", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                                    Text("Erases vault if main password fails 10 times.", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                                }
+                                ExpressiveSwitch(
+                                    checked = prefs.wipeOnMaxFailures,
+                                    onCheckedChange = { want ->
+                                        if (want) showAutoWipeDialog = true else onToggleWipeOnFailure(false)
+                                    },
+                                )
+                            }
+                            OutlinedButton(
+                                onClick = { showWipeConfirmDialog = true },
+                                shape = CircleShape,
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                            ) {
+                                Text("Reset & erase vault", color = cs.error, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // About & Legal
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                GroupLabel("ABOUT & LEGAL")
+                Spacer(Modifier.height(4.dp))
+                Surface(shape = segmentedRowShape(0, 2), color = extras.cardSurface, modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        VibrantIconTile(Icons.Rounded.Info, Color(0xFF0E88A8), Color(0xFF4536B8), size = 38.dp, corner = 12.dp)
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text("Vellum v4.0.0", style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                "Encrypted on-device with Argon2id + AES-256-GCM. No internet access, accounts, ads, or trackers.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = cs.onSurfaceVariant,
+                            )
+                            Text(
+                                "Vellum is independent and not affiliated with any bank, card issuer, browser, or password manager.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = cs.onSurfaceVariant.copy(alpha = 0.85f),
+                            )
+                        }
+                    }
+                }
+                Surface(shape = segmentedRowShape(1, 2), color = extras.cardSurface, modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { showLicensesDialog = true }
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        VibrantIconTile(Icons.Rounded.Gavel, Color(0xFF632180), Color(0xFF4536B8), size = 38.dp, corner = 12.dp)
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Open-source licenses", style = MaterialTheme.typography.titleMedium)
+                            Text("Apache 2.0, BSD, Bouncy Castle & ML Kit notices", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                        }
+                        Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = cs.onSurfaceVariant)
+                    }
                 }
             }
         }
     }
+}
+
+@Composable
+private fun OpenSourceLicensesDialog(
+    blockScreenshots: Boolean,
+    loadNotices: suspend () -> String,
+    loadFullMlKitLicenses: suspend () -> List<String>,
+    onDismiss: () -> Unit,
+) {
+    var notices by remember { mutableStateOf<List<String>?>(null) }
+    var showFullMlKit by remember { mutableStateOf(false) }
+    var mlKitChunks by remember { mutableStateOf<List<String>?>(null) }
+    var loadingMlKit by remember { mutableStateOf(false) }
+
+    fun chunkLines(lines: List<String>, linesPerChunk: Int = 60): List<String> =
+        lines.chunked(linesPerChunk).map { it.joinToString("\n") }
+
+    LaunchedEffect(Unit) {
+        notices = withContext(Dispatchers.IO) { chunkLines(loadNotices().lines(), 80) }
+    }
+    LaunchedEffect(showFullMlKit) {
+        if (showFullMlKit && mlKitChunks == null) {
+            loadingMlKit = true
+            mlKitChunks = withContext(Dispatchers.IO) { chunkLines(loadFullMlKitLicenses(), 60) }
+            loadingMlKit = false
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(securePolicy = if (blockScreenshots) SecureFlagPolicy.SecureOn else SecureFlagPolicy.Inherit),
+        title = {
+            SecureDialogWindow(blockScreenshots)
+            Text(if (showFullMlKit) "ML Kit Third-Party Licenses" else "Open-Source Licenses", fontWeight = FontWeight.Bold)
+        },
+        text = {
+            val activeChunks = if (showFullMlKit) mlKitChunks else notices
+            if (activeChunks == null || (showFullMlKit && loadingMlKit)) {
+                Box(modifier = Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(modifier = Modifier.size(28.dp), strokeWidth = 2.5.dp)
+                }
+            } else {
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 420.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    items(activeChunks.size) { idx ->
+                        Text(
+                            text = activeChunks[idx],
+                            style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace, fontSize = 11.sp, lineHeight = 15.sp),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(onClick = onDismiss, shape = CircleShape) { Text("Close") }
+        },
+        dismissButton = {
+            TextButton(onClick = { showFullMlKit = !showFullMlKit }) {
+                Text(if (showFullMlKit) "Summary notices" else "Full ML Kit notices")
+            }
+        },
+    )
 }
 
 @Composable

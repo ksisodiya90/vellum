@@ -39,25 +39,48 @@ object ScrambleRevealLogic {
     ): String {
         if (target.isEmpty() || progress >= 1f) return target
         val p = progress.coerceIn(0f, 1f)
-        val totalNonWs = target.count { !it.isWhitespace() }
-        if (totalNonWs == 0) return target
-        val lockedCount = (p * totalNonWs).toInt().coerceIn(0, totalNonWs)
+        // Count atomic grapheme-like units (keeping valid UTF-16 surrogate pairs intact).
+        var totalUnits = 0
+        var idx = 0
+        while (idx < target.length) {
+            val ch = target[idx]
+            val isPair = Character.isHighSurrogate(ch) && idx + 1 < target.length && Character.isLowSurrogate(target[idx + 1])
+            if (!ch.isWhitespace()) totalUnits += 1
+            idx += if (isPair) 2 else 1
+        }
+        if (totalUnits == 0) return target
+        val lockedCount = (p * totalUnits).toInt().coerceIn(0, totalUnits)
         val pool = charset.chars
         val out = CharArray(target.length)
-        var nonWsIdx = 0
-        for (i in target.indices) {
-            val ch = target[i]
+        var unitIdx = 0
+        idx = 0
+        while (idx < target.length) {
+            val ch = target[idx]
+            val isPair = Character.isHighSurrogate(ch) && idx + 1 < target.length && Character.isLowSurrogate(target[idx + 1])
             if (ch.isWhitespace()) {
-                out[i] = ch
-            } else {
-                if (nonWsIdx < lockedCount) {
-                    out[i] = ch
+                out[idx] = ch
+                idx += 1
+            } else if (isPair) {
+                if (unitIdx < lockedCount) {
+                    out[idx] = ch
+                    out[idx + 1] = target[idx + 1]
                 } else {
-                    val h = mixHash(seed xor (i * 0x9E3779B9.toInt()) xor (frame * 0x85EBCA6B.toInt()))
-                    val poolIdx = (h and 0x7FFFFFFF) % pool.length
-                    out[i] = pool[poolIdx]
+                    val h1 = mixHash(seed xor (idx * 0x9E3779B9.toInt()) xor (frame * 0x85EBCA6B.toInt()))
+                    val h2 = mixHash(h1 xor 0x517CC1B7)
+                    out[idx] = pool[(h1 and 0x7FFFFFFF) % pool.length]
+                    out[idx + 1] = pool[(h2 and 0x7FFFFFFF) % pool.length]
                 }
-                nonWsIdx += 1
+                unitIdx += 1
+                idx += 2
+            } else {
+                if (unitIdx < lockedCount) {
+                    out[idx] = ch
+                } else {
+                    val h = mixHash(seed xor (idx * 0x9E3779B9.toInt()) xor (frame * 0x85EBCA6B.toInt()))
+                    out[idx] = pool[(h and 0x7FFFFFFF) % pool.length]
+                }
+                unitIdx += 1
+                idx += 1
             }
         }
         return String(out)

@@ -12,17 +12,24 @@ android {
         applicationId = "dev.localvault.secure"
         minSdk = 26
         targetSdk = 35
-        versionCode = 12
-        versionName = "3.9.0"
+        versionCode = 13
+        versionName = "4.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
-        // Target real-phone ARM ABIs (drops ~23 MB of emulator-only x86/x86_64 OCR libs).
-        ndk {
-            abiFilters += listOf("arm64-v8a", "armeabi-v7a")
-        }
         // Keep only bundled app locale resources to shrink resources.arsc.
         resourceConfigurations += listOf("en")
+    }
+
+    // Per-ABI split APKs shrink the phone download from ~11.2 MB to ~7.8–8.2 MB (arm64-v8a)
+    // with zero feature loss while keeping ML Kit OCR 100% offline.
+    splits {
+        abi {
+            isEnable = true
+            reset()
+            include("arm64-v8a", "armeabi-v7a")
+            isUniversalApk = false
+        }
     }
 
     val releaseStorePath = System.getenv("VELLUM_KEYSTORE_PATH")
@@ -34,6 +41,7 @@ android {
         !releaseKeyAlias.isNullOrBlank() &&
         !releaseKeyPassword.isNullOrBlank() &&
         file(releaseStorePath).exists()
+    val allowDebugSigning = project.hasProperty("allowDebugSigning")
 
     signingConfigs {
         if (hasEnvKeystore) {
@@ -54,11 +62,11 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            // Uses VELLUM_KEYSTORE_* env vars when supplied; falls back to debug key for local sideload upgrades.
-            signingConfig = if (hasEnvKeystore) {
-                signingConfigs.getByName("release")
-            } else {
-                signingConfigs.getByName("debug")
+            // Fail closed on unconfigured CI release builds unless -PallowDebugSigning=true is passed explicitly.
+            signingConfig = when {
+                hasEnvKeystore -> signingConfigs.getByName("release")
+                allowDebugSigning -> signingConfigs.getByName("debug")
+                else -> null
             }
         }
         debug {
@@ -91,6 +99,8 @@ android {
             excludes += "META-INF/DEPENDENCIES"
             excludes += "META-INF/androidx/**/LICENSE.txt"
             excludes += "META-INF/*.version"
+            excludes += "DebugProbesKt.bin"
+            excludes += "kotlin-tooling-metadata.json"
             // Unused BouncyCastle resources (Vellum uses Argon2id only).
             excludes += "org/bouncycastle/pqc/**"
             excludes += "org/bouncycastle/x509/**"

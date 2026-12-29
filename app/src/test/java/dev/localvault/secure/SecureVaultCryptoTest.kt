@@ -99,10 +99,10 @@ class SecureVaultCryptoTest {
         assertEquals("bank.com", CardHelpers.displayHost("https://user:secret@www.bank.com/login"))
 
         // M13 regression: token-based AND search
-        val c1 = VaultItem(id = "1", type = ItemType.CARD, nickname = "Travel Sapphire", number = "4532 0151 1283 0366", last4 = "0366")
-        val c2 = VaultItem(id = "2", type = ItemType.CARD, nickname = "Daily Cash", number = "5200 8282 8282 0366", last4 = "0366")
-        assertTrue(CardHelpers.matchesSearch(c1, "sapphire 0366"))
-        assertFalse(CardHelpers.matchesSearch(c2, "sapphire 0366"))
+        val c1 = VaultItem(id = "1", type = ItemType.CARD, nickname = "Travel Rewards", number = "9001 2345 6789 0129", last4 = "0129")
+        val c2 = VaultItem(id = "2", type = ItemType.CARD, nickname = "Daily Cash", number = "9002 3456 7890 0129", last4 = "0129")
+        assertTrue(CardHelpers.matchesSearch(c1, "rewards 0129"))
+        assertFalse(CardHelpers.matchesSearch(c2, "rewards 0129"))
 
         // L4 regression: both sample cards must pass Luhn check!
         val storage = VaultStorage(tempDir.newFile("v2.json"), tempDir.newFile("p2.json"))
@@ -110,10 +110,10 @@ class SecureVaultCryptoTest {
             assertEquals("Sample card ${card.nickname} should pass Luhn", true, CardHelpers.luhnValid(card.number))
         }
 
-        // OCR paste with cardholder name
-        val scanned = CardHelpers.parseCardPaste("4532 0151 1283 0366\n08/29\nAARAV MEHTA\nVISA")
+        // OCR paste with cardholder name (network detection intentionally neutral/blank)
+        val scanned = CardHelpers.parseCardPaste("9001 2345 6789 0129\n08/29\nAARAV MEHTA\nCARD")
         assertNotNull(scanned)
-        assertEquals("Visa", scanned!!.network)
+        assertEquals("", scanned!!.network)
         assertEquals("08/29", scanned.expiry)
         assertEquals("Aarav Mehta", scanned.cardholderName)
     }
@@ -152,7 +152,7 @@ class SecureVaultCryptoTest {
         val bwPreview = storage.parseAnyImportPreview("bitwarden.json", bwJson, emptyList())
         assertEquals("Bitwarden JSON", bwPreview.sourceFormatLabel)
         assertEquals(originals.size, bwPreview.incomingItems.size)
-        assertTrue(bwPreview.incomingItems.any { it.type == ItemType.CARD && it.network == "Visa" })
+        assertTrue(bwPreview.incomingItems.any { it.type == ItemType.CARD && it.network == "Credit" })
         assertTrue(bwPreview.incomingItems.any { it.type == ItemType.LOGIN && it.totpSecret == "JBSWY3DPEHPK3PXP" })
 
         // Login CSV export escaping
@@ -339,67 +339,53 @@ class SecureVaultCryptoTest {
     }
 
     @Test
-    fun indianBanksCardTiersAndLogoRegistryWork() {
-        // 1. Registry contains 35 distinct Indian & India-active banks/issuers
-        assertEquals(35, dev.localvault.secure.model.CardBranding.BANKS.size)
-        assertEquals(35, dev.localvault.secure.model.CardBranding.BANKS.map { it.key }.toSet().size)
+    fun genericTrademarkFreeCardBrandingWorks() {
+        // 1. Only generic issuer categories and non-proprietary tiers exist
+        assertTrue(dev.localvault.secure.model.CardBranding.GENERIC_CATEGORIES.isNotEmpty())
+        assertEquals("NB", dev.localvault.secure.model.CardBranding.monogramFor("Northstar Bank"))
+        assertEquals("CU", dev.localvault.secure.model.CardBranding.monogramFor("Credit Union"))
+        assertEquals("Northstar Bank", dev.localvault.secure.model.CardBranding.displayIssuerName("Northstar Bank"))
+        assertEquals("", dev.localvault.secure.model.CardBranding.displayIssuerName("  "))
+        assertTrue(dev.localvault.secure.model.CardBranding.tiers().contains(dev.localvault.secure.model.CardTier.PLATINUM))
+        assertEquals("CREDIT", dev.localvault.secure.model.CardHelpers.cardBadgeLabel("Credit", "9001234567890129"))
+        assertEquals("16-DIG", dev.localvault.secure.model.CardHelpers.cardBadgeLabel("", "9001234567890129"))
+        assertEquals("", dev.localvault.secure.model.CardHelpers.detectCardNetwork("4532015112830366"))
 
-        // 2. Smart auto-detection resolves flagship Indian banks & card tiers
-        assertEquals("hdfc", dev.localvault.secure.model.CardBranding.detectBankFromText("HDFC Regalia Gold")?.key)
-        assertEquals("sbi", dev.localvault.secure.model.CardBranding.detectBankFromText("SimplyCLICK Card")?.key)
-        assertEquals("icici", dev.localvault.secure.model.CardBranding.detectBankFromText("Amazon Pay ICICI")?.key)
-        assertEquals("axis", dev.localvault.secure.model.CardBranding.detectBankFromText("Axis Atlas")?.key)
-        assertEquals("bob", dev.localvault.secure.model.CardBranding.detectBankFromText("Bank of Baroda Eterna")?.key)
-        assertEquals("sc", dev.localvault.secure.model.CardBranding.detectBankFromText("Standard Chartered Ultimate")?.key)
-        assertEquals(
-            dev.localvault.secure.model.CardTier.WORLD_ELITE,
-            dev.localvault.secure.model.CardBranding.detectTierFromText("Mastercard World Elite"),
-        )
-        assertEquals(
-            dev.localvault.secure.model.CardTier.INFINITE,
-            dev.localvault.secure.model.CardBranding.detectTierFromText("Visa Infinite"),
-        )
-
-        // 3. Network-specific tiers prioritize matching variants
-        assertTrue(dev.localvault.secure.model.CardBranding.tiersForNetwork("Visa").contains(dev.localvault.secure.model.CardTier.SIGNATURE))
-        assertTrue(dev.localvault.secure.model.CardBranding.tiersForNetwork("Mastercard").contains(dev.localvault.secure.model.CardTier.WORLD_ELITE))
-        assertTrue(dev.localvault.secure.model.CardBranding.tiersForNetwork("RuPay").contains(dev.localvault.secure.model.CardTier.SELECT))
-
-        // 4. Encrypted payload round-trip preserves bankKey & cardTier on Card and bankKey on PIN
-        val hdfcCard = VaultItem(
-            id = "c-hdfc",
+        // 2. Encrypted payload round-trip preserves free-text bankKey & cardTier on Card and PIN
+        val travelCard = VaultItem(
+            id = "c-northstar",
             type = ItemType.CARD,
-            nickname = "Infinia Metal",
-            network = "Visa",
-            bankKey = "hdfc",
-            cardTier = "infinite",
-            last4 = "9012",
+            nickname = "Travel Rewards",
+            network = "Credit",
+            bankKey = "Northstar Bank",
+            cardTier = "travel",
+            last4 = "0129",
         )
-        val axisPin = VaultItem(
-            id = "p-axis",
+        val bankPin = VaultItem(
+            id = "p-harbor",
             type = ItemType.PIN,
-            label = "UPI PIN",
-            pinApp = "Axis Mobile",
+            label = "Bank PIN",
+            pinApp = "Primary Checking",
             pin = "112233",
-            bankKey = "axis",
+            bankKey = "Harbor Bank",
         )
         val storage = VaultStorage(tempDir.newFile("bank_v.json"), tempDir.newFile("bank_p.json"))
-        val decoded = storage.decodePayloadBytes(storage.encodePayloadBytes(listOf(hdfcCard, axisPin))).items
-        val dCard = decoded.first { it.id == "c-hdfc" }
-        assertEquals("hdfc", dCard.bankKey)
-        assertEquals("infinite", dCard.cardTier)
-        assertEquals("axis", decoded.first { it.id == "p-axis" }.bankKey)
+        val decoded = storage.decodePayloadBytes(storage.encodePayloadBytes(listOf(travelCard, bankPin))).items
+        val dCard = decoded.first { it.id == "c-northstar" }
+        assertEquals("Northstar Bank", dCard.bankKey)
+        assertEquals("travel", dCard.cardTier)
+        assertEquals("Harbor Bank", decoded.first { it.id == "p-harbor" }.bankKey)
 
-        // 5. Search matches bank full name, short name, and tier label
-        assertTrue(CardHelpers.matchesSearch(hdfcCard, "hdfc infinite"))
-        assertTrue(CardHelpers.matchesSearch(axisPin, "axis"))
-        assertFalse(CardHelpers.matchesSearch(axisPin, "112233"))
+        // 3. Search matches issuer name and tier label, never PIN digits
+        assertTrue(CardHelpers.matchesSearch(travelCard, "northstar travel"))
+        assertTrue(CardHelpers.matchesSearch(bankPin, "harbor"))
+        assertFalse(CardHelpers.matchesSearch(bankPin, "112233"))
 
-        // 6. Bitwarden export preserves Bank & Tier labels inside notes
-        val bw = InteropCodecs.exportBitwardenJson(listOf(hdfcCard, axisPin))
-        assertTrue(bw.contains("Bank: HDFC Bank"))
-        assertTrue(bw.contains("Tier: Infinite"))
-        assertTrue(bw.contains("Bank: Axis Bank"))
+        // 4. Bitwarden-compatible export preserves Issuer & Tier labels inside notes
+        val bw = InteropCodecs.exportBitwardenJson(listOf(travelCard, bankPin))
+        assertTrue(bw.contains("Northstar Bank"))
+        assertTrue(bw.contains("Tier: Travel"))
+        assertTrue(bw.contains("Harbor Bank"))
     }
 
     @Test

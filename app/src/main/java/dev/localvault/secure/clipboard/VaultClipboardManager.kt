@@ -42,8 +42,23 @@ class VaultClipboardManager(
     context: Context,
     private val scope: CoroutineScope,
 ) {
-    private val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+    private val clipboard = context.applicationContext.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
     private val markerKey = "dev.localvault.secure.CLIP_MARKER"
+
+    companion object {
+        @Volatile
+        private var instance: VaultClipboardManager? = null
+
+        fun shared(context: Context): VaultClipboardManager =
+            instance ?: synchronized(this) {
+                instance ?: VaultClipboardManager(
+                    context = context.applicationContext,
+                    scope = kotlinx.coroutines.CoroutineScope(
+                        kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main.immediate
+                    ),
+                ).also { instance = it }
+            }
+    }
 
     private val _banner = MutableStateFlow(ClipboardBannerState())
     val banner: StateFlow<ClipboardBannerState> = _banner.asStateFlow()
@@ -66,7 +81,7 @@ class VaultClipboardManager(
             return
         }
 
-        val marker = System.nanoTime().toString()
+        val marker = java.util.UUID.randomUUID().toString()
         // Neutral label avoids leaking secret origin app name to clipboard listeners/keyboards.
         val clip = ClipData.newPlainText("", text).apply {
             description.extras = PersistableBundle().apply {

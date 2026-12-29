@@ -15,8 +15,8 @@ import android.service.autofill.SaveInfo
 import android.service.autofill.SaveRequest
 import androidx.autofill.inline.v1.InlineSuggestionUi
 import dev.localvault.secure.R
-import dev.localvault.secure.data.EnvelopeLoadResult
 import dev.localvault.secure.data.VaultStorage
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Strictly offline, zero-leak Android AutofillService:
@@ -26,6 +26,10 @@ import dev.localvault.secure.data.VaultStorage
  *   stores candidates strictly in the short-lived in-memory `AutofillSaveBuffer`.
  */
 class VellumAutofillService : AutofillService() {
+
+    private companion object {
+        val saveReqCounter = AtomicInteger(1)
+    }
 
     override fun onFillRequest(
         request: FillRequest,
@@ -38,7 +42,7 @@ class VellumAutofillService : AutofillService() {
         }
 
         val storage = VaultStorage(this)
-        if (storage.loadEnvelopeResult() !is EnvelopeLoadResult.Loaded) {
+        if (!storage.hasVaultFile()) {
             callback.onSuccess(null)
             return
         }
@@ -60,7 +64,9 @@ class VellumAutofillService : AutofillService() {
             }
         }
         val subtitle = when {
+            form.origin.unverifiedWebClaim -> "Unverified app: ${form.origin.packageName}"
             form.origin.isHttpInsecure -> "Warning: insecure http:// site"
+            form.origin.isSchemeUnknown -> "Unverified connection · ${form.origin.displayLabel}"
             form.kind == AutofillFormKind.CARD -> "Fill card offline"
             else -> "Fill for ${form.origin.displayLabel}"
         }
@@ -116,7 +122,7 @@ class VellumAutofillService : AutofillService() {
 
     override fun onSaveRequest(request: SaveRequest, callback: SaveCallback) {
         val storage = VaultStorage(this)
-        if (!storage.loadPrefs().autofillSavePrompt || storage.loadEnvelopeResult() !is EnvelopeLoadResult.Loaded) {
+        if (!storage.loadPrefs().autofillSavePrompt || !storage.hasVaultFile()) {
             callback.onSuccess()
             return
         }
@@ -140,7 +146,8 @@ class VellumAutofillService : AutofillService() {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         val piFlags = PendingIntent.FLAG_ONE_SHOT or PendingIntent.FLAG_IMMUTABLE
-        val sender = PendingIntent.getActivity(this, token.hashCode(), saveIntent, piFlags).intentSender
+        val reqCode = 0x100000 + (saveReqCounter.getAndIncrement() and 0x0FFFFFFF)
+        val sender = PendingIntent.getActivity(this, reqCode, saveIntent, piFlags).intentSender
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             callback.onSuccess(sender)
         } else {

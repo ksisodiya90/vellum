@@ -3,6 +3,7 @@ package dev.localvault.secure.autofill
 import dev.localvault.secure.model.CardHelpers
 import dev.localvault.secure.model.ItemType
 import dev.localvault.secure.model.VaultItem
+import java.net.IDN
 import java.net.URI
 import java.util.Locale
 
@@ -24,15 +25,23 @@ data class AutofillOrigin(
     val packageName: String = "",
     val webDomain: String = "",
     val webScheme: String = "",
+    val unverifiedWebClaim: Boolean = false,
 ) {
     val normalizedWebHost: String get() = AutofillMatcher.normalizeHost(webDomain)
+    val isSchemeUnknown: Boolean
+        get() = webDomain.isNotBlank() &&
+            !webScheme.equals("http", ignoreCase = true) &&
+            !webScheme.equals("https", ignoreCase = true)
+    val isPunycode: Boolean
+        get() = AutofillMatcher.isPunycode(webDomain)
     val isHttpInsecure: Boolean
         get() = webDomain.isNotBlank() &&
             webScheme.equals("http", ignoreCase = true) &&
-            normalizedWebHost != "localhost" &&
-            normalizedWebHost != "127.0.0.1"
+            normalizedWebHost !in setOf("localhost", "127.0.0.1", "[::1]", "::1")
     val displayLabel: String
         get() = when {
+            unverifiedWebClaim && packageName.isNotBlank() ->
+                "$packageName (claimed ${normalizedWebHost.ifBlank { webDomain.take(64) }})"
             normalizedWebHost.isNotEmpty() -> normalizedWebHost
             packageName.isNotBlank() -> packageName
             else -> "Unknown app"
@@ -43,6 +52,7 @@ data class AutofillMatchResult(
     val item: VaultItem,
     val score: Int,
     val reason: String,
+    val isVerifiedMatch: Boolean = true,
 )
 
 /**
@@ -59,6 +69,14 @@ object AutofillMatcher {
         "co.jp", "ne.jp", "or.jp", "ac.jp", "go.jp",
         "co.nz", "org.nz", "com.br", "net.br", "co.za",
         "com.sg", "com.hk", "com.mx", "com.my", "co.kr",
+        "com.cn", "co.id", "com.tw", "com.tr", "com.ar", "co.il",
+        // Shared multi-tenant hosting suffixes
+        "github.io", "gitlab.io", "bitbucket.io", "vercel.app", "netlify.app",
+        "pages.dev", "workers.dev", "r2.dev", "firebaseapp.com", "web.app",
+        "herokuapp.com", "onrender.com", "railway.app", "fly.dev",
+        "blogspot.com", "wordpress.com", "appspot.com", "amazonaws.com",
+        "cloudfront.net", "azurewebsites.net", "myshopify.com", "wixsite.com",
+        "weebly.com", "tumblr.com",
     )
 
     private val GENERIC_PACKAGE_TOKENS = setOf(
@@ -68,6 +86,8 @@ object AutofillMatcher {
     )
 
     private val IPV4_REGEX = Regex("""^\d{1,3}(\.\d{1,3}){3}$""")
+    private val PORT_DIGITS_REGEX = Regex("""^\d{1,5}$""")
+    private val DANGEROUS_CHARS_REGEX = Regex("""[\u0000-\u0020\u007F\\\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFEFF]""")
 
     private val MONTH_ABBR = listOf(
         "jan", "feb", "mar", "apr", "may", "jun",
@@ -83,30 +103,78 @@ object AutofillMatcher {
 
     fun normalizeHost(raw: String): String {
         val trimmed = raw.trim().take(512)
-        if (trimmed.isEmpty() || trimmed.any { it.isWhitespace() || it.code < 0x20 }) return ""
+        if (trimmed.isEmpty() || DANGEROUS_CHARS_REGEX.containsMatchIn(trimmed)) return ""
         val hostCandidate = if (trimmed.contains("://")) {
             val uri = runCatching { URI(trimmed) }.getOrNull() ?: return ""
-            if (uri.scheme.equals("androidapp", ignoreCase = true)) return ""
+            val scheme = uri.scheme?.lowercase(Locale.ROOT) ?: return ""
+            if (scheme != "http" && scheme != "https") return ""
             uri.host ?: return ""
         } else {
+            val lower = trimmed.lowercase(Locale.ROOT)
+            if (lower.startsWith("android:") || lower.startsWith("androidapp:") ||
+                lower.startsWith("javascript:") || lower.startsWith("data:") ||
+                lower.startsWith("file:") || lower.startsWith("content:") ||
+                lower.startsWith("intent:") || lower.startsWith("mailto:")
+            ) {
+                return ""
+            }
             val noPath = trimmed.substringBefore('/').substringBefore('?').substringBefore('#')
             val noUserInfo = noPath.substringAfterLast('@')
-            if (noUserInfo.startsWith("[")) noUserInfo.substringBefore(']') + "]"
-            else noUserInfo.substringBefore(':')
+            if (noUserInfo.startsWith("[")) {
+                val close = noUserInfo.indexOf(']')
+                if (close <= 1) return ""
+                val rest = noUserInfo.substring(close + 1)
+                if (rest.isNotEmpty() && !(rest.startsWith(':') && PORT_DIGITS_REGEX.matches(rest.substring(1)))) {
+                    return ""
+                }
+                noUserInfo.substring(0, close + 1)
+            } else {
+                val colonIdx = noUserInfo.indexOf(':')
+                if (colonIdx >= 0) {
+                    val portPart = noUserInfo.substring(colonIdx + 1)
+                    if (!PORT_DIGITS_REGEX.matches(portPart)) return ""
+                    noUserInfo.substring(0, colonIdx)
+                } else {
+                    noUserInfo
+                }
+            }
         }
-        val clean = hostCandidate.trim().trimEnd('.').lowercase(Locale.ROOT)
-        if (clean.isEmpty() || clean.contains("..")) return ""
-        return clean.removePrefix("www.")
+        val stripped = hostCandidate.trim().lowercase(Locale.ROOT)
+        if (stripped.isEmpty() || stripped.startsWith('.') || stripped.contains("..")) return ""
+        val clean = stripped.trimEnd('.')
+        if (clean.isEmpty()) return ""
+        val canonical = if (clean.startsWith("[") && clean.endsWith("]")) {
+            clean
+        } else {
+            val ascii = runCatching { IDN.toASCII(clean, IDN.USE_STD3_ASCII_RULES) }.getOrNull() ?: return ""
+            ascii.lowercase(Locale.ROOT)
+        }
+        if (canonical.isEmpty() || canonical.startsWith('.') || canonical.contains("..")) return ""
+        return canonical.removePrefix("www.")
+    }
+
+    fun isPunycode(hostRaw: String): Boolean {
+        val norm = normalizeHost(hostRaw)
+        return norm.split('.').any { it.startsWith("xn--") }
     }
 
     fun extractAndroidAppPackage(rawUrl: String): String {
         val trimmed = rawUrl.trim()
-        if (!trimmed.startsWith("androidapp://", ignoreCase = true)) return ""
-        return trimmed.substring("androidapp://".length)
-            .substringBefore('/')
-            .substringBefore('?')
-            .trim()
-            .lowercase(Locale.ROOT)
+        return when {
+            trimmed.startsWith("androidapp://", ignoreCase = true) ->
+                trimmed.substring("androidapp://".length)
+                    .substringBefore('/')
+                    .substringBefore('?')
+                    .trim()
+                    .lowercase(Locale.ROOT)
+            trimmed.startsWith("android://", ignoreCase = true) && trimmed.contains('@') ->
+                trimmed.substringAfter('@')
+                    .substringBefore('/')
+                    .substringBefore('?')
+                    .trim()
+                    .lowercase(Locale.ROOT)
+            else -> ""
+        }
     }
 
     fun registrableDomain(hostRaw: String): String {
@@ -123,61 +191,76 @@ object AutofillMatcher {
         }
     }
 
+    fun requiresInsecureConfirm(item: VaultItem, origin: AutofillOrigin): Boolean {
+        if (item.type != ItemType.LOGIN) return false
+        val itemIsHttps = item.url.trim().startsWith("https://", ignoreCase = true)
+        return itemIsHttps && (origin.isHttpInsecure || origin.isSchemeUnknown || origin.unverifiedWebClaim)
+    }
+
     fun scoreLoginMatch(item: VaultItem, origin: AutofillOrigin): Pair<Int, String> {
-        if (item.type != ItemType.LOGIN) return 0 to ""
+        val detail = scoreLoginMatchDetail(item, origin)
+        return detail.first to detail.second
+    }
+
+    private fun scoreLoginMatchDetail(item: VaultItem, origin: AutofillOrigin): Triple<Int, String, Boolean> {
+        if (item.type != ItemType.LOGIN) return Triple(0, "", false)
         val pkg = origin.packageName.trim().lowercase(Locale.ROOT)
-        val originHost = origin.normalizedWebHost
+        val originHost = if (origin.unverifiedWebClaim) "" else origin.normalizedWebHost
         val originReg = registrableDomain(originHost)
 
         val itemPkg = extractAndroidAppPackage(item.url)
         if (pkg.isNotEmpty() && itemPkg.isNotEmpty() && pkg == itemPkg) {
-            return 100 to "App match"
+            return Triple(100, "App match", true)
         }
 
         val itemHost = normalizeHost(item.url)
         val itemReg = registrableDomain(itemHost)
 
         if (originHost.isNotEmpty() && itemHost.isNotEmpty()) {
-            if (originHost == itemHost) return 100 to "Exact domain"
-            if (originReg.isNotEmpty() && originReg == itemReg) return 80 to "Same domain"
+            val isBarePublicSuffix = originReg in MULTI_PART_PUBLIC_SUFFIXES
+            if (originHost == itemHost) return Triple(100, "Exact domain", true)
+            if (originReg.isNotEmpty() && !isBarePublicSuffix && originReg == itemReg) {
+                return Triple(80, "Same domain", true)
+            }
         }
 
-        // Package-based fallback for native Android apps (e.g. com.github.android -> github.com)
-        if (originHost.isEmpty() && pkg.isNotEmpty()) {
+        // Unverified package-token fallback for native Android apps (e.g. com.github.android -> github.com)
+        if (originHost.isEmpty() && !origin.unverifiedWebClaim && pkg.isNotEmpty()) {
             val pkgTokens = pkg.split('.')
                 .map { it.trim() }
                 .filter { it.length >= 4 && it !in GENERIC_PACKAGE_TOKENS }
             val itemRegLabel = itemReg.substringBefore('.')
             if (itemRegLabel.length >= 4 && pkgTokens.any { it == itemRegLabel }) {
-                return 60 to "App name match"
+                return Triple(60, "App name (unverified)", false)
             }
             val siteNorm = item.site.trim().lowercase(Locale.ROOT).replace(NON_ALNUM_REGEX, "")
             if (siteNorm.length >= 4 && pkgTokens.any { it == siteNorm }) {
-                return 50 to "Site name match"
+                return Triple(50, "Site name (unverified)", false)
             }
         }
 
-        // Fallback when item has no URL saved yet (compare site name strictly to registrable label)
-        if (itemHost.isEmpty() && originReg.isNotEmpty()) {
+        // Unverified fallback when item has no URL saved yet (never treated as verified domain match)
+        if (itemHost.isEmpty() && itemPkg.isEmpty() && originReg.isNotEmpty()) {
             val siteNorm = item.site.trim().lowercase(Locale.ROOT).replace(NON_ALNUM_REGEX, "")
             val originLabel = originReg.substringBefore('.')
             if (siteNorm.length >= 4 && siteNorm == originLabel) {
-                return 45 to "Site match"
+                return Triple(45, "Site name (unverified)", false)
             }
         }
 
-        return 0 to ""
+        return Triple(0, "", false)
     }
 
     fun matchLogins(items: List<VaultItem>, origin: AutofillOrigin): List<AutofillMatchResult> =
         items.asSequence()
             .filter { it.type == ItemType.LOGIN }
             .mapNotNull { item ->
-                val (score, reason) = scoreLoginMatch(item, origin)
-                if (score > 0) AutofillMatchResult(item, score, reason) else null
+                val (score, reason, verified) = scoreLoginMatchDetail(item, origin)
+                if (score > 0) AutofillMatchResult(item, score, reason, verified) else null
             }
             .sortedWith(
-                compareByDescending<AutofillMatchResult> { it.score }
+                compareByDescending<AutofillMatchResult> { it.isVerifiedMatch }
+                    .thenByDescending { it.score }
                     .thenByDescending { it.item.isFavorite }
                     .thenBy { it.item.site.lowercase(Locale.ROOT) },
             )

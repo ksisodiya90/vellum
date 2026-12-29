@@ -1,0 +1,48 @@
+Vellum — Open-Source Licenses & Legal Notices
+
+This app is offline-only and uses no cloud servers or network permissions.
+
+1. AndroidX & Jetpack Compose
+   (core-ktx, fragment-ktx, lifecycle-*, activity-compose, biometric, autofill,
+    camera-core/camera2/lifecycle/view, compose-bom, material3, material-icons-extended)
+   Copyright (c) The Android Open Source Project
+   License: Apache License, Version 2.0
+   https://www.apache.org/licenses/LICENSE-2.0
+
+   Note: androidx.camera:camera-core incorporates libyuv
+   Copyright (c) The LibYuv Project Authors
+   License: BSD 3-Clause License
+   https://chromium.googlesource.com/libyuv/libyuv/+/refs/heads/main/README.chromium
+
+2. Kotlin Standard Library, kotlinx.coroutines, Guava, Dagger, Firebase/Transport runtime
+   License: Apache License, Version 2.0
+   https://www.apache.org/licenses/LICENSE-2.0
+
+3. Bouncy Castle Crypto API (org.bouncycastle:bcprov-jdk18on 1.78.1)
+   Copyright (c) 2000-2024 The Legion of the Bouncy Castle Inc. (https://www.bouncycastle.org)
+   Licensed under the Bouncy Castle Licence (MIT-style):
+   Permission is hereby granted, free of charge, to any person obtaining a copy of this
+   software and associated documentation files (the "Software"), to deal in the Software
+   without restriction, including without limitation the rights to use, copy, modify,
+   merge, publish, distribute, sublicense, and/or sell copies of the Software, and to
+   permit persons to whom the Software is furnished to do so, subject to the following
+   conditions: The above copyright notice and this permission notice shall be included in
+   all copies or substantial portions of the Software.
+   THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED,
+   INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+   PARTICULAR PURPOSE AND NONINFRINGEMENT.
+
+4. Google ML Kit Text Recognition (com.google.mlkit:text-recognition 16.0.1)
+   & Google Play services SDK libraries
+   Subject to ML Kit Terms of Service (https://developers.google.com/ml-kit/terms)
+   and the Android Software Development Kit License.
+   Full bundled third-party component notices (198 components including Abseil, Boost,
+   BoringSSL, Eigen, FlatBuffers, ICU4C, OpenCV, Protocol Buffers, Skia, TensorFlow,
+   Tink, XNNPACK, libyuv, zlib, Zstandard) are included in this app under
+   "Bundled OCR & Native Component Notices".
+
+5. Trademark & Non-Affiliation Disclaimer
+   All third-party product, browser, and format names referenced strictly for import,
+   export, or autofill compatibility belong to their respective owners. This app is
+   independent and is not affiliated with, endorsed by, or sponsored by any bank,
+   payment network, browser, or password-manager vendor.

@@ -99,11 +99,11 @@ import dev.localvault.secure.model.ItemType
 import dev.localvault.secure.model.VaultItem
 import dev.localvault.secure.model.VaultSection
 import dev.localvault.secure.model.VaultSortOrder
-import dev.localvault.secure.ui.components.BankLogoBadge
-import dev.localvault.secure.ui.components.CardNetworkLogoBadge
 import dev.localvault.secure.ui.components.CardTierPill
+import dev.localvault.secure.ui.components.CardTypeBadge
 import dev.localvault.secure.ui.components.ClipboardCountdownPill
 import dev.localvault.secure.ui.components.InlineCopyChip
+import dev.localvault.secure.ui.components.IssuerMonogramBadge
 import dev.localvault.secure.ui.components.MorphCopyIconButton
 import dev.localvault.secure.ui.components.ScrambleCharset
 import dev.localvault.secure.ui.components.rememberScrambleText
@@ -139,6 +139,7 @@ fun HomeScreen(
     onCopy: (value: String, label: String) -> Unit,
     onRequestReveal: (secretKey: String, label: String) -> Unit,
     onHideSecret: (secretKey: String) -> Unit,
+    onPeekChanged: (Boolean) -> Unit = {},
     onEdit: (VaultItem) -> Unit,
     onToggleFavorite: (String) -> Unit,
     onAddNew: () -> Unit,
@@ -183,25 +184,25 @@ fun HomeScreen(
     }
 
     val sectionMetas = remember(cards, standalonePins, cardsWithPin, logins, keys, notes, pinnedItems, expiringCardSet) {
-        val bankNames = cards.mapNotNull {
-            CardBranding.findBank(it.bankKey)?.shortName ?: CardBranding.detectBankFromText(it.nickname)?.shortName
+        val issuerNames = cards.mapNotNull {
+            CardBranding.displayIssuerName(it.bankKey).takeIf { n -> n.isNotBlank() }
         }.distinct()
         val cardsSub = when {
             expiringCardSet.isNotEmpty() -> "${expiringCardSet.size} expiring soon"
-            bankNames.isNotEmpty() -> bankNames.take(3).joinToString(" · ")
-            else -> "Visa, Mastercard & RuPay"
+            issuerNames.isNotEmpty() -> issuerNames.take(3).joinToString(" · ")
+            else -> "Credit, debit & prepaid cards"
         }
         val pinsSub = when {
-            standalonePins.isNotEmpty() && cardsWithPin.isNotEmpty() -> "${standalonePins.size} UPI/ATM · ${cardsWithPin.size} Card"
+            standalonePins.isNotEmpty() && cardsWithPin.isNotEmpty() -> "${standalonePins.size} banking · ${cardsWithPin.size} Card"
             cardsWithPin.isNotEmpty() -> "${cardsWithPin.size} linked from Cards"
             standalonePins.isNotEmpty() -> "Biometric reveal lock"
-            else -> "UPI, ATM & Card PINs"
+            else -> "Bank, ATM & Card PINs"
         }
         val totpCount = logins.count { it.totpSecret.isNotBlank() }
         val loginsSub = when {
             totpCount > 0 -> "$totpCount with 2FA"
-            logins.isNotEmpty() -> "Autofill & Chrome CSV"
-            else -> "Import Chrome CSV"
+            logins.isNotEmpty() -> "Autofill & browser CSV"
+            else -> "Import browser CSV"
         }
         listOf(
             SectionMeta(VaultSection.CARDS, cards.size, cardsSub),
@@ -408,19 +409,19 @@ fun HomeScreen(
 
                 when (curSection) {
                     VaultSection.CARDS -> {
-                        val bankOpts = cards.mapNotNull {
-                            CardBranding.findBank(it.bankKey) ?: CardBranding.detectBankFromText(it.nickname)
-                        }.distinctBy { it.key }
-                        val netOpts = cards.mapNotNull { it.network.takeIf { n -> n.isNotBlank() } }.distinct()
+                        val issuerOpts = cards.mapNotNull {
+                            CardBranding.displayIssuerName(it.bankKey).takeIf { n -> n.isNotBlank() }
+                        }.distinct()
+                        val typeOpts = cards.mapNotNull { it.network.takeIf { n -> n.isNotBlank() } }.distinct()
                         val filteredCards = sortList(
                             cards.filter { card ->
                                 CardHelpers.matchesSearch(card, searchQuery) && when {
                                     cardSubFilter == "EXPIRING" -> card.id in expiringCardSet
-                                    cardSubFilter.startsWith("BANK:") -> {
-                                        val bKey = cardSubFilter.removePrefix("BANK:")
-                                        (CardBranding.findBank(card.bankKey) ?: CardBranding.detectBankFromText(card.nickname))?.key == bKey
+                                    cardSubFilter.startsWith("ISSUER:") -> {
+                                        val iName = cardSubFilter.removePrefix("ISSUER:")
+                                        CardBranding.displayIssuerName(card.bankKey).equals(iName, ignoreCase = true)
                                     }
-                                    cardSubFilter.startsWith("NET:") -> card.network.equals(cardSubFilter.removePrefix("NET:"), ignoreCase = true)
+                                    cardSubFilter.startsWith("TYPE:") -> card.network.equals(cardSubFilter.removePrefix("TYPE:"), ignoreCase = true)
                                     else -> true
                                 }
                             }
@@ -429,15 +430,15 @@ fun HomeScreen(
 
                         item(key = "hero_cards") {
                             val badges = buildList {
-                                if (bankOpts.isNotEmpty()) add("${bankOpts.size} ${if (bankOpts.size == 1) "bank" else "banks"}")
-                                if (netOpts.isNotEmpty()) add(netOpts.take(3).joinToString(" · "))
+                                if (issuerOpts.isNotEmpty()) add("${issuerOpts.size} ${if (issuerOpts.size == 1) "issuer" else "issuers"}")
+                                if (typeOpts.isNotEmpty()) add(typeOpts.take(3).joinToString(" · "))
                                 if (cardsWithPin.isNotEmpty()) add("${cardsWithPin.size} with PIN")
                                 if (expiringCardSet.isNotEmpty()) add("${expiringCardSet.size} expiring")
                             }
                             SectionHeroBanner(
                                 section = VaultSection.CARDS,
                                 title = "Card Wallet",
-                                subtitle = "Bank-branded cards with masked numbers & step-up CVV/PIN.",
+                                subtitle = "Custom-colored cards with masked numbers & step-up CVV/PIN.",
                                 count = cards.size,
                                 badges = badges,
                                 primaryActionLabel = "Scan card",
@@ -471,17 +472,17 @@ fun HomeScreen(
                                             }
                                         }
                                     }
-                                    bankOpts.forEach { bank ->
-                                        item(key = "cb_${bank.key}") {
-                                            ColorfulFilterChip(bank.shortName, null, cardSubFilter == "BANK:${bank.key}", Color(bank.primaryHex), Color(bank.secondaryHex)) {
-                                                cardSubFilter = if (cardSubFilter == "BANK:${bank.key}") "ALL" else "BANK:${bank.key}"
+                                    issuerOpts.forEach { issuerName ->
+                                        item(key = "ci_$issuerName") {
+                                            ColorfulFilterChip(issuerName, null, cardSubFilter == "ISSUER:$issuerName", Color(0xFF12429E), Color(0xFF0E88A8)) {
+                                                cardSubFilter = if (cardSubFilter == "ISSUER:$issuerName") "ALL" else "ISSUER:$issuerName"
                                             }
                                         }
                                     }
-                                    netOpts.forEach { net ->
-                                        item(key = "cn_$net") {
-                                            ColorfulFilterChip(net, null, cardSubFilter == "NET:$net", Color(0xFF005F78), Color(0xFF4536B8)) {
-                                                cardSubFilter = if (cardSubFilter == "NET:$net") "ALL" else "NET:$net"
+                                    typeOpts.forEach { cType ->
+                                        item(key = "ct_$cType") {
+                                            ColorfulFilterChip(cType, null, cardSubFilter == "TYPE:$cType", Color(0xFF005F78), Color(0xFF4536B8)) {
+                                                cardSubFilter = if (cardSubFilter == "TYPE:$cType") "ALL" else "TYPE:$cType"
                                             }
                                         }
                                     }
@@ -498,7 +499,7 @@ fun HomeScreen(
                                 Box(Modifier.padding(horizontal = 16.dp)) {
                                     EmptyVaultCard(
                                         title = if (cards.isEmpty()) "No cards yet" else "No matching cards",
-                                        subtitle = if (cards.isEmpty()) "Scan a card offline with your camera or enter details manually." else "Try clearing your search or bank filter.",
+                                        subtitle = if (cards.isEmpty()) "Scan a card offline with your camera or enter details manually." else "Try clearing your search or filter.",
                                         primaryLabel = if (cards.isEmpty()) "Scan card" else "Clear filter",
                                         onPrimary = { if (cards.isEmpty()) onScanCard() else { cardSubFilter = "ALL"; onSearchChange("") } },
                                         secondaryLabel = if (cards.isEmpty()) "Add card" else null,
@@ -521,6 +522,7 @@ fun HomeScreen(
                                             onCopy = onCopy,
                                             onRequestReveal = onRequestReveal,
                                             onHideSecret = onHideSecret,
+                                            onPeekChanged = onPeekChanged,
                                             onEdit = { onEdit(card) },
                                         )
                                         if (idx < filteredCards.lastIndex) Spacer(Modifier.height(12.dp))
@@ -673,7 +675,7 @@ fun HomeScreen(
                             val badges = buildList {
                                 if (totpLoginsCount > 0) add("$totpLoginsCount with 2FA")
                                 if (flaggedLoginSet.isNotEmpty()) add("${flaggedLoginSet.size} flagged")
-                                add("Autofill & Chrome CSV")
+                                add("Autofill & browser CSV")
                             }
                             SectionHeroBanner(
                                 section = VaultSection.LOGINS,
@@ -683,7 +685,7 @@ fun HomeScreen(
                                 badges = badges,
                                 primaryActionLabel = "Add login",
                                 onPrimaryAction = { onAddOfType(ItemType.LOGIN) },
-                                secondaryActionLabel = "Import Chrome CSV",
+                                secondaryActionLabel = "Import browser CSV",
                                 onSecondaryAction = onOpenChromeImport,
                             )
                             Spacer(Modifier.height(14.dp))
@@ -714,8 +716,8 @@ fun HomeScreen(
                                 Box(Modifier.padding(horizontal = 16.dp)) {
                                     EmptyVaultCard(
                                         title = if (logins.isEmpty()) "No logins yet" else "No matching logins",
-                                        subtitle = if (logins.isEmpty()) "Add a login manually or import your Chrome Passwords CSV in seconds." else "Try clearing search or filters.",
-                                        primaryLabel = if (logins.isEmpty()) "Import Chrome CSV" else "Clear filter",
+                                        subtitle = if (logins.isEmpty()) "Add a login manually or import a compatible browser CSV export in seconds." else "Try clearing search or filters.",
+                                        primaryLabel = if (logins.isEmpty()) "Import browser CSV" else "Clear filter",
                                         onPrimary = { if (logins.isEmpty()) onOpenChromeImport() else { loginSubFilter = "ALL"; onSearchChange("") } },
                                         secondaryLabel = if (logins.isEmpty()) "Add login" else null,
                                         onSecondary = if (logins.isEmpty()) ({ onAddOfType(ItemType.LOGIN) }) else null,
@@ -730,6 +732,7 @@ fun HomeScreen(
                                             item = item,
                                             gradient = loginColors[item.id] ?: ItemGradient.pickForItem(item.colorKey, item.id, idx),
                                             onCopy = onCopy,
+                                            onPeekChanged = onPeekChanged,
                                             onEdit = { onEdit(item) },
                                         )
                                         if (idx < filteredLogins.lastIndex) Spacer(Modifier.height(10.dp))
@@ -871,9 +874,10 @@ fun HomeScreen(
                                                 onCopy = onCopy,
                                                 onRequestReveal = onRequestReveal,
                                                 onHideSecret = onHideSecret,
+                                                onPeekChanged = onPeekChanged,
                                                 onEdit = { onEdit(item) },
                                             )
-                                            ItemType.LOGIN -> LoginGradientCard(item, gradient, onCopy) { onEdit(item) }
+                                            ItemType.LOGIN -> LoginGradientCard(item, gradient, onCopy, onPeekChanged) { onEdit(item) }
                                             ItemType.PIN -> PinGradientCard(item, gradient, revealedSecrets, onCopy, onRequestReveal, onHideSecret) { onEdit(item) }
                                             ItemType.KEY -> KeyGradientCard(item, gradient, onCopy) { onEdit(item) }
                                             ItemType.NOTE -> NoteGradientCard(item, gradient, extras.isDark, onCopy) { onEdit(item) }
@@ -919,10 +923,10 @@ fun HomeScreen(
                         Box(modifier = Modifier.padding(horizontal = 16.dp)) {
                             EmptyVaultCard(
                                 title = "Your space is ready",
-                                subtitle = "Scan a card offline, import Chrome passwords CSV, or load dummy samples to preview every colorful section.",
+                                subtitle = "Scan a card offline, import a browser passwords CSV, or load sample items to explore every section.",
                                 primaryLabel = "Scan card",
                                 onPrimary = onScanCard,
-                                secondaryLabel = "Import Chrome CSV",
+                                secondaryLabel = "Import browser CSV",
                                 onSecondary = onOpenChromeImport,
                             )
                         }
@@ -1039,12 +1043,14 @@ fun HomeScreen(
                                             onCopy = onCopy,
                                             onRequestReveal = onRequestReveal,
                                             onHideSecret = onHideSecret,
+                                            onPeekChanged = onPeekChanged,
                                             onEdit = { onEdit(item) },
                                         )
                                         ItemType.LOGIN -> LoginGradientCard(
                                             item = item,
                                             gradient = gradient,
                                             onCopy = onCopy,
+                                            onPeekChanged = onPeekChanged,
                                             onEdit = { onEdit(item) },
                                         )
                                         ItemType.PIN -> PinGradientCard(
@@ -1158,6 +1164,7 @@ internal fun CreditCardGradientTile(
     onCopy: (String, String) -> Unit,
     onRequestReveal: (String, String) -> Unit,
     onHideSecret: (String) -> Unit,
+    onPeekChanged: (Boolean) -> Unit = {},
     onEdit: () -> Unit,
 ) {
     val sw = gradient.swatch()
@@ -1165,13 +1172,33 @@ internal fun CreditCardGradientTile(
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(if (pressed) 0.97f else 1f, ExpressiveMotion.fastSpatial(), label = "cardS")
     var peekNumber by remember(item.id) { mutableStateOf(false) }
+    var peekDeadlineMs by remember(item.id) { mutableStateOf(0L) }
 
-    val bank = remember(item.bankKey, item.nickname) {
-        CardBranding.findBank(item.bankKey) ?: CardBranding.detectBankFromText(item.nickname)
+    androidx.compose.runtime.LaunchedEffect(peekNumber, peekDeadlineMs) {
+        if (!peekNumber) return@LaunchedEffect
+        while (true) {
+            if (SystemClock.elapsedRealtime() >= peekDeadlineMs) {
+                peekNumber = false
+                break
+            }
+            delay(400L)
+        }
     }
-    val resolvedTierKey = remember(item.cardTier, item.nickname) {
-        item.cardTier.ifBlank { CardBranding.detectTierFromText(item.nickname)?.key.orEmpty() }
+    val lcOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    androidx.compose.runtime.DisposableEffect(lcOwner, peekNumber) {
+        if (peekNumber) onPeekChanged(true)
+        val obs = androidx.lifecycle.LifecycleEventObserver { _, ev ->
+            if (ev == androidx.lifecycle.Lifecycle.Event.ON_PAUSE) peekNumber = false
+        }
+        lcOwner.lifecycle.addObserver(obs)
+        onDispose {
+            lcOwner.lifecycle.removeObserver(obs)
+            if (peekNumber) onPeekChanged(false)
+        }
     }
+
+    val issuer = remember(item.bankKey) { CardBranding.displayIssuerName(item.bankKey) }
+    val resolvedTierKey = item.cardTier
     val digits = CardHelpers.digitsOnly(item.number)
     val last4 = item.last4.ifBlank { digits.takeLast(4) }
     val maskedCardNumber = if (last4.isNotBlank()) "••••  ••••  ••••  $last4" else "••••  ••••  ••••  ••••"
@@ -1201,10 +1228,10 @@ internal fun CreditCardGradientTile(
         }
         Column(modifier = Modifier.padding(start = 16.dp, end = 10.dp, top = 14.dp, bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (bank != null) {
-                    BankLogoBadge(bank = bank, size = 38.dp, corner = 11.dp)
+                if (issuer.isNotBlank()) {
+                    IssuerMonogramBadge(issuer = issuer, size = 38.dp, corner = 11.dp)
                 } else {
-                    // EMV gold chip when no bank selected
+                    // EMV gold chip when no issuer name entered
                     Box(
                         modifier = Modifier
                             .size(width = 36.dp, height = 26.dp)
@@ -1235,7 +1262,7 @@ internal fun CreditCardGradientTile(
                         }
                     }
                     val sub = buildList {
-                        bank?.let { add(it.shortName) }
+                        if (issuer.isNotBlank()) add(issuer)
                         if (item.billDate.isNotBlank()) add("Bill ${item.billDate}")
                         if (item.dueDate.isNotBlank()) add("Due ${item.dueDate}")
                     }.joinToString(" · ")
@@ -1244,19 +1271,19 @@ internal fun CreditCardGradientTile(
                     }
                 }
                 Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    CardNetworkLogoBadge(network = item.network, compact = true)
+                    CardTypeBadge(cardType = item.network, digits = digits, compact = true)
                     CardTierPill(tierKey = resolvedTierKey)
                 }
                 MorphCopyIconButton("Copy $primaryLabel", onCopy = { onCopy(primaryVal, primaryLabel) }, onGradient = true)
             }
 
-            // Card number row with EMV chip (when bank logo is in header) + interactive Peek Eye toggle!
+            // Card number row with EMV chip (when issuer monogram is in header) + 20s auto-hide Peek Eye toggle
             Row(
                 modifier = Modifier.fillMaxWidth().padding(end = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                if (bank != null) {
+                if (issuer.isNotBlank()) {
                     Box(
                         modifier = Modifier
                             .size(width = 30.dp, height = 21.dp)
@@ -1302,10 +1329,17 @@ internal fun CreditCardGradientTile(
                 if (digits.isNotEmpty()) {
                     Box(
                         modifier = Modifier
-                            .size(36.dp)
+                            .size(48.dp)
                             .clip(CircleShape)
                             .background(Color.White.copy(alpha = 0.20f))
-                            .clickable { peekNumber = !peekNumber },
+                            .clickable {
+                                if (peekNumber) {
+                                    peekNumber = false
+                                } else {
+                                    peekDeadlineMs = SystemClock.elapsedRealtime() + 20_000L
+                                    peekNumber = true
+                                }
+                            },
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
@@ -1515,11 +1549,7 @@ internal fun PinGradientCard(
     val remSec = ((remMs + 999L) / 1000L).toInt().coerceAtLeast(1)
     val fraction = (remMs / 20_000f).coerceIn(0f, 1f)
     val title = displayTitle(item)
-    val bank = remember(item.bankKey, item.pinApp, item.label) {
-        CardBranding.findBank(item.bankKey)
-            ?: CardBranding.detectBankFromText(item.pinApp)
-            ?: CardBranding.detectBankFromText(item.label)
-    }
+    val issuer = remember(item.bankKey) { CardBranding.displayIssuerName(item.bankKey) }
     // Fixed-width mask avoids leaking PIN length while locked.
     val maskedDigits = "• • • •"
     val revealedDigits = item.pin.toCharArray().joinToString(" ")
@@ -1537,8 +1567,8 @@ internal fun PinGradientCard(
         }
         Column(modifier = Modifier.padding(start = 16.dp, end = 12.dp, top = 12.dp, bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
-                if (bank != null) {
-                    BankLogoBadge(bank = bank, size = 44.dp, corner = 13.dp)
+                if (issuer.isNotBlank()) {
+                    IssuerMonogramBadge(issuer = issuer, size = 44.dp, corner = 13.dp)
                 } else {
                     Box(
                         modifier = Modifier.size(44.dp).clip(RoundedCornerShape(15.dp)).background(Color.White.copy(alpha = 0.24f)),
@@ -1559,7 +1589,7 @@ internal fun PinGradientCard(
                 if (isRevealed) {
                     Box(
                         modifier = Modifier
-                            .size(40.dp)
+                            .size(48.dp)
                             .clip(CircleShape)
                             .background(Color.White.copy(alpha = 0.22f))
                             .clickable { onHideSecret(pinKey) },
@@ -1574,7 +1604,7 @@ internal fun PinGradientCard(
                 } else {
                     Box(
                         modifier = Modifier
-                            .size(44.dp)
+                            .size(48.dp)
                             .clip(CircleShape)
                             .background(Color.White.copy(alpha = 0.22f))
                             .clickable { onRequestReveal(pinKey, "$title · PIN") },
@@ -1597,6 +1627,7 @@ internal fun PinGradientCard(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .heightIn(min = 48.dp)
                         .clip(RoundedCornerShape(14.dp))
                         .background(Color(0xFFD6FBE2))
                         .clickable {
@@ -1630,6 +1661,7 @@ internal fun PinGradientCard(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .heightIn(min = 48.dp)
                         .clip(RoundedCornerShape(14.dp))
                         .background(Color.White.copy(alpha = 0.20f))
                         .clickable { onRequestReveal(pinKey, "$title · PIN") }
@@ -1662,6 +1694,7 @@ internal fun LoginGradientCard(
     item: VaultItem,
     gradient: ItemGradient,
     onCopy: (String, String) -> Unit,
+    onPeekChanged: (Boolean) -> Unit = {},
     onEdit: () -> Unit,
 ) {
     val sw = gradient.swatch()
@@ -1693,14 +1726,16 @@ internal fun LoginGradientCard(
             delay(400L)
         }
     }
-    if (peekPassword) {
-        val lcOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
-        androidx.compose.runtime.DisposableEffect(lcOwner) {
-            val obs = androidx.lifecycle.LifecycleEventObserver { _, ev ->
-                if (ev == androidx.lifecycle.Lifecycle.Event.ON_PAUSE) peekPassword = false
-            }
-            lcOwner.lifecycle.addObserver(obs)
-            onDispose { lcOwner.lifecycle.removeObserver(obs) }
+    val lcOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    androidx.compose.runtime.DisposableEffect(lcOwner, peekPassword) {
+        if (peekPassword) onPeekChanged(true)
+        val obs = androidx.lifecycle.LifecycleEventObserver { _, ev ->
+            if (ev == androidx.lifecycle.Lifecycle.Event.ON_PAUSE) peekPassword = false
+        }
+        lcOwner.lifecycle.addObserver(obs)
+        onDispose {
+            lcOwner.lifecycle.removeObserver(obs)
+            if (peekPassword) onPeekChanged(false)
         }
     }
 
@@ -1735,7 +1770,7 @@ internal fun LoginGradientCard(
                 if (item.password.isNotEmpty()) {
                     Box(
                         modifier = Modifier
-                            .size(38.dp)
+                            .size(48.dp)
                             .clip(CircleShape)
                             .background(Color.White.copy(alpha = 0.20f))
                             .clickable {

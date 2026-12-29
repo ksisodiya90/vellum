@@ -71,6 +71,15 @@ private fun moodPalette(mood: AuroraMood): AuroraPalette = when (mood) {
     AuroraMood.BACKUP -> AuroraPalette(Color(0xFF0E88A8), Color(0xFF4536B8), Color(0xFF2CB58B), Color(0xFFC23676))
 }
 
+private val BOKEH_SEEDS = arrayOf(
+    floatArrayOf(0.22f, 0.34f, 22f, 1.0f),
+    floatArrayOf(0.78f, 0.42f, 16f, 2.1f),
+    floatArrayOf(0.46f, 0.16f, 14f, 3.2f),
+    floatArrayOf(0.12f, 0.60f, 18f, 4.4f),
+    floatArrayOf(0.86f, 0.68f, 20f, 5.0f),
+    floatArrayOf(0.58f, 0.88f, 15f, 0.6f),
+)
+
 /**
  * Silky-smooth GPU draw-phase animated aurora backdrop:
  * - Soft radial gradient orbs drift continuously along organic Lissajous paths.
@@ -94,31 +103,25 @@ fun DynamicAuroraBackdrop(
     val cC by animateColorAsState(target.orbC, ExpressiveMotion.defaultEffects(), label = "auC")
     val cD by animateColorAsState(target.orbD, ExpressiveMotion.defaultEffects(), label = "auD")
 
-    val phaseSlow = if (!reducedMotion) {
-        val transition = rememberInfiniteTransition(label = "auroraMotion")
-        transition.animateFloat(
-            initialValue = 0f,
-            targetValue = (2f * PI).toFloat(),
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 18_000, easing = LinearEasing),
-                repeatMode = RepeatMode.Restart,
-            ),
-            label = "auroraPhaseSlow",
-        )
-    } else null
-
-    val phaseDrift = if (!reducedMotion) {
-        val transition = rememberInfiniteTransition(label = "auroraDrift")
-        transition.animateFloat(
-            initialValue = 0f,
-            targetValue = (2f * PI).toFloat(),
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 26_000, easing = LinearEasing),
-                repeatMode = RepeatMode.Restart,
-            ),
-            label = "auroraPhaseDrift",
-        )
-    } else null
+    val transition = if (!reducedMotion) rememberInfiniteTransition(label = "auroraMotion") else null
+    val phaseSlow = transition?.animateFloat(
+        initialValue = 0f,
+        targetValue = (2f * PI).toFloat(),
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 18_000, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "auroraPhaseSlow",
+    )
+    val phaseDrift = transition?.animateFloat(
+        initialValue = 0f,
+        targetValue = (2f * PI).toFloat(),
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 26_000, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "auroraPhaseDrift",
+    )
 
     val baseAlpha = if (extras.isDark) 0.24f else 0.16f
     val bokehAlpha = if (extras.isDark) 0.10f else 0.08f
@@ -184,15 +187,7 @@ fun DynamicAuroraBackdrop(
         )
 
         // Subtle floating bokeh accents for gentle spatial depth
-        val bokehSeeds = arrayOf(
-            floatArrayOf(0.22f, 0.34f, 22f, 1.0f),
-            floatArrayOf(0.78f, 0.42f, 16f, 2.1f),
-            floatArrayOf(0.46f, 0.16f, 14f, 3.2f),
-            floatArrayOf(0.12f, 0.60f, 18f, 4.4f),
-            floatArrayOf(0.86f, 0.68f, 20f, 5.0f),
-            floatArrayOf(0.58f, 0.88f, 15f, 0.6f),
-        )
-        bokehSeeds.forEachIndexed { idx, s ->
+        BOKEH_SEEDS.forEachIndexed { idx, s ->
             val driftX = sin(t2 + s[3]) * 26.dp.toPx()
             val driftY = cos(t1 + s[3]) * 22.dp.toPx()
             val col = when (idx % 3) {

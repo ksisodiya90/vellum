@@ -164,7 +164,7 @@ private enum class SecureTab(
 ) {
     VAULT("Home", Icons.Rounded.Home, Icons.Outlined.Home),
     GENERATOR("Generator", Icons.Rounded.Password, Icons.Outlined.Password),
-    SECURITY("Security", Icons.Rounded.VerifiedUser, Icons.Outlined.VerifiedUser),
+    SECURITY("Settings", Icons.Rounded.VerifiedUser, Icons.Outlined.VerifiedUser),
     BACKUP("Backup", Icons.Rounded.CloudDownload, Icons.Outlined.CloudDownload),
 }
 
@@ -290,6 +290,7 @@ fun SecureVaultApp(
                 }
                 Lifecycle.Event.ON_RESUME -> {
                     privacyCoverVisible = false
+                    vm.onAppForeground()
                     autofillEnabled = runCatching {
                         context.getSystemService(android.view.autofill.AutofillManager::class.java)
                             ?.hasEnabledAutofillServices() == true
@@ -603,6 +604,7 @@ fun SecureVaultApp(
                                             requestStepUp(label) { vm.revealSecret(secretKey) }
                                         },
                                         onHideSecret = vm::hideSecret,
+                                        onPeekChanged = vm::onPeekChanged,
                                         onEdit = { item ->
                                              editingItem = item; prefillScan = null; prefillPassword = null; editorOpen = true
                                         },
@@ -684,7 +686,15 @@ fun SecureVaultApp(
                                                 }
                                         },
                                         onToggleAutofillSavePrompt = { v -> vm.updatePrefs { it.copy(autofillSavePrompt = v) } },
-                                        onToggleAutofillStepUpCvv = { v -> vm.updatePrefs { it.copy(autofillRequireStepUpForCvv = v) } },
+                                        onToggleAutofillStepUpCvv = { v ->
+                                            if (!v) {
+                                                requestStepUp("Disable extra lock for CVV autofill") {
+                                                    vm.updatePrefs { it.copy(autofillRequireStepUpForCvv = false) }
+                                                }
+                                            } else {
+                                                vm.updatePrefs { it.copy(autofillRequireStepUpForCvv = true) }
+                                            }
+                                        },
                                         onToggleAutofillCopyTotp = { v -> vm.updatePrefs { it.copy(autofillCopyTotp = v) } },
                                     )
 
@@ -714,11 +724,11 @@ fun SecureVaultApp(
                                             val touchesProtected = preview?.incomingItems?.any { inc ->
                                                 val cur = existingById[inc.id]
                                                 cur != null && cur.type == inc.type &&
-                                                    (cur.cvv.isNotBlank() || cur.pin.isNotBlank()) &&
-                                                    (mode == ConflictMode.OVERWRITE || inc.cvv != cur.cvv || inc.pin != cur.pin)
+                                                    (cur.cvv.isNotBlank() || cur.pin.isNotBlank() || cur.totpSecret.isNotBlank()) &&
+                                                    (mode == ConflictMode.OVERWRITE || inc.cvv != cur.cvv || inc.pin != cur.pin || inc.totpSecret != cur.totpSecret)
                                             } == true
                                             if (touchesProtected) {
-                                                requestStepUp("Confirm overwriting protected card/PIN entries") {
+                                                requestStepUp("Confirm overwriting protected card, PIN, or 2FA entries") {
                                                     vm.confirmMerge(mode)
                                                 }
                                             } else {
@@ -917,6 +927,7 @@ fun SecureVaultApp(
                                 requestStepUp(label) { vm.revealSecret(secretKey) }
                             },
                             onHideSecret = vm::hideSecret,
+                            onPeekChanged = vm::onPeekChanged,
                             onRequestScanCard = {
                                 returnToEditorOnScanCancel = true
                                 editorOpen = false

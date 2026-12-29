@@ -51,15 +51,45 @@ class AutofillMatcherTest {
         // Exact androidapp:// package match
         val appMatches = AutofillMatcher.matchLogins(logins, AutofillOrigin(packageName = "com.example.vaulted"))
         assertEquals(listOf("app"), appMatches.map { it.item.id })
+        assertTrue(appMatches.first().isVerifiedMatch)
 
-        // Native package token fallback (com.github.android -> github.com)
+        // Native package token fallback is flagged as unverified
         val nativeGh = AutofillMatcher.matchLogins(logins, AutofillOrigin(packageName = "com.github.android"))
         assertEquals(listOf("exact"), nativeGh.map { it.item.id })
+        assertFalse(nativeGh.first().isVerifiedMatch)
 
-        // HTTP insecure warning (excluding localhost)
+        // Unverified webDomain claim from arbitrary non-browser app must NOT match trusted domain
+        val spoofed = AutofillMatcher.matchLogins(
+            logins,
+            AutofillOrigin(packageName = "com.evil.fake", webDomain = "github.com", webScheme = "https", unverifiedWebClaim = true),
+        )
+        assertTrue(spoofed.isEmpty())
+
+        // Reject dangerous schemes, leading dots, backslashes, bidi/zero-width chars
+        assertEquals("", AutofillMatcher.normalizeHost("android://hash@com.example.app/"))
+        assertEquals("", AutofillMatcher.normalizeHost("javascript:alert(1)"))
+        assertEquals("", AutofillMatcher.normalizeHost(".github.com"))
+        assertEquals("", AutofillMatcher.normalizeHost("github.com\\@evil.com"))
+        assertEquals("", AutofillMatcher.normalizeHost("github\u200B.com"))
+
+        // Punycode warning
+        assertTrue(AutofillOrigin(webDomain = "xn--pple-43d.com", webScheme = "https").isPunycode)
+
+        // Shared hosting suffixes must isolate tenant subdomains
+        assertEquals("alice.github.io", AutofillMatcher.registrableDomain("alice.github.io"))
+        assertEquals("bob.pages.dev", AutofillMatcher.registrableDomain("bob.pages.dev"))
+        assertEquals("app.vercel.app", AutofillMatcher.registrableDomain("sub.app.vercel.app"))
+        val tenantLogins = listOf(VaultItem(id = "t1", type = ItemType.LOGIN, site = "Alice", url = "https://alice.github.io", username = "u"))
+        assertTrue(AutofillMatcher.matchLogins(tenantLogins, AutofillOrigin(webDomain = "evil.github.io", webScheme = "https")).isEmpty())
+
+        // HTTP insecure warning (excluding localhost / 127.0.0.1 / [::1]) + unknown scheme flag
         assertTrue(AutofillOrigin(webDomain = "example.com", webScheme = "http").isHttpInsecure)
         assertFalse(AutofillOrigin(webDomain = "localhost", webScheme = "http").isHttpInsecure)
+        assertFalse(AutofillOrigin(webDomain = "[::1]", webScheme = "http").isHttpInsecure)
         assertFalse(AutofillOrigin(webDomain = "example.com", webScheme = "https").isHttpInsecure)
+        assertTrue(AutofillOrigin(webDomain = "example.com", webScheme = "").isSchemeUnknown)
+        assertTrue(AutofillMatcher.requiresInsecureConfirm(logins.first(), AutofillOrigin(webDomain = "github.com", webScheme = "http")))
+        assertTrue(AutofillMatcher.requiresInsecureConfirm(logins.first(), AutofillOrigin(webDomain = "github.com", webScheme = "")))
     }
 
     @Test

@@ -57,23 +57,32 @@ class VaultStorage(
     )
 
     companion object {
-        private const val MAX_VAULT_FILE_BYTES = 32L * 1024L * 1024L
+        internal const val MAX_VAULT_FILE_BYTES = 32L * 1024L * 1024L
         private const val MAX_PREFS_FILE_BYTES = 256L * 1024L
         private const val FUTURE_CLOCK_SKEW_MS = 5L * 60L * 1000L
+        private const val STALE_TEMP_MAX_AGE_MS = 5L * 60L * 1000L
     }
 
-    private fun cleanupTempFiles() {
+    private fun cleanupTempFiles(minAgeMs: Long = 0L) {
         runCatching {
             val parent = vaultFile.parentFile ?: return@runCatching
+            val now = System.currentTimeMillis()
             parent.listFiles { f ->
                 (f.name.startsWith("${vaultFile.name}.") || f.name.startsWith("${prefsFile.name}.")) &&
-                    f.name.endsWith(".tmp")
+                    f.name.endsWith(".tmp") &&
+                    (minAgeMs <= 0L || (now - f.lastModified()) >= minAgeMs)
             }?.forEach { runCatching { it.delete() } }
         }
     }
 
+    fun pruneStaleTempFiles(maxAgeMs: Long = STALE_TEMP_MAX_AGE_MS) {
+        cleanupTempFiles(minAgeMs = maxAgeMs)
+    }
+
+    fun hasVaultFile(): Boolean =
+        vaultFile.exists() && vaultFile.length() in 1..MAX_VAULT_FILE_BYTES
+
     fun loadEnvelopeResult(): EnvelopeLoadResult {
-        cleanupTempFiles()
         if (!vaultFile.exists()) return EnvelopeLoadResult.Missing
         if (vaultFile.length() > MAX_VAULT_FILE_BYTES) {
             return EnvelopeLoadResult.Corrupt("Vault file exceeds safe size limit.")
@@ -90,6 +99,7 @@ class VaultStorage(
 
     fun saveEnvelope(envelope: VaultEnvelope) {
         atomicWrite(vaultFile, VaultCrypto.encodeEnvelope(envelope).toString(2))
+        pruneStaleTempFiles()
     }
 
     fun wipeVaultFileAndKey() {
@@ -97,7 +107,7 @@ class VaultStorage(
         if (vaultFile.exists()) {
             overwriteAndDelete(vaultFile)
         }
-        cleanupTempFiles()
+        cleanupTempFiles(minAgeMs = 0L)
     }
 
     private fun overwriteAndDelete(file: File) {
@@ -179,6 +189,7 @@ class VaultStorage(
         o.put("autofillRequireStepUpForCvv", prefs.autofillRequireStepUpForCvv)
         o.put("autofillCopyTotp", prefs.autofillCopyTotp)
         atomicWrite(prefsFile, o.toString(2))
+        pruneStaleTempFiles()
     }
 
     fun encodePayloadBytes(items: List<VaultItem>, stepUpPin: StepUpPinConfig? = null): ByteArray {
@@ -364,25 +375,79 @@ class VaultStorage(
         }
 
         val nowMs = System.currentTimeMillis()
-        // For ID-less browser/Chrome CSV logins, match unique existing logins by (host, username) so re-imports merge instead of duplicating.
+        // For ID-less browser/Chrome CSV logins, match unique existing logins by structured (schemeKind, host, port, username)
+        // so re-imports merge cleanly without duplicating, colliding on ports/schemes, or wiping TOTP/history/metadata.
         val matchedIncoming = if (generatedCsvIds.isNotEmpty() && existingItems.isNotEmpty()) {
-            fun loginMatchKey(item: VaultItem): String? {
+            data class LoginMatchKey(
+                val schemeKind: String,
+                val host: String,
+                val port: Int,
+                val username: String,
+            )
+
+            fun loginMatchKey(item: VaultItem): LoginMatchKey? {
                 if (item.type != ItemType.LOGIN) return null
                 val user = item.username.trim().lowercase(java.util.Locale.ROOT)
-                val host = CardHelpers.displayHost(item.url).ifBlank { item.url.trim() }.lowercase(java.util.Locale.ROOT)
-                if (user.isEmpty() || host.isEmpty()) return null
-                return "$host\u0000$user"
+                val rawUrl = item.url.trim()
+                if (user.isEmpty() || rawUrl.isEmpty()) return null
+                val appPkg = dev.localvault.secure.autofill.AutofillMatcher.extractAndroidAppPackage(rawUrl)
+                if (appPkg.isNotEmpty()) {
+                    return LoginMatchKey(schemeKind = "android", host = appPkg, port = 0, username = user)
+                }
+                val host = dev.localvault.secure.autofill.AutofillMatcher.normalizeHost(rawUrl)
+                if (host.isEmpty()) return null
+                val port = if (rawUrl.contains("://")) {
+                    val uri = runCatching { java.net.URI(rawUrl) }.getOrNull() ?: return null
+                    val scheme = uri.scheme?.lowercase(java.util.Locale.ROOT) ?: return null
+                    if (scheme != "http" && scheme != "https") return null
+                    when {
+                        uri.port <= 0 -> 0
+                        scheme == "http" && uri.port == 80 -> 0
+                        scheme == "https" && uri.port == 443 -> 0
+                        else -> uri.port
+                    }
+                } else 0
+                return LoginMatchKey(schemeKind = "web", host = host, port = port, username = user)
             }
+
+            fun mergePreservingExisting(cur: VaultItem, inc: VaultItem): VaultItem {
+                val safeUrl = if (
+                    cur.url.trim().startsWith("https://", ignoreCase = true) &&
+                    inc.url.trim().startsWith("http://", ignoreCase = true)
+                ) cur.url else inc.url.ifBlank { cur.url }
+                val updatedHistory = if (cur.password.isNotEmpty() && inc.password != cur.password) {
+                    (listOf(cur.password) + cur.passwordHistory).distinct().take(5)
+                } else {
+                    cur.passwordHistory
+                }
+                return inc.copy(
+                    id = cur.id,
+                    createdAt = cur.createdAt,
+                    isFavorite = cur.isFavorite,
+                    colorKey = cur.colorKey.ifBlank { inc.colorKey },
+                    totpSecret = cur.totpSecret.ifBlank { inc.totpSecret },
+                    url = safeUrl,
+                    notes = inc.notes.ifBlank { cur.notes },
+                    passwordHistory = updatedHistory,
+                )
+            }
+
             val existingByKey = existingItems.mapNotNull { ex -> loginMatchKey(ex)?.let { it to ex } }
                 .groupBy({ it.first }, { it.second })
+            val incomingKeyCounts = rawIncoming.asSequence()
+                .filter { it.id in generatedCsvIds }
+                .mapNotNull { loginMatchKey(it) }
+                .groupingBy { it }
+                .eachCount()
             val claimedExistingIds = HashSet<String>()
             rawIncoming.map { inc ->
                 if (inc.id !in generatedCsvIds) return@map inc
                 val key = loginMatchKey(inc) ?: return@map inc
+                if ((incomingKeyCounts[key] ?: 0) > 1) return@map inc
                 val candidates = existingByKey[key].orEmpty()
                 if (candidates.size == 1 && claimedExistingIds.add(candidates.first().id)) {
                     assignedIds = (assignedIds - 1).coerceAtLeast(0)
-                    inc.copy(id = candidates.first().id)
+                    mergePreservingExisting(candidates.first(), inc)
                 } else {
                     inc
                 }
@@ -490,40 +555,40 @@ class VaultStorage(
         val soonExp = "%02d/%02d".format(nextMonth.monthValue, nextMonth.year % 100)
         return listOf(
             VaultItem(
-                id = "sample-card-visa",
+                id = "sample-card-primary",
                 type = ItemType.CARD,
                 createdAt = now,
                 updatedAt = now,
                 isFavorite = true,
                 colorKey = "cobalt",
-                nickname = "Regalia Gold (Sample)",
-                network = "Visa",
-                number = "4532 0151 1283 0366", // Luhn-valid Visa
-                last4 = "0366",
+                nickname = "Travel Rewards (Sample)",
+                network = "Credit",
+                number = "9001 2345 6789 0129", // Luhn-valid synthetic non-brand number
+                last4 = "0129",
                 expiry = "08/29",
                 cvv = "412",
                 pin = "7391",
-                bankKey = "hdfc",
-                cardTier = "signature",
+                bankKey = "Northstar Bank",
+                cardTier = "travel",
                 name = "Aarav Mehta",
                 billDate = "5",
                 dueDate = "25",
                 notes = "Dummy test card · Domestic lounge 2x/quarter",
             ),
             VaultItem(
-                id = "sample-card-rupay",
+                id = "sample-card-debit",
                 type = ItemType.CARD,
                 createdAt = now,
                 updatedAt = now,
                 colorKey = "lagoon",
-                nickname = "SBI RuPay Select (Sample)",
-                network = "RuPay",
-                number = "6070 9311 4520 8847", // Luhn-valid RuPay test number
-                last4 = "8847",
+                nickname = "Everyday Debit (Sample)",
+                network = "Debit",
+                number = "9002 3456 7890 1230", // Luhn-valid synthetic non-brand number
+                last4 = "1230",
                 expiry = soonExp,
                 cvv = "789",
-                bankKey = "sbi",
-                cardTier = "select",
+                bankKey = "Harbor Bank",
+                cardTier = "standard",
                 name = "Aarav Mehta",
                 billDate = "12",
                 dueDate = "2",
@@ -544,16 +609,16 @@ class VaultStorage(
                 notes = "Includes live demo 2FA TOTP code",
             ),
             VaultItem(
-                id = "sample-pin-upi",
+                id = "sample-pin-bank",
                 type = ItemType.PIN,
                 createdAt = now,
                 updatedAt = now,
                 isFavorite = true,
                 colorKey = "sunset",
-                label = "UPI PIN (Sample)",
-                pinApp = "ICICI Bank · 6-digit UPI",
+                label = "Bank PIN (Sample)",
+                pinApp = "Primary Checking · 6-digit",
                 pin = "482916",
-                bankKey = "icici",
+                bankKey = "Harbor Bank",
                 notes = "Dummy PIN · Requires re-auth to reveal or copy",
             ),
             VaultItem(

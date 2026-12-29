@@ -71,8 +71,8 @@ enum class ConflictMode(val label: String) {
 
 enum class ExportFormat(val label: String, val extension: String, val mimeType: String, val encrypted: Boolean) {
     SECURE_VAULT_ENC("Encrypted backup", "vault.json", "application/json", true),
-    BITWARDEN_JSON("Bitwarden JSON", "bitwarden.json", "application/json", false),
-    GENERIC_LOGIN_CSV("Logins CSV (Chrome/Bitwarden)", "logins.csv", "text/csv", false),
+    BITWARDEN_JSON("Bitwarden-compatible JSON", "vault-interop.json", "application/json", false),
+    GENERIC_LOGIN_CSV("Logins CSV (browser-compatible)", "logins.csv", "text/csv", false),
     PLAIN_JSON("Plaintext JSON", "json", "application/json", false),
 }
 
@@ -264,17 +264,14 @@ data class MergePreview(
 )
 
 object CardHelpers {
-    val NETWORKS = listOf(
+    val CARD_TYPES = listOf(
         "",
-        "Visa",
-        "Mastercard",
-        "Amex",
-        "RuPay",
-        "Discover",
-        "Diners Club",
-        "JCB",
-        "UnionPay",
-        "Maestro",
+        "Credit",
+        "Debit",
+        "Prepaid",
+        "Virtual",
+        "Store / Reward",
+        "Other",
     )
 
     private val EXPLICIT_EXP_REGEX = Regex(
@@ -295,15 +292,7 @@ object CardHelpers {
     private val FALLBACK_CARD_REGEX = Regex("""(?:\d[\s-]?){12,22}\d""")
     private val EXP_YYYY_MM_REGEX = Regex("^(?:20)?(\\d{2})(?:[-/.]|\\s+)(0?[1-9]|1[0-2])$")
     private val EXP_MM_YY_REGEX = Regex("^(0?[1-9]|1[0-2])(?:[-/.]|\\s+)(?:20)?(\\d{2})$")
-    private val NET_VISA_RX = Regex("^4")
-    private val NET_AMEX_RX = Regex("^3[47]")
-    private val NET_MC_RX = Regex("^(5[1-5]|222[1-9]|22[3-9]\\d|2[3-6]\\d\\d|27[01]\\d|2720)")
-    private val NET_DISC_RX = Regex("^(6011|64[4-9]|65(?!2[1289]|30)|622(12[6-9]|1[3-9]\\d|[2-8]\\d\\d|9([01]\\d|2[0-5])))")
-    private val NET_RUPAY_RX = Regex("^(60[678]|6070|608|652[1289]|6530|81|82|508)")
-    private val NET_DINERS_RX = Regex("^(30[0-5]|36|38|39)")
-    private val NET_JCB_RX = Regex("^(352[89]|35[3-8]\\d)")
-    private val NET_MAESTRO_RX = Regex("^(5018|5020|5038|5893|6304|6759|6761|6762|6763)")
-    private val NET_UP_RX = Regex("^62")
+    private val NET_15_PREFIX_RX = Regex("^3[47]")
     private val DIGITS_TOKEN_RX = Regex("^[\\d\\-•*]+$")
 
     /** Strictly ASCII digits 0..9 (prevents Unicode Devanagari/Arabic digits breaking Luhn math). */
@@ -316,21 +305,24 @@ object CardHelpers {
         return d.chunked(4).joinToString(" ")
     }
 
-    fun detectCardNetwork(raw: String): String {
-        val d = digitsOnly(raw)
-        if (d.isEmpty()) return ""
-        return when {
-            NET_VISA_RX.containsMatchIn(d) -> "Visa"
-            NET_AMEX_RX.containsMatchIn(d) -> "Amex"
-            NET_MC_RX.containsMatchIn(d) -> "Mastercard"
-            NET_DISC_RX.containsMatchIn(d) -> "Discover"
-            NET_RUPAY_RX.containsMatchIn(d) -> "RuPay"
-            NET_DINERS_RX.containsMatchIn(d) -> "Diners Club"
-            NET_JCB_RX.containsMatchIn(d) -> "JCB"
-            NET_MAESTRO_RX.containsMatchIn(d) -> "Maestro"
-            NET_UP_RX.containsMatchIn(d) -> "UnionPay"
-            else -> ""
+    /** Neutral, trademark-free digit-format hint (never returns proprietary network names). */
+    fun detectCardNetwork(raw: String): String = ""
+
+    fun cardBadgeLabel(cardType: String, digits: String = ""): String {
+        val clean = cardType.trim()
+        if (clean.isNotEmpty()) {
+            return when (clean.lowercase(java.util.Locale.ROOT)) {
+                "credit" -> "CREDIT"
+                "debit" -> "DEBIT"
+                "prepaid" -> "PREPAID"
+                "virtual" -> "VIRTUAL"
+                "store / reward", "reward", "store" -> "REWARD"
+                "other" -> "CARD"
+                else -> clean.take(6).uppercase(java.util.Locale.ROOT)
+            }
         }
+        val d = digitsOnly(digits)
+        return if (d.length in 13..19) "${d.length}-DIG" else "CARD"
     }
 
     /** Normalizes and copies expiry strictly as MM/YY. */
@@ -448,7 +440,7 @@ object CardHelpers {
                 } else {
                     cardDigits = d.take(19)
                 }
-            } else if (d.length == 19 && expiry.isEmpty() && NET_AMEX_RX.containsMatchIn(d)) {
+            } else if (d.length == 19 && expiry.isEmpty() && NET_15_PREFIX_RX.containsMatchIn(d)) {
                 val candExp = normalizeExpiry(d.substring(15))
                 if (candExp.isNotEmpty()) {
                     cardDigits = d.substring(0, 15)
@@ -490,11 +482,10 @@ object CardHelpers {
 
         // Heuristic cardholder name extraction (for OCR lines: ALL CAPS 2–3 words, ignoring bank/card buzzwords)
         val nameStopWords = setOf(
-            "VISA", "MASTERCARD", "MASTER", "CARD", "DEBIT", "CREDIT", "RUPAY", "AMEX",
-            "AMERICAN", "EXPRESS", "DISCOVER", "VALID", "THRU", "FROM", "EXPIRES", "EXP",
-            "GOOD", "MEMBER", "SINCE", "PLATINUM", "GOLD", "CLASSIC", "WORLD", "SIGNATURE",
-            "INFINITE", "BUSINESS", "COMMERCIAL", "CORP", "BANK", "INDIA", "HDFC", "ICICI",
-            "SBI", "AXIS", "KOTAK", "INTERNATIONAL", "ELECTRONIC", "ONLY", "AUTHORIZED",
+            "CARD", "DEBIT", "CREDIT", "PREPAID", "VIRTUAL", "VALID", "THRU", "FROM",
+            "EXPIRES", "EXP", "GOOD", "MEMBER", "SINCE", "PLATINUM", "GOLD", "CLASSIC",
+            "REWARDS", "BUSINESS", "COMMERCIAL", "CORPORATE", "CORP", "BANK",
+            "INTERNATIONAL", "ELECTRONIC", "ONLY", "AUTHORIZED",
         )
         val candidateName = text.lines()
             .map { it.trim().replace(Regex("[^A-Za-z\\s.]"), " ").replace(Regex("\\s+"), " ").trim() }
@@ -520,19 +511,7 @@ object CardHelpers {
         )
     }
 
-    fun networkBadgeText(network: String): String = when (network) {
-        "Visa" -> "VISA"
-        "Mastercard" -> "MC"
-        "Amex" -> "AMEX"
-        "RuPay" -> "RUPY"
-        "Discover" -> "DISC"
-        "Diners Club" -> "DC"
-        "JCB" -> "JCB"
-        "UnionPay" -> "UP"
-        "Maestro" -> "MSTR"
-        "" -> "CARD"
-        else -> network.take(4).uppercase(java.util.Locale.ROOT)
-    }
+    fun networkBadgeText(network: String): String = cardBadgeLabel(network)
 
     fun maskKeyPreview(value: String): String {
         val clean = value.trim().replace(Regex("\\s+"), " ")
@@ -569,18 +548,17 @@ object CardHelpers {
         if (q.isEmpty()) return true
         val tokens = q.split(Regex("\\s+")).filter { it.isNotEmpty() }
 
-        val bank = CardBranding.findBank(item.bankKey)
+        val issuer = CardBranding.displayIssuerName(item.bankKey)
         val tierLabel = CardTier.fromKey(item.cardTier)?.label.orEmpty()
         val textFields = when (item.type) {
             ItemType.CARD -> listOf(
                 item.nickname, item.network, item.last4, item.name, item.expiry,
                 item.billDate, item.dueDate, item.notes,
-                bank?.fullName.orEmpty(), bank?.shortName.orEmpty(), tierLabel,
+                issuer, tierLabel,
             )
             ItemType.LOGIN -> listOf(item.site, item.url, item.username, item.notes)
             ItemType.PIN -> listOf(
-                item.label, item.pinApp, item.notes,
-                bank?.fullName.orEmpty(), bank?.shortName.orEmpty(),
+                item.label, item.pinApp, item.notes, issuer,
             )
             ItemType.KEY -> listOf(item.label, item.notes)
             ItemType.NOTE -> listOf(item.text)

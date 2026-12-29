@@ -535,22 +535,18 @@ fun CardMiniPreview(
     cardTier: String = "",
     onToggleReveal: () -> Unit,
 ) {
-    val bank = remember(bankKey, nickname) {
-        dev.localvault.secure.model.CardBranding.findBank(bankKey)
+    val issuerLabel = remember(bankKey) {
+        dev.localvault.secure.model.CardBranding.displayIssuerName(bankKey)
     }
     val (rawC1, rawC2) = if (gradient != null) {
         val sw = gradient.swatch()
         sw.start to sw.end
-    } else if (bank != null) {
-        val sw = bank.suggestedGradient.swatch()
-        sw.start to sw.end
     } else {
-        when (network) {
-            "Visa" -> Color(0xFF12429E) to Color(0xFF0E88A8)
-            "Mastercard" -> Color(0xFFB52F45) to Color(0xFFC96F0A)
-            "Amex" -> Color(0xFF0A6048) to Color(0xFF0E88A8)
-            "RuPay" -> Color(0xFF0E6850) to Color(0xFFC96F0A)
-            "Discover" -> Color(0xFFA84705) to Color(0xFFC23676)
+        when (network.lowercase(java.util.Locale.ROOT)) {
+            "credit" -> Color(0xFF12429E) to Color(0xFF0E88A8)
+            "debit" -> Color(0xFF0A6048) to Color(0xFF0E88A8)
+            "prepaid" -> Color(0xFFA84705) to Color(0xFFC96F0A)
+            "virtual" -> Color(0xFF4536B8) to Color(0xFF8F3BAD)
             else -> Color(0xFF1D4354) to Color(0xFF3E4EB0)
         }
     }
@@ -589,20 +585,20 @@ fun CardMiniPreview(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    if (bank != null) {
-                        BankLogoBadge(bank = bank, size = 36.dp, corner = 10.dp)
+                    if (issuerLabel.isNotBlank()) {
+                        IssuerMonogramBadge(issuer = issuerLabel, size = 36.dp, corner = 10.dp)
                     }
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = nickname.ifBlank { bank?.fullName ?: "New card" },
+                            text = nickname.ifBlank { issuerLabel.ifBlank { "New card" } },
                             color = Color.White,
                             style = MaterialTheme.typography.titleMedium,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
-                        if (bank != null) {
+                        if (issuerLabel.isNotBlank()) {
                             Text(
-                                text = bank.fullName,
+                                text = issuerLabel,
                                 color = Color.White.copy(alpha = 0.80f),
                                 style = MaterialTheme.typography.labelSmall,
                                 maxLines = 1,
@@ -613,7 +609,7 @@ fun CardMiniPreview(
                 }
                 Spacer(Modifier.width(8.dp))
                 Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    CardNetworkLogoBadge(network = network, compact = false)
+                    CardTypeBadge(cardType = network, digits = digits, compact = false)
                     CardTierPill(tierKey = cardTier)
                 }
             }
