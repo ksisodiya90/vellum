@@ -30,18 +30,22 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.localvault.secure.model.BackdropPreset
+import dev.localvault.secure.model.ShapePreset
 import dev.localvault.secure.model.UiStyle
 import dev.localvault.secure.ui.theme.ExpressiveMotion
 import dev.localvault.secure.ui.theme.LocalVaultExtraColors
+import dev.localvault.secure.ui.theme.LocalVaultShapes
 import kotlinx.coroutines.delay
 import kotlin.math.PI
 import kotlin.math.cos
@@ -162,8 +166,9 @@ fun DynamicAuroraBackdrop(
         label = "backdropSweep",
     )
 
-    val baseAlpha = if (extras.isDark) 0.16f else 0.10f
-    val bokehAlpha = if (extras.isDark) 0.05f else 0.04f
+    val gf = extras.glowIntensity.factor
+    val baseAlpha = (if (extras.isDark) 0.16f else 0.10f) * gf
+    val bokehAlpha = (if (extras.isDark) 0.05f else 0.04f) * gf
 
     Canvas(
         modifier = modifier
@@ -179,7 +184,7 @@ fun DynamicAuroraBackdrop(
         fun drawSoftOrb(color: Color, center: Offset, radius: Float, alpha: Float) {
             drawCircle(
                 brush = Brush.radialGradient(
-                    colors = listOf(color.copy(alpha = alpha), color.copy(alpha = alpha * 0.35f), Color.Transparent),
+                    colors = listOf(color.copy(alpha = alpha.coerceAtMost(0.45f)), color.copy(alpha = (alpha * 0.35f).coerceAtMost(0.25f)), Color.Transparent),
                     center = center,
                     radius = radius,
                 ),
@@ -188,8 +193,8 @@ fun DynamicAuroraBackdrop(
             )
         }
 
-        when (extras.uiStyle) {
-            UiStyle.EXPRESSIVE -> {
+        when (extras.backdropPreset) {
+            BackdropPreset.AURORA, BackdropPreset.AUTO -> {
                 drawSoftOrb(cA, Offset(w * (0.14f + 0.16f * sin(t1)), h * (0.12f + 0.08f * cos(t2))), w * 0.72f, baseAlpha)
                 drawSoftOrb(cB, Offset(w * (0.88f - 0.15f * cos(t1 + 0.8f)), h * (0.20f + 0.12f * sin(t2 + 1.1f))), w * 0.68f, baseAlpha * 0.95f)
                 drawSoftOrb(cC, Offset(w * (0.76f + 0.14f * sin(t2 + 2.2f)), h * (0.82f - 0.10f * cos(t1 + 0.5f))), w * 0.62f, baseAlpha * 0.78f)
@@ -198,26 +203,28 @@ fun DynamicAuroraBackdrop(
                     val driftX = sin(t2 + s[3]) * 26.dp.toPx()
                     val driftY = cos(t1 + s[3]) * 22.dp.toPx()
                     val col = when (idx % 3) { 0 -> cA; 1 -> cB; else -> cD }
-                    drawCircle(color = col.copy(alpha = bokehAlpha), radius = s[2].dp.toPx(), center = Offset(w * s[0] + driftX, h * s[1] + driftY))
+                    if (extras.shapePreset == ShapePreset.PILL) {
+                        drawCircle(color = col.copy(alpha = bokehAlpha.coerceAtMost(0.18f)), radius = s[2].dp.toPx(), center = Offset(w * s[0] + driftX, h * s[1] + driftY))
+                    } else {
+                        val side = s[2].dp.toPx() * 1.45f
+                        drawRect(color = col.copy(alpha = bokehAlpha.coerceAtMost(0.18f)), topLeft = Offset(w * s[0] + driftX - side / 2f, h * s[1] + driftY - side / 2f), size = Size(side, side))
+                    }
                 }
             }
 
-            UiStyle.CYBER -> {
-                // Neon city horizon glow + angled perspective scrolling grid
-                drawSoftOrb(cA, Offset(w * 0.15f, h * 0.14f), w * 0.78f, if (extras.isDark) 0.22f else 0.12f)
-                drawSoftOrb(cB, Offset(w * 0.86f, h * 0.76f), w * 0.82f, if (extras.isDark) 0.20f else 0.11f)
-                drawSoftOrb(cD, Offset(w * 0.50f, h * 0.52f), w * 0.55f, if (extras.isDark) 0.09f else 0.05f)
+            BackdropPreset.CYBER_GRID -> {
+                drawSoftOrb(cA, Offset(w * 0.15f, h * 0.14f), w * 0.78f, (if (extras.isDark) 0.22f else 0.12f) * gf)
+                drawSoftOrb(cB, Offset(w * 0.86f, h * 0.76f), w * 0.82f, (if (extras.isDark) 0.20f else 0.11f) * gf)
+                drawSoftOrb(cD, Offset(w * 0.50f, h * 0.52f), w * 0.55f, (if (extras.isDark) 0.09f else 0.05f) * gf)
 
-                val gridAlpha = if (extras.isDark) 0.14f else 0.08f
+                val gridAlpha = ((if (extras.isDark) 0.15f else 0.08f) * gf).coerceAtMost(0.32f)
                 val step = 36.dp.toPx()
                 val horizonY = h * 0.56f
-                // Subtle upper atmospheric grid
                 var x = 0f
                 while (x <= w) {
                     drawLine(cB.copy(alpha = gridAlpha * 0.35f), Offset(x, 0f), Offset(x, horizonY), strokeWidth = 1f)
                     x += step * 1.5f
                 }
-                // Perspective ground grid fanning from vanishing center
                 val vanish = Offset(w * 0.5f, horizonY)
                 for (i in -6..6) {
                     val bottomX = w * 0.5f + i * (w * 0.20f)
@@ -229,10 +236,9 @@ fun DynamicAuroraBackdrop(
                     val y = horizonY + (h - horizonY) * (p * p)
                     drawLine(cB.copy(alpha = gridAlpha * (0.4f + 0.6f * p)), Offset(0f, y), Offset(w, y), strokeWidth = 1.1f)
                 }
-                // Glowing energy horizon bar
                 drawRect(
                     brush = Brush.verticalGradient(
-                        listOf(Color.Transparent, cA.copy(alpha = if (extras.isDark) 0.18f else 0.08f), Color.Transparent),
+                        listOf(Color.Transparent, cA.copy(alpha = ((if (extras.isDark) 0.19f else 0.08f) * gf).coerceAtMost(0.34f)), Color.Transparent),
                         startY = horizonY - 22.dp.toPx(),
                         endY = horizonY + 22.dp.toPx(),
                     ),
@@ -241,8 +247,8 @@ fun DynamicAuroraBackdrop(
                 )
             }
 
-            UiStyle.HUD -> {
-                val gridAlpha = if (extras.isDark) 0.11f else 0.07f
+            BackdropPreset.RADAR -> {
+                val gridAlpha = ((if (extras.isDark) 0.11f else 0.07f) * gf).coerceAtMost(0.26f)
                 val step = 32.dp.toPx()
                 var gx = 0f
                 while (gx <= w) {
@@ -257,23 +263,41 @@ fun DynamicAuroraBackdrop(
                 val radarCenter = Offset(w * 0.5f, h * 0.44f)
                 val maxR = minOf(w, h) * 0.56f
                 listOf(0.28f, 0.56f, 0.84f, 1.0f).forEachIndexed { idx, frac ->
-                    drawCircle(
-                        color = cA.copy(alpha = gridAlpha * if (idx == 3) 1.0f else 1.4f),
-                        radius = maxR * frac,
-                        center = radarCenter,
-                        style = Stroke(width = if (idx == 1) 1.4f else 1.0f),
-                    )
+                    val r = maxR * frac
+                    if (extras.shapePreset == ShapePreset.PILL) {
+                        drawCircle(
+                            color = cA.copy(alpha = (gridAlpha * if (idx == 3) 1.0f else 1.4f).coerceAtMost(0.35f)),
+                            radius = r,
+                            center = radarCenter,
+                            style = Stroke(width = if (idx == 1) 1.4f else 1.0f),
+                        )
+                    } else {
+                        // Crisp tactical octagonal range frame (zero circles in HUD/Square/Chamfer!)
+                        val cut = r * if (extras.shapePreset == ShapePreset.SQUARE) 0f else 0.28f
+                        val l = radarCenter.x - r
+                        val t = radarCenter.y - r
+                        val ri = radarCenter.x + r
+                        val b = radarCenter.y + r
+                        val oct = Path().apply {
+                            moveTo(l + cut, t); lineTo(ri - cut, t); lineTo(ri, t + cut)
+                            lineTo(ri, b - cut); lineTo(ri - cut, b); lineTo(l + cut, b)
+                            lineTo(l, b - cut); lineTo(l, t + cut); close()
+                        }
+                        drawPath(
+                            path = oct,
+                            color = cA.copy(alpha = (gridAlpha * if (idx == 3) 1.0f else 1.4f).coerceAtMost(0.35f)),
+                            style = Stroke(width = if (idx == 1) 1.4f else 1.0f),
+                        )
+                    }
                 }
-                // Tactical crosshair axes
                 drawLine(cA.copy(alpha = gridAlpha * 1.1f), Offset(radarCenter.x - maxR, radarCenter.y), Offset(radarCenter.x + maxR, radarCenter.y), strokeWidth = 1f)
                 drawLine(cA.copy(alpha = gridAlpha * 1.1f), Offset(radarCenter.x, radarCenter.y - maxR), Offset(radarCenter.x, radarCenter.y + maxR), strokeWidth = 1f)
-                // Rotating radar sweep sector
                 val sweepAngle = lin * 360f
                 drawArc(
                     brush = Brush.sweepGradient(
                         0f to Color.Transparent,
                         0.82f to Color.Transparent,
-                        1.0f to cA.copy(alpha = if (extras.isDark) 0.16f else 0.08f),
+                        1.0f to cA.copy(alpha = ((if (extras.isDark) 0.16f else 0.08f) * gf).coerceAtMost(0.30f)),
                         center = radarCenter,
                     ),
                     startAngle = sweepAngle,
@@ -284,33 +308,35 @@ fun DynamicAuroraBackdrop(
                 )
             }
 
-            UiStyle.CONSOLE -> {
-                val cellAlpha = if (extras.isDark) 0.10f else 0.06f
-                drawSoftOrb(cA, Offset(w * 0.5f, h * 0.46f), w * 0.82f, if (extras.isDark) 0.10f else 0.05f)
-                // Retro phosphor dot-matrix grid
+            BackdropPreset.DOT_MATRIX -> {
+                val cellAlpha = ((if (extras.isDark) 0.11f else 0.06f) * gf).coerceAtMost(0.28f)
+                drawSoftOrb(cA, Offset(w * 0.5f, h * 0.46f), w * 0.82f, ((if (extras.isDark) 0.10f else 0.05f) * gf).coerceAtMost(0.24f))
                 val dotStep = 18.dp.toPx()
-                val r = 1.25.dp.toPx()
+                val side = 2.4.dp.toPx()
                 var y = dotStep * 0.5f
                 while (y < h) {
                     var x = dotStep * 0.5f
                     while (x < w) {
-                        drawCircle(color = cA.copy(alpha = cellAlpha), radius = r, center = Offset(x, y))
+                        drawRect(color = cA.copy(alpha = cellAlpha), topLeft = Offset(x - side / 2f, y - side / 2f), size = Size(side, side))
                         x += dotStep
                     }
                     y += dotStep
                 }
-                // Slow phosphor vertical scan bar
                 val beamY = h * lin
                 val beamH = 92.dp.toPx()
                 drawRect(
                     brush = Brush.verticalGradient(
-                        colors = listOf(Color.Transparent, cA.copy(alpha = if (extras.isDark) 0.09f else 0.05f), Color.Transparent),
+                        colors = listOf(Color.Transparent, cA.copy(alpha = ((if (extras.isDark) 0.09f else 0.05f) * gf).coerceAtMost(0.22f)), Color.Transparent),
                         startY = beamY - beamH / 2f,
                         endY = beamY + beamH / 2f,
                     ),
                     topLeft = Offset(0f, beamY - beamH / 2f),
                     size = Size(w, beamH),
                 )
+            }
+
+            BackdropPreset.MINIMAL -> {
+                drawSoftOrb(cA, Offset(w * 0.5f, h * 0.18f), w * 0.9f, ((if (extras.isDark) 0.06f else 0.04f) * gf).coerceAtMost(0.14f))
             }
         }
     }
@@ -354,9 +380,10 @@ fun CrtScreenOverlay(
         label = "crtFlicker",
     )
 
-    val scanAlpha = if (extras.isDark) 0.085f else 0.042f
-    val vignetteAlpha = if (extras.isDark) 0.36f else 0.14f
-    val fringeAlpha = if (extras.isDark) 0.075f else 0.032f
+    val gf = extras.glowIntensity.factor
+    val scanAlpha = ((if (extras.isDark) 0.085f else 0.042f) * gf).coerceAtMost(0.18f)
+    val vignetteAlpha = ((if (extras.isDark) 0.36f else 0.14f) * gf).coerceAtMost(0.55f)
+    val fringeAlpha = ((if (extras.isDark) 0.075f else 0.032f) * gf).coerceAtMost(0.16f)
     val accent = cs.primary
 
     Canvas(modifier = modifier.fillMaxSize()) {
@@ -536,9 +563,9 @@ fun TelemetryStatusStrip(
         Text(
             text = lineText,
             style = MaterialTheme.typography.labelSmall.copy(
-                fontFamily = FontFamily.Monospace,
-                fontSize = 10.5.sp,
-                letterSpacing = 0.6.sp,
+                fontFamily = extras.codeFont,
+                fontSize = 11.sp,
+                letterSpacing = 0.5.sp,
                 fontWeight = FontWeight.Bold,
             ),
             color = cs.primary,
@@ -549,8 +576,8 @@ fun TelemetryStatusStrip(
         Text(
             text = if (cursorOn) " █" else "  ",
             style = MaterialTheme.typography.labelSmall.copy(
-                fontFamily = FontFamily.Monospace,
-                fontSize = 10.5.sp,
+                fontFamily = extras.codeFont,
+                fontSize = 11.sp,
             ),
             color = cs.primary,
         )
@@ -616,20 +643,102 @@ fun Modifier.heroGlassShimmer(): Modifier = composed {
     }
 }
 
-/** Subtle animated breathing glow halo behind the Vellum shield icon on Unlock/Onboarding. */
+/**
+ * Style-aware ambient artwork overlay inside cards & hero banners (zero circles outside M3 Pill!):
+ * - PILL: soft translucent Material 3 bokeh orbs
+ * - CHAMFER: diagonal cyberpunk hazard/circuit stripes
+ * - TACTICAL: precision HUD range ticks, corner crosshair `+`, and fine hairline frame
+ * - SQUARE: retro CRT horizontal phosphor scan bands & corner pixel blocks
+ */
+@Composable
+fun CardSurfacePattern(
+    modifier: Modifier = Modifier,
+    color: Color = Color.White,
+    doubleCorner: Boolean = true,
+) {
+    val shapes = LocalVaultShapes.current
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        when (shapes.preset) {
+            ShapePreset.PILL -> {
+                drawCircle(color.copy(alpha = 0.11f), radius = h * 0.68f, center = Offset(w * 0.93f, h * 0.12f))
+                if (doubleCorner) {
+                    drawCircle(color.copy(alpha = 0.06f), radius = h * 0.44f, center = Offset(w * 0.09f, h * 0.95f))
+                }
+            }
+            ShapePreset.CHAMFER -> {
+                // Crisp diagonal cyberpunk stripes at top-right corner
+                val stripeW = 8.dp.toPx()
+                val gap = 14.dp.toPx()
+                for (i in 0..3) {
+                    val sx = w - i * gap
+                    val p = Path().apply {
+                        moveTo(sx - stripeW, 0f)
+                        lineTo(sx, 0f)
+                        lineTo(sx - h * 0.48f, h * 0.56f)
+                        lineTo(sx - h * 0.48f - stripeW, h * 0.56f)
+                        close()
+                    }
+                    drawPath(p, color = color.copy(alpha = if (i == 0) 0.13f else 0.07f))
+                }
+                if (doubleCorner) {
+                    drawLine(color.copy(alpha = 0.24f), Offset(0f, h - 2.dp.toPx()), Offset(w * 0.36f, h - 2.dp.toPx()), strokeWidth = 2.dp.toPx())
+                }
+            }
+            ShapePreset.TACTICAL -> {
+                // Fine range ticks & crosshair reticle `+`
+                val tickCol = color.copy(alpha = 0.22f)
+                val xCross = w - 18.dp.toPx()
+                val yCross = 16.dp.toPx()
+                val arm = 6.dp.toPx()
+                drawLine(tickCol, Offset(xCross - arm, yCross), Offset(xCross + arm, yCross), strokeWidth = 1.2.dp.toPx())
+                drawLine(tickCol, Offset(xCross, yCross - arm), Offset(xCross, yCross + arm), strokeWidth = 1.2.dp.toPx())
+                val tickStart = w * 0.58f
+                for (i in 0..5) {
+                    val tx = tickStart + i * 10.dp.toPx()
+                    if (tx < w - 8.dp.toPx()) {
+                        drawLine(color.copy(alpha = 0.14f), Offset(tx, h - 6.dp.toPx()), Offset(tx, h - if (i % 2 == 0) 13.dp.toPx() else 9.dp.toPx()), strokeWidth = 1.dp.toPx())
+                    }
+                }
+                if (doubleCorner) {
+                    drawRect(color.copy(alpha = 0.06f), topLeft = Offset(w * 0.72f, 0f), size = Size(w * 0.28f, h))
+                }
+            }
+            else -> {
+                // Retro terminal horizontal phosphor scan bands + pixel corner blocks
+                val bandH = 4.dp.toPx()
+                var y = 6.dp.toPx()
+                while (y < h) {
+                    drawRect(color.copy(alpha = 0.045f), topLeft = Offset(0f, y), size = Size(w, bandH * 0.45f))
+                    y += 10.dp.toPx()
+                }
+                val px = 4.dp.toPx()
+                drawRect(color.copy(alpha = 0.20f), topLeft = Offset(w - px * 2.5f, px * 1.2f), size = Size(px, px))
+                drawRect(color.copy(alpha = 0.12f), topLeft = Offset(w - px * 4.0f, px * 1.2f), size = Size(px, px))
+                if (doubleCorner) {
+                    drawRect(color.copy(alpha = 0.16f), topLeft = Offset(0f, 0f), size = Size(w, 2.dp.toPx()))
+                }
+            }
+        }
+    }
+}
+
+/** Animated breathing glow halo behind the Vellum shield icon on Unlock/Onboarding (circle in M3, reticle square otherwise). */
 @Composable
 fun BreathingIconHalo(
     colorStart: Color = MaterialTheme.colorScheme.primary,
     colorEnd: Color = MaterialTheme.colorScheme.tertiary,
     modifier: Modifier = Modifier,
 ) {
+    val shapes = LocalVaultShapes.current
     val context = LocalContext.current
     val reducedMotion = remember(context) { ExpressiveMotion.isReducedMotion(context) }
     val pulse = if (!reducedMotion) {
         val transition = rememberInfiniteTransition(label = "iconHalo")
         transition.animateFloat(
-            initialValue = 0.86f,
-            targetValue = 1.16f,
+            initialValue = 0.88f,
+            targetValue = 1.12f,
             animationSpec = infiniteRepeatable(
                 animation = tween(durationMillis = 2_800, easing = LinearEasing),
                 repeatMode = RepeatMode.Reverse,
@@ -641,14 +750,39 @@ fun BreathingIconHalo(
     Canvas(modifier = modifier) {
         val sc = pulse?.value ?: 1f
         val r = (size.minDimension / 2f) * sc
-        drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(colorStart.copy(alpha = 0.34f), colorEnd.copy(alpha = 0.16f), Color.Transparent),
-                center = center,
+        if (shapes.isCircular) {
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(colorStart.copy(alpha = 0.34f), colorEnd.copy(alpha = 0.16f), Color.Transparent),
+                    center = center,
+                    radius = r,
+                ),
                 radius = r,
-            ),
-            radius = r,
-            center = center,
-        )
+                center = center,
+            )
+        } else {
+            val half = r * 0.78f
+            val l = center.x - half
+            val t = center.y - half
+            val ri = center.x + half
+            val b = center.y + half
+            val side = half * 2f
+            drawRect(
+                brush = Brush.radialGradient(
+                    colors = listOf(colorStart.copy(alpha = 0.24f), colorEnd.copy(alpha = 0.08f), Color.Transparent),
+                    center = center,
+                    radius = half * 1.35f,
+                ),
+                topLeft = Offset(l - half * 0.2f, t - half * 0.2f),
+                size = Size(side * 1.2f, side * 1.2f),
+            )
+            val cut = if (shapes.preset == ShapePreset.CHAMFER) 12.dp.toPx() else 0f
+            val frame = Path().apply {
+                moveTo(l + cut, t); lineTo(ri - cut, t); lineTo(ri, t + cut)
+                lineTo(ri, b - cut); lineTo(ri - cut, b); lineTo(l + cut, b)
+                lineTo(l, b - cut); lineTo(l, t + cut); close()
+            }
+            drawPath(frame, color = colorStart.copy(alpha = 0.48f), style = Stroke(width = 1.4.dp.toPx(), cap = StrokeCap.Square))
+        }
     }
 }

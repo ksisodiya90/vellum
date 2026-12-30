@@ -4,7 +4,6 @@ import android.content.ClipboardManager
 import android.content.Context
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -27,8 +26,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -70,19 +67,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
@@ -101,18 +94,21 @@ import dev.localvault.secure.model.CardHelpers
 import dev.localvault.secure.model.ItemGradient
 import dev.localvault.secure.model.ItemType
 import dev.localvault.secure.model.VaultItem
+import dev.localvault.secure.ui.components.CardSurfacePattern
 import dev.localvault.secure.ui.components.ClipboardCountdownPill
 import dev.localvault.secure.ui.components.MorphCopyIconButton
 import dev.localvault.secure.ui.components.ScrambleCharset
 import dev.localvault.secure.ui.components.SecureDialogWindow
+import dev.localvault.secure.ui.components.VaultProgressRing
 import dev.localvault.secure.ui.components.expressiveEntrance
 import dev.localvault.secure.ui.components.heroGlassShimmer
 import dev.localvault.secure.ui.components.rememberScrambleText
 import dev.localvault.secure.ui.components.rememberSecretFieldTransformation
 import dev.localvault.secure.ui.theme.ExpressiveMotion
 import dev.localvault.secure.ui.theme.LocalVaultExtraColors
+import dev.localvault.secure.ui.theme.LocalVaultShapes
 import dev.localvault.secure.ui.theme.specularBorder
-import dev.localvault.secure.ui.theme.swatch
+import dev.localvault.secure.ui.theme.themedSwatch
 import dev.localvault.secure.ui.theme.tintedElevation
 import kotlinx.coroutines.delay
 
@@ -137,6 +133,7 @@ fun AuthenticatorScreen(
 ) {
     val cs = MaterialTheme.colorScheme
     val extras = LocalVaultExtraColors.current
+    val shapes = LocalVaultShapes.current
     val focusManager = LocalFocusManager.current
 
     val totpItems = remember(items) {
@@ -176,18 +173,18 @@ fun AuthenticatorScreen(
             }
         }
 
-        // Search Pill
+        // Search Bar
         item(key = "totp_search") {
             val accent = extras.brandInk
             Surface(
-                shape = CircleShape,
+                shape = shapes.searchBar,
                 color = extras.cardSurface,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp)
                     .height(52.dp)
-                    .tintedElevation(if (extras.isDark) 0.dp else 4.dp, CircleShape, accent, ambientAlpha = 0.08f, spotAlpha = 0.14f)
-                    .specularBorder(CircleShape, isOnGradient = false, isDark = extras.isDark, accent = accent),
+                    .tintedElevation(if (extras.isDark) 0.dp else 4.dp, shapes.searchBar, accent, ambientAlpha = 0.08f, spotAlpha = 0.14f)
+                    .specularBorder(shapes.searchBar, isOnGradient = false, isDark = extras.isDark, accent = accent),
             ) {
                 Row(
                     modifier = Modifier.fillMaxSize().padding(start = 16.dp, end = 4.dp),
@@ -225,7 +222,7 @@ fun AuthenticatorScreen(
 
         // Compact theme-harmonized 2FA Hero Banner so live 2FA codes stay above the fold
         item(key = "totp_hero") {
-            val heroShape = RoundedCornerShape(24.dp)
+            val heroShape = shapes.card
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -236,10 +233,7 @@ fun AuthenticatorScreen(
                     .specularBorder(heroShape, isOnGradient = true)
                     .heroGlassShimmer(),
             ) {
-                Canvas(modifier = Modifier.matchParentSize()) {
-                    drawCircle(Color.White.copy(alpha = 0.10f), radius = size.height * 0.72f, center = Offset(size.width * 0.92f, size.height * 0.14f))
-                    drawCircle(Color.White.copy(alpha = 0.05f), radius = size.height * 0.46f, center = Offset(size.width * 0.08f, size.height * 0.96f))
-                }
+                CardSurfacePattern(modifier = Modifier.matchParentSize())
                 Column(
                     modifier = Modifier.padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -252,9 +246,9 @@ fun AuthenticatorScreen(
                         Box(
                             modifier = Modifier
                                 .size(44.dp)
-                                .clip(RoundedCornerShape(14.dp))
+                                .clip(shapes.tile)
                                 .background(Color.White.copy(alpha = 0.20f))
-                                .specularBorder(RoundedCornerShape(14.dp), isOnGradient = true),
+                                .specularBorder(shapes.tile, isOnGradient = true),
                             contentAlignment = Alignment.Center,
                         ) {
                             Icon(Icons.Rounded.LockClock, contentDescription = null, tint = Color.White, modifier = Modifier.size(22.dp))
@@ -266,7 +260,7 @@ fun AuthenticatorScreen(
                         Text(
                             totpItems.size.toString(),
                             color = Color.White,
-                            style = MaterialTheme.typography.headlineMedium.copy(fontFamily = FontFamily.Monospace, fontFeatureSettings = "tnum"),
+                            style = MaterialTheme.typography.headlineMedium.copy(fontFamily = extras.codeFont, fontFeatureSettings = "tnum"),
                             fontWeight = FontWeight.ExtraBold,
                         )
                     }
@@ -274,7 +268,7 @@ fun AuthenticatorScreen(
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(
                             onClick = onScanQrClick,
-                            shape = CircleShape,
+                            shape = shapes.button,
                             colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = extras.brandStart),
                             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
                             modifier = Modifier.heightIn(min = 40.dp),
@@ -286,9 +280,9 @@ fun AuthenticatorScreen(
                         Box(
                             modifier = Modifier
                                 .heightIn(min = 40.dp)
-                                .clip(CircleShape)
+                                .clip(shapes.button)
                                 .background(Color.White.copy(alpha = 0.18f))
-                                .specularBorder(CircleShape, isOnGradient = true)
+                                .specularBorder(shapes.button, isOnGradient = true)
                                 .clickable(onClick = onAddTotpClick)
                                 .padding(horizontal = 16.dp, vertical = 8.dp),
                             contentAlignment = Alignment.Center,
@@ -301,9 +295,9 @@ fun AuthenticatorScreen(
                         Box(
                             modifier = Modifier
                                 .heightIn(min = 40.dp)
-                                .clip(CircleShape)
+                                .clip(shapes.button)
                                 .background(Color.White.copy(alpha = 0.18f))
-                                .specularBorder(CircleShape, isOnGradient = true)
+                                .specularBorder(shapes.button, isOnGradient = true)
                                 .clickable(onClick = onPasteTotpFromClipboard)
                                 .padding(horizontal = 16.dp, vertical = 8.dp),
                             contentAlignment = Alignment.Center,
@@ -320,7 +314,7 @@ fun AuthenticatorScreen(
 
         if (filtered.isEmpty()) {
             item(key = "totp_empty") {
-                val emptyShape = RoundedCornerShape(24.dp)
+                val emptyShape = shapes.card
                 Surface(
                     shape = emptyShape,
                     color = extras.cardSurface,
@@ -338,9 +332,9 @@ fun AuthenticatorScreen(
                         Box(
                             modifier = Modifier
                                 .size(60.dp)
-                                .clip(RoundedCornerShape(20.dp))
+                                .clip(shapes.tile)
                                 .background(Brush.linearGradient(listOf(extras.brandStart, extras.brandEnd)))
-                                .specularBorder(RoundedCornerShape(20.dp), isOnGradient = true),
+                                .specularBorder(shapes.tile, isOnGradient = true),
                             contentAlignment = Alignment.Center,
                         ) {
                             Icon(Icons.Rounded.QrCodeScanner, contentDescription = null, tint = Color.White, modifier = Modifier.size(28.dp))
@@ -363,7 +357,7 @@ fun AuthenticatorScreen(
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Button(
                                 onClick = { if (totpItems.isEmpty()) onScanQrClick() else onSearchChange("") },
-                                shape = CircleShape,
+                                shape = shapes.button,
                             ) {
                                 if (totpItems.isEmpty()) {
                                     Icon(Icons.Rounded.QrCodeScanner, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -372,7 +366,7 @@ fun AuthenticatorScreen(
                                 Text(if (totpItems.isEmpty()) "Scan QR code" else "Clear search", fontWeight = FontWeight.Bold)
                             }
                             if (totpItems.isEmpty()) {
-                                FilledTonalButton(onClick = onAddTotpClick, shape = CircleShape) {
+                                FilledTonalButton(onClick = onAddTotpClick, shape = shapes.button) {
                                     Text("Enter key", fontWeight = FontWeight.SemiBold)
                                 }
                             }
@@ -409,8 +403,9 @@ private fun TotpAuthenticatorCard(
     onCopy: (String) -> Unit,
     onEdit: () -> Unit,
 ) {
-    val sw = gradient.swatch()
+    val sw = gradient.themedSwatch()
     val extras = LocalVaultExtraColors.current
+    val shapes = LocalVaultShapes.current
     val haptics = LocalHapticFeedback.current
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
@@ -430,7 +425,7 @@ private fun TotpAuthenticatorCard(
         ExpressiveMotion.fastEffects(),
         label = "tfaRing",
     )
-    val cardShape = RoundedCornerShape(24.dp)
+    val cardShape = shapes.card
 
     Box(
         modifier = Modifier
@@ -454,10 +449,7 @@ private fun TotpAuthenticatorCard(
                 },
             ),
     ) {
-        Canvas(modifier = Modifier.matchParentSize()) {
-            drawCircle(Color.White.copy(alpha = 0.11f), radius = size.height * 0.78f, center = Offset(size.width * 0.94f, size.height * 0.18f))
-            drawCircle(Color.White.copy(alpha = 0.06f), radius = size.height * 0.45f, center = Offset(size.width * 0.10f, size.height * 0.96f))
-        }
+        CardSurfacePattern(modifier = Modifier.matchParentSize())
         Column(
             modifier = Modifier.padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -470,7 +462,7 @@ private fun TotpAuthenticatorCard(
                 Box(
                     modifier = Modifier
                         .size(44.dp)
-                        .clip(RoundedCornerShape(15.dp))
+                        .clip(shapes.tile)
                         .background(Color.White.copy(alpha = 0.24f)),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -517,7 +509,7 @@ private fun TotpAuthenticatorCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(end = 8.dp)
-                        .clip(RoundedCornerShape(16.dp))
+                        .clip(shapes.cardCompact)
                         .background(if (urgent) Color(0xFF4F0E16).copy(alpha = 0.45f) else Color.White.copy(alpha = 0.18f))
                         .padding(start = 16.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -525,7 +517,7 @@ private fun TotpAuthenticatorCard(
                 ) {
                     Text(
                         text = displayFormatted,
-                        fontFamily = FontFamily.Monospace,
+                        fontFamily = extras.codeFont,
                         fontSize = if (config.digits == 8) 23.sp else 28.sp,
                         letterSpacing = 1.4.sp,
                         fontWeight = FontWeight.ExtraBold,
@@ -533,30 +525,21 @@ private fun TotpAuthenticatorCard(
                         style = TextStyle(fontFeatureSettings = "tnum"),
                         modifier = Modifier.weight(1f),
                     )
-                    // Animated circular countdown ring
+                    // Shape-adaptive countdown gauge (circular in M3, square/chamfered perimeter otherwise)
                     Box(modifier = Modifier.size(38.dp), contentAlignment = Alignment.Center) {
-                        Canvas(modifier = Modifier.fillMaxSize()) {
-                            drawArc(
-                                color = ringColor.copy(alpha = 0.28f),
-                                startAngle = 0f,
-                                sweepAngle = 360f,
-                                useCenter = false,
-                                style = Stroke(width = 3.dp.toPx()),
-                            )
-                            drawArc(
-                                color = ringColor,
-                                startAngle = -90f,
-                                sweepAngle = 360f * fraction,
-                                useCenter = false,
-                                style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round),
-                            )
-                        }
+                        VaultProgressRing(
+                            fraction = fraction,
+                            activeColor = ringColor,
+                            trackColor = ringColor.copy(alpha = 0.28f),
+                            strokeWidth = 3.dp,
+                            modifier = Modifier.fillMaxSize(),
+                        )
                         Text(
                             text = totp.remainingSec.toString(),
                             color = ringColor,
                             fontSize = 11.5.sp,
                             fontWeight = FontWeight.ExtraBold,
-                            fontFamily = FontFamily.Monospace,
+                            fontFamily = extras.codeFont,
                             style = TextStyle(fontFeatureSettings = "tnum"),
                         )
                     }
@@ -567,7 +550,7 @@ private fun TotpAuthenticatorCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(end = 8.dp)
-                        .clip(RoundedCornerShape(14.dp))
+                        .clip(shapes.cardCompact)
                         .background(Color.White.copy(alpha = 0.20f))
                         .padding(horizontal = 14.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -594,6 +577,8 @@ fun AddTotpDialog(
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
+    val extras = LocalVaultExtraColors.current
+    val shapes = LocalVaultShapes.current
     var site by remember(initialSite) { mutableStateOf(initialSite) }
     var account by remember(initialAccount) { mutableStateOf(initialAccount) }
     var secret by remember(initialSecret) { mutableStateOf(initialSecret) }
@@ -640,6 +625,7 @@ fun AddTotpDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        shape = shapes.dialog,
         properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
         icon = {
             SecureDialogWindow(blockScreenshots, forceSecure = true)
@@ -662,7 +648,7 @@ fun AddTotpDialog(
                 ) {
                     FilledTonalButton(
                         onClick = onRequestScanQr,
-                        shape = CircleShape,
+                        shape = shapes.button,
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                         modifier = Modifier.weight(1f).heightIn(min = 44.dp),
                     ) {
@@ -672,7 +658,7 @@ fun AddTotpDialog(
                     }
                     OutlinedButton(
                         onClick = ::applySmartPaste,
-                        shape = CircleShape,
+                        shape = shapes.button,
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                         modifier = Modifier.weight(1f).heightIn(min = 44.dp),
                     ) {
@@ -687,7 +673,7 @@ fun AddTotpDialog(
                     label = { Text("Service / issuer") },
                     placeholder = { Text("e.g. Email, Cloud, Banking") },
                     singleLine = true,
-                    shape = RoundedCornerShape(16.dp),
+                    shape = shapes.input,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 OutlinedTextField(
@@ -695,7 +681,7 @@ fun AddTotpDialog(
                     onValueChange = { account = it },
                     label = { Text("Account / email (optional)") },
                     singleLine = true,
-                    shape = RoundedCornerShape(16.dp),
+                    shape = shapes.input,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 OutlinedTextField(
@@ -725,7 +711,7 @@ fun AddTotpDialog(
                             )
                         }
                     },
-                    shape = RoundedCornerShape(16.dp),
+                    shape = shapes.input,
                     modifier = Modifier.fillMaxWidth(),
                 )
 
@@ -736,7 +722,7 @@ fun AddTotpDialog(
                         else -> ""
                     }
                     Surface(
-                        shape = RoundedCornerShape(14.dp),
+                        shape = shapes.cardCompact,
                         color = MaterialTheme.colorScheme.primaryContainer,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
@@ -755,7 +741,7 @@ fun AddTotpDialog(
                             }
                             Text(
                                 TotpGenerator.formatCode(previewCode.code),
-                                fontFamily = FontFamily.Monospace,
+                                fontFamily = extras.codeFont,
                                 fontWeight = FontWeight.ExtraBold,
                                 fontSize = 20.sp,
                                 color = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -765,7 +751,7 @@ fun AddTotpDialog(
                 }
 
                 if (!localError.isNullOrBlank()) {
-                    Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.errorContainer, modifier = Modifier.fillMaxWidth()) {
+                    Surface(shape = shapes.cardCompact, color = MaterialTheme.colorScheme.errorContainer, modifier = Modifier.fillMaxWidth()) {
                         Text(localError!!, color = MaterialTheme.colorScheme.onErrorContainer, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(10.dp))
                     }
                 }
@@ -773,7 +759,7 @@ fun AddTotpDialog(
         },
         confirmButton = {
             Button(
-                shape = CircleShape,
+                shape = shapes.button,
                 onClick = {
                     val cleanSite = site.trim().ifBlank { parsed?.issuer.orEmpty() }
                     if (cleanSite.isBlank()) {

@@ -168,6 +168,7 @@ import dev.localvault.secure.ui.screens.UnlockVaultScreen
 import dev.localvault.secure.ui.screens.readClipboardText
 import dev.localvault.secure.ui.theme.ExpressiveMotion
 import dev.localvault.secure.ui.theme.LocalVaultExtraColors
+import dev.localvault.secure.ui.theme.LocalVaultShapes
 import dev.localvault.secure.ui.theme.SecureVaultTheme
 import dev.localvault.secure.ui.theme.specularBorder
 import dev.localvault.secure.ui.theme.tintedElevation
@@ -517,6 +518,12 @@ fun SecureVaultApp(
         uiStyle = ui.prefs.uiStyle,
         uiDensity = ui.prefs.uiDensity,
         crtMode = ui.prefs.crtMode,
+        shapePreset = ui.prefs.shapePreset,
+        fontPreset = ui.prefs.fontPreset,
+        borderPreset = ui.prefs.borderPreset,
+        backdropPreset = ui.prefs.backdropPreset,
+        cardColorMode = ui.prefs.cardColorMode,
+        glowIntensity = ui.prefs.glowIntensity,
     ) {
         val cs = MaterialTheme.colorScheme
 
@@ -775,6 +782,12 @@ fun SecureVaultApp(
                                                 onDynamicColorChange = { d -> vm.updatePrefs { it.copy(dynamicColor = d) } },
                                                 onUiStyleChange = { s -> vm.updatePrefs { it.copy(uiStyle = s) } },
                                                 onUiDensityChange = { d -> vm.updatePrefs { it.copy(uiDensity = d) } },
+                                                onShapePresetChange = { sp -> vm.updatePrefs { it.copy(shapePreset = sp) } },
+                                                onFontPresetChange = { fp -> vm.updatePrefs { it.copy(fontPreset = fp) } },
+                                                onBorderPresetChange = { bp -> vm.updatePrefs { it.copy(borderPreset = bp) } },
+                                                onBackdropPresetChange = { bp -> vm.updatePrefs { it.copy(backdropPreset = bp) } },
+                                                onCardColorModeChange = { cm -> vm.updatePrefs { it.copy(cardColorMode = cm) } },
+                                                onGlowIntensityChange = { gi -> vm.updatePrefs { it.copy(glowIntensity = gi) } },
                                                 onToggleCrtMode = { c -> vm.updatePrefs { it.copy(crtMode = c) } },
                                                 onToggleCrtBootAnim = { b ->
                                                     vm.updatePrefs { it.copy(crtBootAnim = b) }
@@ -794,6 +807,12 @@ fun SecureVaultApp(
                                                             crtMode = crt,
                                                             crtBootAnim = boot,
                                                             showTelemetryStrip = strip,
+                                                            shapePreset = dev.localvault.secure.model.ShapePreset.AUTO,
+                                                            fontPreset = dev.localvault.secure.model.FontPreset.AUTO,
+                                                            borderPreset = dev.localvault.secure.model.BorderPreset.AUTO,
+                                                            backdropPreset = dev.localvault.secure.model.BackdropPreset.AUTO,
+                                                            cardColorMode = dev.localvault.secure.model.CardColorMode.AUTO,
+                                                            glowIntensity = dev.localvault.secure.model.GlowIntensity.BALANCED,
                                                         )
                                                     }
                                                     if (boot) {
@@ -1248,8 +1267,10 @@ fun SecureVaultApp(
                     }
 
                     if (offerBioAfterCreate) {
+                        val dlgShapes = LocalVaultShapes.current
                         AlertDialog(
                             onDismissRequest = { offerBioAfterCreate = false },
+                            shape = dlgShapes.dialog,
                             properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
                             icon = {
                                 SecureDialogWindow(ui.prefs.blockScreenshots, forceSecure = true)
@@ -1258,9 +1279,9 @@ fun SecureVaultApp(
                             title = { Text("Enable biometric unlock?") },
                             text = { Text("Bind your encrypted vault key to Android Keystore biometrics for quick 1-tap unlocks.") },
                             confirmButton = {
-                                Button(onClick = { offerBioAfterCreate = false; enrollBiometric() }, shape = CircleShape) { Text("Enable") }
+                                Button(onClick = { offerBioAfterCreate = false; enrollBiometric() }, shape = dlgShapes.button) { Text("Enable") }
                             },
-                            dismissButton = { TextButton(onClick = { offerBioAfterCreate = false }) { Text("Not now") } },
+                            dismissButton = { TextButton(onClick = { offerBioAfterCreate = false }, shape = dlgShapes.button) { Text("Not now") } },
                         )
                     }
 
@@ -1604,13 +1625,14 @@ private fun VaultTopBar(
         }
 
         // Tonal action cluster putting Backup, Security & Lock right on the top bar
+        val shapes = LocalVaultShapes.current
         Surface(
-            shape = CircleShape,
-            color = extras.cardSurface.copy(alpha = if (extras.isDark) 0.84f else 0.94f),
+            shape = shapes.panel,
+            color = extras.cardSurface.copy(alpha = if (extras.isDark) 0.88f else 0.94f),
             tonalElevation = 1.dp,
             modifier = Modifier
-                .tintedElevation(if (extras.isDark) 0.dp else 4.dp, CircleShape, cs.primary, ambientAlpha = 0.08f, spotAlpha = 0.14f)
-                .specularBorder(CircleShape, isOnGradient = false, isDark = extras.isDark, accent = cs.primary),
+                .tintedElevation(if (extras.isDark) 0.dp else 4.dp, shapes.panel, cs.primary, ambientAlpha = 0.08f, spotAlpha = 0.14f)
+                .specularBorder(shapes.panel, isOnGradient = false, isDark = extras.isDark, accent = cs.primary),
         ) {
             Row(
                 modifier = Modifier.padding(horizontal = 4.dp),
@@ -1623,7 +1645,7 @@ private fun VaultTopBar(
                                 Box(
                                     modifier = Modifier
                                         .size(8.dp)
-                                        .clip(CircleShape)
+                                        .clip(shapes.indicator)
                                         .background(extras.warning),
                                 )
                             }
@@ -1677,6 +1699,8 @@ private fun VaultSubPageTopBar(
     onLockNow: () -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
+    val extras = LocalVaultExtraColors.current
+    val shapes = LocalVaultShapes.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -1684,8 +1708,16 @@ private fun VaultSubPageTopBar(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        FilledTonalIconButton(onClick = onBack, modifier = Modifier.size(48.dp)) {
-            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+        Box(
+            modifier = Modifier
+                .size(48.dp)
+                .clip(shapes.iconButton)
+                .background(cs.secondaryContainer)
+                .specularBorder(shapes.iconButton, isOnGradient = false, isDark = extras.isDark, accent = cs.primary)
+                .clickable(role = Role.Button, onClick = onBack),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back", tint = cs.onSecondaryContainer)
         }
         Column(modifier = Modifier.weight(1f)) {
             Text(
@@ -1704,8 +1736,16 @@ private fun VaultSubPageTopBar(
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        FilledTonalIconButton(onClick = onLockNow, modifier = Modifier.size(48.dp)) {
-            Icon(Icons.Rounded.Lock, contentDescription = "Lock Vellum")
+        Box(
+            modifier = Modifier
+                .size(48.dp)
+                .clip(shapes.iconButton)
+                .background(cs.secondaryContainer)
+                .specularBorder(shapes.iconButton, isOnGradient = false, isDark = extras.isDark, accent = cs.primary)
+                .clickable(role = Role.Button, onClick = onLockNow),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(Icons.Rounded.Lock, contentDescription = "Lock Vellum", tint = cs.onSecondaryContainer)
         }
     }
 }
@@ -1718,7 +1758,7 @@ private data class ColoredFabItem(
     val onClick: () -> Unit,
 )
 
-/** Material 3 Expressive expandable floating navigation dock: active tab expands into a unified brand gradient capsule. */
+/** Theme-cohesive floating navigation dock: circular pills only in Material 3; chamfered/tactical/0dp square otherwise. */
 @Composable
 private fun FloatingNavToolbar(
     activeTab: SecureTab,
@@ -1727,13 +1767,14 @@ private fun FloatingNavToolbar(
 ) {
     val cs = MaterialTheme.colorScheme
     val extras = LocalVaultExtraColors.current
+    val shapes = LocalVaultShapes.current
     val activeAccent = extras.brandStart
     Surface(
         modifier = modifier
-            .tintedElevation(if (extras.isDark) 6.dp else 12.dp, CircleShape, activeAccent, ambientAlpha = 0.14f, spotAlpha = 0.22f)
-            .specularBorder(CircleShape, isOnGradient = false, isDark = extras.isDark, accent = if (extras.isDark) Color.White else activeAccent),
-        shape = CircleShape,
-        color = if (extras.isDark) cs.surfaceContainerHigh.copy(alpha = 0.96f) else Color.White.copy(alpha = 0.96f),
+            .tintedElevation(if (extras.isDark) 6.dp else 12.dp, shapes.panel, activeAccent, ambientAlpha = 0.14f, spotAlpha = 0.22f)
+            .specularBorder(shapes.panel, isOnGradient = false, isDark = extras.isDark, accent = if (extras.isDark) cs.primary else activeAccent),
+        shape = shapes.panel,
+        color = if (extras.isDark) cs.surfaceContainerHigh.copy(alpha = 0.96f) else extras.cardSurface.copy(alpha = 0.96f),
         tonalElevation = 2.dp,
     ) {
         Row(
@@ -1770,12 +1811,12 @@ private fun FloatingNavToolbar(
                         .height(48.dp)
                         .scale(scale)
                         .animateContentSize(ExpressiveMotion.fastSpatial())
-                        .clip(CircleShape)
+                        .clip(shapes.chip)
                         .then(
                             if (isSelected) {
                                 Modifier
                                     .background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(tabStart, tabEnd)))
-                                    .specularBorder(CircleShape, isOnGradient = true)
+                                    .specularBorder(shapes.chip, isOnGradient = true)
                             } else {
                                 Modifier.background(Color.Transparent)
                             },
@@ -1802,10 +1843,9 @@ private fun FloatingNavToolbar(
                     )
                     if (isSelected) {
                         Text(
-                            text = tab.label,
+                            text = if (extras.uppercaseLabels) tab.label.uppercase() else tab.label,
                             color = Color.White,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold,
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                             maxLines = 1,
                             softWrap = false,
                             overflow = TextOverflow.Ellipsis,
@@ -1817,13 +1857,14 @@ private fun FloatingNavToolbar(
     }
 }
 
-/** Primary detached gradient '+' FAB morphing smoothly between CircleShape and expressive squircle. */
+/** Primary detached gradient '+' FAB matching VaultShapes (round/squircle in M3, chamfered/tactical/0dp square otherwise). */
 @Composable
 private fun ExpressiveDockFab(
     expanded: Boolean,
     onToggle: () -> Unit,
 ) {
     val extras = LocalVaultExtraColors.current
+    val shapes = LocalVaultShapes.current
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val corner by animateDpAsState(
@@ -1839,7 +1880,7 @@ private fun ExpressiveDockFab(
     val rotation by animateFloatAsState(if (expanded) 45f else 0f, ExpressiveMotion.fastSpatial(), label = "dockFabRot")
     val c1 by animateColorAsState(if (expanded) extras.brandToneStart else extras.brandStart, ExpressiveMotion.fastEffects(), label = "fabC1")
     val c2 by animateColorAsState(if (expanded) extras.brandToneEnd else extras.brandEnd, ExpressiveMotion.fastEffects(), label = "fabC2")
-    val fabShape = RoundedCornerShape(corner)
+    val fabShape = if (shapes.isCircular) RoundedCornerShape(corner) else shapes.fab
 
     Box(
         modifier = Modifier
@@ -1871,12 +1912,14 @@ private fun ExpressiveDockFab(
     }
 }
 
-/** Vivid single-color gradient M3 Expressive FAB menu pill with staggered spring cascade entrance. */
+/** Theme-cohesive FAB menu button with staggered spring cascade entrance. */
 @Composable
 private fun ColoredFabMenuPill(
     item: ColoredFabItem,
     staggerDelayMs: Long,
 ) {
+    val shapes = LocalVaultShapes.current
+    val extras = LocalVaultExtraColors.current
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val pressScale by animateFloatAsState(if (pressed) 0.93f else 1f, ExpressiveMotion.fastSpatial(), label = "fmP")
@@ -1895,12 +1938,13 @@ private fun ColoredFabMenuPill(
                 scaleX = popScale.value * pressScale
                 scaleY = popScale.value * pressScale
                 alpha = popAlpha.value
-                shadowElevation = 6.dp.toPx()
-                shape = CircleShape
+                shadowElevation = if (shapes.isCircular) 6.dp.toPx() else 2.dp.toPx()
+                shape = shapes.button
                 clip = true
             }
             .heightIn(min = 52.dp)
             .background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(item.startColor, item.endColor)))
+            .specularBorder(shapes.button, isOnGradient = true)
             .clickable(
                 interactionSource = interaction,
                 indication = ripple(color = Color.White),
@@ -1915,7 +1959,12 @@ private fun ColoredFabMenuPill(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Icon(item.icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(22.dp))
-            Text(item.label, style = MaterialTheme.typography.labelLarge, color = Color.White, fontWeight = FontWeight.Bold)
+            Text(
+                if (extras.uppercaseLabels) item.label.uppercase() else item.label,
+                style = MaterialTheme.typography.labelLarge,
+                color = Color.White,
+                fontWeight = FontWeight.Bold,
+            )
         }
     }
 }
@@ -1930,6 +1979,7 @@ private fun PassphraseActionDialog(
     onDismiss: () -> Unit,
     onConfirm: (first: CharArray, second: CharArray?) -> Unit,
 ) {
+    val shapes = LocalVaultShapes.current
     var first by remember(kind) { mutableStateOf("") }
     var second by remember(kind) { mutableStateOf("") }
     var confirm by remember(kind) { mutableStateOf("") }
@@ -1975,6 +2025,7 @@ private fun PassphraseActionDialog(
 
     AlertDialog(
         onDismissRequest = { if (!busy) onDismiss() },
+        shape = shapes.dialog,
         properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
         title = {
             SecureDialogWindow(blockScreenshots, forceSecure = true)
@@ -2002,7 +2053,7 @@ private fun PassphraseActionDialog(
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false, imeAction = if (needsConfirm || kind == AuthDialogKind.CHANGE_MASTER_PASS) ImeAction.Next else ImeAction.Done),
                     keyboardActions = KeyboardActions(onDone = { if (!needsConfirm && !busy) submit() }),
                     singleLine = true,
-                    shape = RoundedCornerShape(16.dp),
+                    shape = shapes.input,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 if (kind == AuthDialogKind.ENCRYPTED_EXPORT_PASS) StrengthMeterBar(PasswordGenerator.estimateStrength(first))
@@ -2014,7 +2065,7 @@ private fun PassphraseActionDialog(
                         visualTransformation = dev.localvault.secure.ui.components.rememberSecretFieldTransformation(revealed = showPass, charset = dev.localvault.secure.ui.components.ScrambleCharset.PASSWORD, durationMs = 300, triggerKey = showPass),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false, imeAction = ImeAction.Next),
                         singleLine = true,
-                        shape = RoundedCornerShape(16.dp),
+                        shape = shapes.input,
                         modifier = Modifier.fillMaxWidth(),
                     )
                     StrengthMeterBar(PasswordGenerator.estimateStrength(second))
@@ -2029,20 +2080,20 @@ private fun PassphraseActionDialog(
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false, imeAction = ImeAction.Done),
                         keyboardActions = KeyboardActions(onDone = { if (!busy) submit() }),
                         singleLine = true,
-                        shape = RoundedCornerShape(16.dp),
+                        shape = shapes.input,
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
                 val shown = localError ?: errorMessage
                 if (!shown.isNullOrBlank()) {
-                    Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.errorContainer, modifier = Modifier.fillMaxWidth()) {
+                    Surface(shape = shapes.cardCompact, color = MaterialTheme.colorScheme.errorContainer, modifier = Modifier.fillMaxWidth()) {
                         Text(shown, color = MaterialTheme.colorScheme.onErrorContainer, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(10.dp))
                     }
                 }
             }
         },
         confirmButton = {
-            Button(enabled = !busy, shape = CircleShape, onClick = ::submit) {
+            Button(enabled = !busy, shape = shapes.button, onClick = ::submit) {
                 if (busy) {
                     CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(16.dp), color = MaterialTheme.colorScheme.onPrimary)
                     Spacer(Modifier.size(8.dp))
@@ -2052,7 +2103,7 @@ private fun PassphraseActionDialog(
                 }
             }
         },
-        dismissButton = { TextButton(enabled = !busy, onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = { TextButton(enabled = !busy, shape = shapes.button, onClick = onDismiss) { Text("Cancel") } },
     )
 }
 
@@ -2071,6 +2122,8 @@ private fun StepUpAuthDialog(
     onVerifyPassphrase: (CharArray) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val shapes = LocalVaultShapes.current
+    val extras = LocalVaultExtraColors.current
     var usePinMode by remember(hasStepUpPin) { mutableStateOf(hasStepUpPin) }
     var pinInput by remember { mutableStateOf("") }
     var passInput by remember { mutableStateOf("") }
@@ -2107,6 +2160,7 @@ private fun StepUpAuthDialog(
 
     AlertDialog(
         onDismissRequest = { if (!busy) onDismiss() },
+        shape = shapes.dialog,
         properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
         icon = {
             SecureDialogWindow(blockScreenshots, forceSecure = true)
@@ -2154,11 +2208,11 @@ private fun StepUpAuthDialog(
                             }
                         },
                         visualTransformation = PasswordVisualTransformation(),
-                        textStyle = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 18.sp, letterSpacing = 4.sp),
+                        textStyle = TextStyle(fontFamily = extras.codeFont, fontSize = 18.sp, letterSpacing = 4.sp),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword, autoCorrectEnabled = false, imeAction = ImeAction.Done),
                         keyboardActions = KeyboardActions(onDone = { if (!busy) submit() }),
                         singleLine = true,
-                        shape = RoundedCornerShape(16.dp),
+                        shape = shapes.input,
                         modifier = Modifier.fillMaxWidth(),
                     )
                 } else {
@@ -2176,7 +2230,7 @@ private fun StepUpAuthDialog(
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false, imeAction = ImeAction.Done),
                         keyboardActions = KeyboardActions(onDone = { if (!busy) submit() }),
                         singleLine = true,
-                        shape = RoundedCornerShape(16.dp),
+                        shape = shapes.input,
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
@@ -2185,7 +2239,7 @@ private fun StepUpAuthDialog(
                     OutlinedButton(
                         onClick = onTryBiometric,
                         enabled = !busy,
-                        shape = CircleShape,
+                        shape = shapes.button,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Icon(Icons.Rounded.Fingerprint, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -2196,14 +2250,14 @@ private fun StepUpAuthDialog(
 
                 val shown = localError ?: errorMessage
                 if (!shown.isNullOrBlank()) {
-                    Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.errorContainer, modifier = Modifier.fillMaxWidth()) {
+                    Surface(shape = shapes.cardCompact, color = MaterialTheme.colorScheme.errorContainer, modifier = Modifier.fillMaxWidth()) {
                         Text(shown, color = MaterialTheme.colorScheme.onErrorContainer, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(10.dp))
                     }
                 }
             }
         },
         confirmButton = {
-            Button(enabled = !busy && !(usePinMode && pinLockedOut), shape = CircleShape, onClick = ::submit) {
+            Button(enabled = !busy && !(usePinMode && pinLockedOut), shape = shapes.button, onClick = ::submit) {
                 if (busy) {
                     CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(16.dp), color = MaterialTheme.colorScheme.onPrimary)
                     Spacer(Modifier.size(8.dp))
@@ -2213,7 +2267,7 @@ private fun StepUpAuthDialog(
                 }
             }
         },
-        dismissButton = { TextButton(enabled = !busy, onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = { TextButton(enabled = !busy, shape = shapes.button, onClick = onDismiss) { Text("Cancel") } },
     )
 }
 
@@ -2227,6 +2281,8 @@ private fun SetStepUpPinDialog(
     onSavePin: (CharArray) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val shapes = LocalVaultShapes.current
+    val extras = LocalVaultExtraColors.current
     var first by remember { mutableStateOf("") }
     var confirm by remember { mutableStateOf("") }
     var localError by remember { mutableStateOf<String?>(null) }
@@ -2248,6 +2304,7 @@ private fun SetStepUpPinDialog(
 
     AlertDialog(
         onDismissRequest = { if (!busy) onDismiss() },
+        shape = shapes.dialog,
         properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
         icon = {
             SecureDialogWindow(blockScreenshots, forceSecure = true)
@@ -2267,10 +2324,10 @@ private fun SetStepUpPinDialog(
                     enabled = !busy,
                     label = { Text("New 6-digit PIN") },
                     visualTransformation = PasswordVisualTransformation(),
-                    textStyle = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 18.sp, letterSpacing = 4.sp),
+                    textStyle = TextStyle(fontFamily = extras.codeFont, fontSize = 18.sp, letterSpacing = 4.sp),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword, autoCorrectEnabled = false, imeAction = ImeAction.Next),
                     singleLine = true,
-                    shape = RoundedCornerShape(16.dp),
+                    shape = shapes.input,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 OutlinedTextField(
@@ -2280,23 +2337,23 @@ private fun SetStepUpPinDialog(
                     label = { Text("Confirm 6-digit PIN") },
                     isError = confirm.isNotEmpty() && confirm != first,
                     visualTransformation = PasswordVisualTransformation(),
-                    textStyle = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 18.sp, letterSpacing = 4.sp),
+                    textStyle = TextStyle(fontFamily = extras.codeFont, fontSize = 18.sp, letterSpacing = 4.sp),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword, autoCorrectEnabled = false, imeAction = ImeAction.Done),
                     keyboardActions = KeyboardActions(onDone = { if (!busy) submit() }),
                     singleLine = true,
-                    shape = RoundedCornerShape(16.dp),
+                    shape = shapes.input,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 val shown = localError ?: errorMessage
                 if (!shown.isNullOrBlank()) {
-                    Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.errorContainer, modifier = Modifier.fillMaxWidth()) {
+                    Surface(shape = shapes.cardCompact, color = MaterialTheme.colorScheme.errorContainer, modifier = Modifier.fillMaxWidth()) {
                         Text(shown, color = MaterialTheme.colorScheme.onErrorContainer, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(10.dp))
                     }
                 }
             }
         },
         confirmButton = {
-            Button(enabled = !busy, shape = CircleShape, onClick = ::submit) {
+            Button(enabled = !busy, shape = shapes.button, onClick = ::submit) {
                 if (busy) {
                     CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(16.dp), color = MaterialTheme.colorScheme.onPrimary)
                     Spacer(Modifier.size(8.dp))
@@ -2306,7 +2363,7 @@ private fun SetStepUpPinDialog(
                 }
             }
         },
-        dismissButton = { TextButton(enabled = !busy, onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = { TextButton(enabled = !busy, shape = shapes.button, onClick = onDismiss) { Text("Cancel") } },
     )
 }
 

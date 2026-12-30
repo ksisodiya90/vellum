@@ -8,6 +8,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.border
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.CutCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
@@ -30,6 +31,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -38,23 +40,71 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.DeviceFontFamilyName
+import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
+import dev.localvault.secure.model.BackdropPreset
+import dev.localvault.secure.model.BorderPreset
+import dev.localvault.secure.model.CardColorMode
+import dev.localvault.secure.model.FontPreset
+import dev.localvault.secure.model.GlowIntensity
 import dev.localvault.secure.model.ItemGradient
 import dev.localvault.secure.model.SeedPalette
+import dev.localvault.secure.model.ShapePreset
 import dev.localvault.secure.model.ThemeMode
 import dev.localvault.secure.model.UiDensity
 import dev.localvault.secure.model.UiStyle
+
+/* ---------- Cohesive Token Resolution Helpers ---------- */
+
+fun resolveShapePreset(preset: ShapePreset, uiStyle: UiStyle): ShapePreset =
+    if (preset != ShapePreset.AUTO) preset else when (uiStyle) {
+        UiStyle.EXPRESSIVE -> ShapePreset.PILL
+        UiStyle.CYBER -> ShapePreset.CHAMFER
+        UiStyle.HUD -> ShapePreset.TACTICAL
+        UiStyle.CONSOLE -> ShapePreset.SQUARE
+    }
+
+fun resolveFontPreset(preset: FontPreset, uiStyle: UiStyle): FontPreset =
+    if (preset != FontPreset.AUTO) preset else when (uiStyle) {
+        UiStyle.EXPRESSIVE -> FontPreset.SANS
+        UiStyle.CYBER -> FontPreset.CONDENSED
+        UiStyle.HUD -> FontPreset.TECH_MONO
+        UiStyle.CONSOLE -> FontPreset.MONO
+    }
+
+fun resolveBorderPreset(preset: BorderPreset, uiStyle: UiStyle): BorderPreset =
+    if (preset != BorderPreset.AUTO) preset else when (uiStyle) {
+        UiStyle.EXPRESSIVE -> BorderPreset.SPECULAR
+        UiStyle.CYBER -> BorderPreset.NEON
+        UiStyle.HUD -> BorderPreset.RETICLE
+        UiStyle.CONSOLE -> BorderPreset.TERMINAL
+    }
+
+fun resolveBackdropPreset(preset: BackdropPreset, uiStyle: UiStyle): BackdropPreset =
+    if (preset != BackdropPreset.AUTO) preset else when (uiStyle) {
+        UiStyle.EXPRESSIVE -> BackdropPreset.AURORA
+        UiStyle.CYBER -> BackdropPreset.CYBER_GRID
+        UiStyle.HUD -> BackdropPreset.RADAR
+        UiStyle.CONSOLE -> BackdropPreset.DOT_MATRIX
+    }
+
+fun resolveUseThemeSyncedCards(mode: CardColorMode, uiStyle: UiStyle): Boolean = when (mode) {
+    CardColorMode.AUTO -> uiStyle != UiStyle.EXPRESSIVE
+    CardColorMode.VIBRANT -> false
+    CardColorMode.THEME_SYNC -> true
+}
 
 /**
  * Guarantees white ink achieves >= 4.5:1 contrast ratio on any gradient stop,
  * including light pastel tones generated in dark mode or Material You dynamic schemes.
  */
-private fun ensureWhiteContrast(color: Color, targetMaxLum: Float = 0.175f): Color {
+internal fun ensureWhiteContrast(color: Color, targetMaxLum: Float = 0.175f): Color {
     var c = color
     var step = 0
     while (c.luminance() > targetMaxLum && step < 12) {
@@ -63,6 +113,181 @@ private fun ensureWhiteContrast(color: Color, targetMaxLum: Float = 0.175f): Col
     }
     return c
 }
+
+private fun ensureDarkInkContrast(color: Color, targetMinLum: Float = 0.78f): Color {
+    var c = color
+    var step = 0
+    while (c.luminance() < targetMinLum && step < 12) {
+        c = lerp(c, Color.White, 0.18f)
+        step++
+    }
+    return c
+}
+
+/**
+ * Single source of truth for EVERY corner shape across the app.
+ * Only `ShapePreset.PILL` (Material 3) uses circular pills, round buttons, and round dots.
+ */
+@Immutable
+data class VaultShapes(
+    val preset: ShapePreset,
+    val isCircular: Boolean,
+    val card: Shape,
+    val cardCompact: Shape,
+    val panel: Shape,
+    val sheet: Shape,
+    val dialog: Shape,
+    val input: Shape,
+    val searchBar: Shape,
+    val button: Shape,
+    val iconButton: Shape,
+    val fab: Shape,
+    val chip: Shape,
+    val badge: Shape,
+    val tile: Shape,
+    val tileSmall: Shape,
+    val indicator: Shape,
+) {
+    fun groupedRow(index: Int, count: Int): Shape = when (preset) {
+        ShapePreset.PILL -> {
+            val top = if (index == 0) 20.dp else 4.dp
+            val bottom = if (index == count - 1) 20.dp else 4.dp
+            RoundedCornerShape(topStart = top, topEnd = top, bottomEnd = bottom, bottomStart = bottom)
+        }
+        ShapePreset.CHAMFER -> {
+            val top = if (index == 0) 12.dp else 2.dp
+            val bottom = if (index == count - 1) 12.dp else 2.dp
+            CutCornerShape(topStart = top, topEnd = if (index == 0) 2.dp else 0.dp, bottomEnd = bottom, bottomStart = if (index == count - 1) 2.dp else 0.dp)
+        }
+        ShapePreset.TACTICAL -> {
+            val top = if (index == 0) 4.dp else 0.dp
+            val bottom = if (index == count - 1) 4.dp else 0.dp
+            CutCornerShape(topStart = top, topEnd = top, bottomEnd = bottom, bottomStart = bottom)
+        }
+        else -> RectangleShape
+    }
+
+    fun segmentedOption(index: Int, lastIndex: Int, isSelected: Boolean, pressed: Boolean): Shape = when (preset) {
+        ShapePreset.PILL -> {
+            val startR = when {
+                pressed -> 12.dp
+                isSelected || index == 0 -> 24.dp
+                else -> 8.dp
+            }
+            val endR = when {
+                pressed -> 12.dp
+                isSelected || index == lastIndex -> 24.dp
+                else -> 8.dp
+            }
+            RoundedCornerShape(topStart = startR, bottomStart = startR, topEnd = endR, bottomEnd = endR)
+        }
+        ShapePreset.CHAMFER -> {
+            val leadCut = if (index == 0 || isSelected) 9.dp else 0.dp
+            val tailCut = if (index == lastIndex || isSelected) 9.dp else 0.dp
+            CutCornerShape(topStart = leadCut, bottomStart = 2.dp, topEnd = 2.dp, bottomEnd = tailCut)
+        }
+        ShapePreset.TACTICAL -> CutCornerShape(if (index == 0 || index == lastIndex) 3.dp else 0.dp)
+        else -> RectangleShape
+    }
+
+    fun morphShape(activeOrPressed: Boolean, defaultRadius: Dp = 24.dp, activeRadius: Dp = 12.dp): Shape = when (preset) {
+        ShapePreset.PILL -> RoundedCornerShape(if (activeOrPressed) activeRadius else defaultRadius)
+        ShapePreset.CHAMFER -> if (activeOrPressed) CutCornerShape(5.dp) else CutCornerShape(topStart = 8.dp, topEnd = 2.dp, bottomEnd = 8.dp, bottomStart = 2.dp)
+        ShapePreset.TACTICAL -> CutCornerShape(if (activeOrPressed) 1.dp else 3.dp)
+        else -> RectangleShape
+    }
+
+    fun canvasCornerDp(pillDefault: Dp = 10.dp): Dp = when (preset) {
+        ShapePreset.PILL -> pillDefault
+        ShapePreset.CHAMFER -> (pillDefault * 0.4f).coerceAtMost(4.dp)
+        ShapePreset.TACTICAL -> 1.dp
+        else -> 0.dp
+    }
+}
+
+private fun vaultShapesFor(preset: ShapePreset): VaultShapes = when (preset) {
+    ShapePreset.CHAMFER -> VaultShapes(
+        preset = ShapePreset.CHAMFER,
+        isCircular = false,
+        card = CutCornerShape(topStart = 14.dp, topEnd = 2.dp, bottomEnd = 14.dp, bottomStart = 2.dp),
+        cardCompact = CutCornerShape(topStart = 10.dp, topEnd = 2.dp, bottomEnd = 10.dp, bottomStart = 2.dp),
+        panel = CutCornerShape(topStart = 12.dp, topEnd = 2.dp, bottomEnd = 12.dp, bottomStart = 2.dp),
+        sheet = CutCornerShape(topStart = 18.dp, topEnd = 18.dp),
+        dialog = CutCornerShape(topStart = 16.dp, topEnd = 4.dp, bottomEnd = 16.dp, bottomStart = 4.dp),
+        input = CutCornerShape(topStart = 9.dp, topEnd = 2.dp, bottomEnd = 9.dp, bottomStart = 2.dp),
+        searchBar = CutCornerShape(topStart = 11.dp, topEnd = 2.dp, bottomEnd = 11.dp, bottomStart = 2.dp),
+        button = CutCornerShape(topStart = 10.dp, topEnd = 2.dp, bottomEnd = 10.dp, bottomStart = 2.dp),
+        iconButton = CutCornerShape(topStart = 7.dp, topEnd = 2.dp, bottomEnd = 7.dp, bottomStart = 2.dp),
+        fab = CutCornerShape(12.dp),
+        chip = CutCornerShape(topStart = 7.dp, topEnd = 2.dp, bottomEnd = 7.dp, bottomStart = 2.dp),
+        badge = CutCornerShape(topStart = 5.dp, topEnd = 1.dp, bottomEnd = 5.dp, bottomStart = 1.dp),
+        tile = CutCornerShape(topStart = 9.dp, topEnd = 2.dp, bottomEnd = 9.dp, bottomStart = 2.dp),
+        tileSmall = CutCornerShape(topStart = 6.dp, topEnd = 1.dp, bottomEnd = 6.dp, bottomStart = 1.dp),
+        indicator = CutCornerShape(2.dp),
+    )
+    ShapePreset.TACTICAL -> VaultShapes(
+        preset = ShapePreset.TACTICAL,
+        isCircular = false,
+        card = CutCornerShape(4.dp),
+        cardCompact = CutCornerShape(3.dp),
+        panel = CutCornerShape(4.dp),
+        sheet = CutCornerShape(topStart = 8.dp, topEnd = 8.dp),
+        dialog = CutCornerShape(5.dp),
+        input = CutCornerShape(3.dp),
+        searchBar = CutCornerShape(3.dp),
+        button = CutCornerShape(3.dp),
+        iconButton = CutCornerShape(2.dp),
+        fab = CutCornerShape(6.dp),
+        chip = CutCornerShape(2.dp),
+        badge = CutCornerShape(2.dp),
+        tile = CutCornerShape(3.dp),
+        tileSmall = CutCornerShape(2.dp),
+        indicator = RectangleShape,
+    )
+    ShapePreset.SQUARE -> VaultShapes(
+        preset = ShapePreset.SQUARE,
+        isCircular = false,
+        card = RectangleShape,
+        cardCompact = RectangleShape,
+        panel = RectangleShape,
+        sheet = RectangleShape,
+        dialog = RectangleShape,
+        input = RectangleShape,
+        searchBar = RectangleShape,
+        button = RectangleShape,
+        iconButton = RectangleShape,
+        fab = RectangleShape,
+        chip = RectangleShape,
+        badge = RectangleShape,
+        tile = RectangleShape,
+        tileSmall = RectangleShape,
+        indicator = RectangleShape,
+    )
+    else -> VaultShapes(
+        preset = ShapePreset.PILL,
+        isCircular = true,
+        card = RoundedCornerShape(24.dp),
+        cardCompact = RoundedCornerShape(20.dp),
+        panel = CircleShape,
+        sheet = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        dialog = RoundedCornerShape(28.dp),
+        input = RoundedCornerShape(16.dp),
+        searchBar = CircleShape,
+        button = CircleShape,
+        iconButton = CircleShape,
+        fab = CircleShape,
+        chip = CircleShape,
+        badge = CircleShape,
+        tile = RoundedCornerShape(14.dp),
+        tileSmall = RoundedCornerShape(10.dp),
+        indicator = CircleShape,
+    )
+}
+
+private val DefaultPillShapes = vaultShapesFor(ShapePreset.PILL)
+
+val LocalVaultShapes = staticCompositionLocalOf { DefaultPillShapes }
+val LocalVaultCodeFont = staticCompositionLocalOf<FontFamily> { FontFamily.Monospace }
 
 @Immutable
 data class VaultExtraColors(
@@ -95,11 +320,19 @@ data class VaultExtraColors(
     val revealProgress: Color,
     val starGold: Color,
     val isDark: Boolean,
-    // Visual style skin & retro FX tokens
+    // Resolved visual style skin & interchangeable theme tokens
     val uiStyle: UiStyle = UiStyle.EXPRESSIVE,
     val uiDensity: UiDensity = UiDensity.COMFORTABLE,
     val crtMode: Boolean = false,
     val neonGlow: Color = Color(0xFF0E7C99),
+    val shapePreset: ShapePreset = ShapePreset.PILL,
+    val fontPreset: FontPreset = FontPreset.SANS,
+    val borderPreset: BorderPreset = BorderPreset.SPECULAR,
+    val backdropPreset: BackdropPreset = BackdropPreset.AURORA,
+    val useThemeSyncedCards: Boolean = false,
+    val glowIntensity: GlowIntensity = GlowIntensity.BALANCED,
+    val codeFont: FontFamily = FontFamily.Monospace,
+    val uppercaseLabels: Boolean = false,
 )
 
 val LocalVaultExtraColors = staticCompositionLocalOf {
@@ -131,10 +364,6 @@ val LocalVaultExtraColors = staticCompositionLocalOf {
         revealProgress = Color(0xFF0A6048),
         starGold = Color(0xFFFFD54F),
         isDark = false,
-        uiStyle = UiStyle.EXPRESSIVE,
-        uiDensity = UiDensity.COMFORTABLE,
-        crtMode = false,
-        neonGlow = Color(0xFF0E7C99),
     )
 }
 
@@ -151,7 +380,7 @@ object VaultSpacing {
 
 /**
  * Hue-tinted soft shadow matching a card or brand color rather than muddy default black/gray.
- * Uses ambientColor/spotColor on Android 9+ (API 28) and falls back cleanly on older devices.
+ * Flattens cleanly in flat Terminal/Square modes to stay faithful to retro hardware UIs.
  */
 fun Modifier.tintedElevation(
     elevation: Dp,
@@ -159,26 +388,35 @@ fun Modifier.tintedElevation(
     tint: Color,
     ambientAlpha: Float = 0.20f,
     spotAlpha: Float = 0.28f,
-): Modifier = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && elevation > 0.dp) {
-    this.shadow(
-        elevation = elevation,
-        shape = shape,
-        clip = false,
-        ambientColor = tint.copy(alpha = ambientAlpha),
-        spotColor = tint.copy(alpha = spotAlpha),
-    )
-} else if (elevation > 0.dp) {
-    this.shadow(elevation = elevation, shape = shape, clip = false)
-} else {
-    this
+): Modifier = composed {
+    val extras = LocalVaultExtraColors.current
+    val effElevation = when (extras.borderPreset) {
+        BorderPreset.TERMINAL, BorderPreset.RETICLE -> if (extras.isDark) 0.dp else (elevation * 0.35f)
+        BorderPreset.NEON -> elevation * (0.75f * extras.glowIntensity.factor)
+        else -> elevation
+    }
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && effElevation > 0.dp) {
+        this.shadow(
+            elevation = effElevation,
+            shape = shape,
+            clip = false,
+            ambientColor = tint.copy(alpha = (ambientAlpha * extras.glowIntensity.factor).coerceAtMost(0.55f)),
+            spotColor = tint.copy(alpha = (spotAlpha * extras.glowIntensity.factor).coerceAtMost(0.65f)),
+        )
+    } else if (effElevation > 0.dp) {
+        this.shadow(elevation = effElevation, shape = shape, clip = false)
+    } else {
+        this
+    }
 }
 
 /**
- * Style-aware frame border:
- * - EXPRESSIVE: crisp 1dp specular hairline highlight
- * - CYBER: luminous neon dual-tone gradient rim
- * - HUD: fine frame + 4 precision corner reticle target brackets
- * - CONSOLE: sharp phosphor terminal frame border
+ * Border-preset-aware frame modifier (independent of palette & shape so users can mix and match):
+ * - SPECULAR: crisp 1dp specular hairline highlight
+ * - NEON: luminous dual-tone gradient rim scaled by glowIntensity
+ * - RETICLE: fine frame + 4 precision corner target brackets ⌜⌝⌞⌟
+ * - TERMINAL: sharp phosphor frame + thick 2dp top rule
+ * - NONE: clean flat borderless surface
  */
 fun Modifier.specularBorder(
     shape: Shape,
@@ -188,52 +426,52 @@ fun Modifier.specularBorder(
 ): Modifier = composed {
     val extras = LocalVaultExtraColors.current
     val cs = MaterialTheme.colorScheme
-    when (extras.uiStyle) {
-        UiStyle.EXPRESSIVE -> if (isOnGradient) {
+    val gf = extras.glowIntensity.factor
+    when (extras.borderPreset) {
+        BorderPreset.NONE -> this
+
+        BorderPreset.AUTO, BorderPreset.SPECULAR -> if (isOnGradient) {
             this.border(
                 width = 1.dp,
                 brush = Brush.verticalGradient(
-                    listOf(Color.White.copy(alpha = 0.26f), Color.White.copy(alpha = 0.05f)),
+                    listOf(Color.White.copy(alpha = (0.26f * gf).coerceAtMost(0.55f)), Color.White.copy(alpha = 0.05f)),
                 ),
                 shape = shape,
             )
         } else {
             this.border(
                 width = 1.dp,
-                color = accent.copy(alpha = if (isDark) 0.14f else 0.10f),
+                color = accent.copy(alpha = ((if (isDark) 0.14f else 0.10f) * gf).coerceAtMost(0.32f)),
                 shape = shape,
             )
         }
 
-        UiStyle.CYBER -> {
-            val edgeA = if (isOnGradient) Color.White.copy(alpha = 0.55f) else cs.primary.copy(alpha = if (extras.isDark) 0.65f else 0.45f)
-            val edgeB = if (isOnGradient) cs.tertiary.copy(alpha = 0.45f) else cs.tertiary.copy(alpha = if (extras.isDark) 0.55f else 0.35f)
+        BorderPreset.NEON -> {
+            val edgeA = if (isOnGradient) Color.White.copy(alpha = (0.58f * gf).coerceAtMost(0.92f)) else cs.primary.copy(alpha = ((if (extras.isDark) 0.68f else 0.48f) * gf).coerceAtMost(0.96f))
+            val edgeB = if (isOnGradient) cs.tertiary.copy(alpha = (0.52f * gf).coerceAtMost(0.90f)) else cs.tertiary.copy(alpha = ((if (extras.isDark) 0.62f else 0.38f) * gf).coerceAtMost(0.92f))
+            val borderW = (1.25f * gf.coerceIn(0.8f, 1.35f)).dp
             this.border(
-                width = 1.25.dp,
-                brush = Brush.linearGradient(listOf(edgeA, edgeB, edgeA.copy(alpha = 0.22f))),
+                width = borderW,
+                brush = Brush.linearGradient(listOf(edgeA, edgeB, edgeA.copy(alpha = 0.25f))),
                 shape = shape,
             )
         }
 
-        UiStyle.HUD -> {
-            val frameColor = if (isOnGradient) Color.White.copy(alpha = 0.28f) else cs.primary.copy(alpha = if (extras.isDark) 0.30f else 0.24f)
-            val bracketColor = if (isOnGradient) Color.White.copy(alpha = 0.90f) else cs.primary.copy(alpha = if (extras.isDark) 0.90f else 0.78f)
+        BorderPreset.RETICLE -> {
+            val frameColor = if (isOnGradient) Color.White.copy(alpha = (0.28f * gf).coerceAtMost(0.60f)) else cs.primary.copy(alpha = ((if (extras.isDark) 0.32f else 0.24f) * gf).coerceAtMost(0.65f))
+            val bracketColor = if (isOnGradient) Color.White.copy(alpha = (0.90f * gf).coerceAtMost(1f)) else cs.primary.copy(alpha = ((if (extras.isDark) 0.90f else 0.78f) * gf).coerceAtMost(1f))
             this
                 .border(width = 0.75.dp, color = frameColor, shape = shape)
                 .drawWithCache {
                     val len = 11.dp.toPx().coerceAtMost(size.minDimension * 0.28f)
-                    val strokePx = 1.75.dp.toPx()
+                    val strokePx = (1.75f * gf.coerceIn(0.85f, 1.25f)).dp.toPx()
                     val inset = strokePx * 0.5f
                     val w = size.width - inset
                     val h = size.height - inset
                     val p = Path().apply {
-                        // Top-left ⌜
                         moveTo(inset, inset + len); lineTo(inset, inset); lineTo(inset + len, inset)
-                        // Top-right ⌝
                         moveTo(w - len, inset); lineTo(w, inset); lineTo(w, inset + len)
-                        // Bottom-left ⌞
                         moveTo(inset, h - len); lineTo(inset, h); lineTo(inset + len, h)
-                        // Bottom-right ⌟
                         moveTo(w - len, h); lineTo(w, h); lineTo(w, h - len)
                     }
                     onDrawWithContent {
@@ -243,16 +481,16 @@ fun Modifier.specularBorder(
                 }
         }
 
-        UiStyle.CONSOLE -> {
-            val lineCol = if (isOnGradient) Color.White.copy(alpha = 0.42f) else cs.primary.copy(alpha = if (extras.isDark) 0.52f else 0.38f)
+        BorderPreset.TERMINAL -> {
+            val lineCol = if (isOnGradient) Color.White.copy(alpha = (0.48f * gf).coerceAtMost(0.88f)) else cs.primary.copy(alpha = ((if (extras.isDark) 0.56f else 0.42f) * gf).coerceAtMost(0.92f))
             this
                 .border(width = 1.dp, color = lineCol, shape = shape)
                 .drawWithCache {
-                    val strokePx = 2.dp.toPx()
+                    val strokePx = (2.2f * gf.coerceIn(0.8f, 1.25f)).dp.toPx()
                     onDrawWithContent {
                         drawContent()
                         drawLine(
-                            color = lineCol.copy(alpha = 0.85f),
+                            color = lineCol.copy(alpha = (0.85f * gf).coerceAtMost(1f)),
                             start = Offset(0f, strokePx * 0.5f),
                             end = Offset(size.width, strokePx * 0.5f),
                             strokeWidth = strokePx,
@@ -645,94 +883,113 @@ private val SynthwaveDark = darkColorScheme(
     inversePrimary = Color(0xFF7B1FA2),
 )
 
-private val ExpressiveShapes = Shapes(
-    extraSmall = RoundedCornerShape(4.dp),
-    small = RoundedCornerShape(8.dp),
-    medium = RoundedCornerShape(12.dp),
-    large = RoundedCornerShape(20.dp),
-    extraLarge = RoundedCornerShape(28.dp),
-)
-
-private val CyberShapes = Shapes(
-    extraSmall = CutCornerShape(2.dp),
-    small = CutCornerShape(6.dp),
-    medium = CutCornerShape(10.dp),
-    large = CutCornerShape(14.dp),
-    extraLarge = CutCornerShape(18.dp),
-)
-
-private val HudShapes = Shapes(
-    extraSmall = CutCornerShape(0.dp),
-    small = CutCornerShape(4.dp),
-    medium = CutCornerShape(6.dp),
-    large = CutCornerShape(8.dp),
-    extraLarge = CutCornerShape(12.dp),
-)
-
-private val ConsoleShapes = Shapes(
-    extraSmall = RoundedCornerShape(0.dp),
-    small = RoundedCornerShape(2.dp),
-    medium = RoundedCornerShape(2.dp),
-    large = RoundedCornerShape(4.dp),
-    extraLarge = RoundedCornerShape(4.dp),
-)
-
-private fun shapesForStyle(style: UiStyle): Shapes = when (style) {
-    UiStyle.EXPRESSIVE -> ExpressiveShapes
-    UiStyle.CYBER -> CyberShapes
-    UiStyle.HUD -> HudShapes
-    UiStyle.CONSOLE -> ConsoleShapes
+private fun materialShapesFor(vs: VaultShapes): Shapes = when (vs.preset) {
+    ShapePreset.CHAMFER -> Shapes(
+        extraSmall = CutCornerShape(2.dp),
+        small = CutCornerShape(6.dp),
+        medium = CutCornerShape(10.dp),
+        large = CutCornerShape(14.dp),
+        extraLarge = CutCornerShape(18.dp),
+    )
+    ShapePreset.TACTICAL -> Shapes(
+        extraSmall = CutCornerShape(1.dp),
+        small = CutCornerShape(2.dp),
+        medium = CutCornerShape(4.dp),
+        large = CutCornerShape(6.dp),
+        extraLarge = CutCornerShape(8.dp),
+    )
+    ShapePreset.SQUARE -> Shapes(
+        extraSmall = RoundedCornerShape(0.dp),
+        small = RoundedCornerShape(0.dp),
+        medium = RoundedCornerShape(0.dp),
+        large = RoundedCornerShape(0.dp),
+        extraLarge = RoundedCornerShape(0.dp),
+    )
+    else -> Shapes(
+        extraSmall = RoundedCornerShape(4.dp),
+        small = RoundedCornerShape(8.dp),
+        medium = RoundedCornerShape(12.dp),
+        large = RoundedCornerShape(20.dp),
+        extraLarge = RoundedCornerShape(28.dp),
+    )
 }
 
-private val ExpressiveTypography = Typography(
-    displaySmall = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.ExtraBold, fontSize = 32.sp, lineHeight = 40.sp, letterSpacing = (-0.8).sp),
-    headlineMedium = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Bold, fontSize = 24.sp, lineHeight = 32.sp, letterSpacing = (-0.4).sp),
-    headlineSmall = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.SemiBold, fontSize = 20.sp, lineHeight = 28.sp, letterSpacing = (-0.2).sp),
-    titleLarge = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.SemiBold, fontSize = 18.sp, lineHeight = 24.sp, letterSpacing = (-0.15).sp),
-    titleMedium = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, lineHeight = 22.sp, letterSpacing = (-0.05).sp),
-    titleSmall = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, lineHeight = 16.sp, letterSpacing = 0.5.sp),
-    bodyLarge = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Normal, fontSize = 16.sp, lineHeight = 24.sp),
-    bodyMedium = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Normal, fontSize = 14.sp, lineHeight = 20.sp),
-    bodySmall = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Normal, fontSize = 12.sp, lineHeight = 16.sp),
-    labelLarge = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, lineHeight = 20.sp),
-    labelMedium = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Medium, fontSize = 12.sp, lineHeight = 16.sp),
-    labelSmall = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.SemiBold, fontSize = 11.sp, lineHeight = 14.sp, letterSpacing = 0.25.sp),
+/* ---------- 0 KB Native Android Font Families (Full Weight Support via DeviceFontFamilyName) ---------- */
+
+private val CondensedFamily = FontFamily(
+    Font(DeviceFontFamilyName("sans-serif-condensed"), FontWeight.Normal),
+    Font(DeviceFontFamilyName("sans-serif-condensed"), FontWeight.Medium),
+    Font(DeviceFontFamilyName("sans-serif-condensed"), FontWeight.SemiBold),
+    Font(DeviceFontFamilyName("sans-serif-condensed"), FontWeight.Bold),
+    Font(DeviceFontFamilyName("sans-serif-condensed"), FontWeight.ExtraBold),
 )
 
-private val TechTypography = Typography(
-    displaySmall = TextStyle(fontFamily = FontFamily.Monospace, fontWeight = FontWeight.ExtraBold, fontSize = 28.sp, lineHeight = 36.sp, letterSpacing = 0.4.sp),
-    headlineMedium = TextStyle(fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, fontSize = 22.sp, lineHeight = 30.sp, letterSpacing = 0.3.sp),
-    headlineSmall = TextStyle(fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold, fontSize = 18.sp, lineHeight = 26.sp, letterSpacing = 0.3.sp),
-    titleLarge = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Bold, fontSize = 18.sp, lineHeight = 24.sp, letterSpacing = 0.2.sp),
-    titleMedium = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, lineHeight = 22.sp, letterSpacing = 0.15.sp),
-    titleSmall = TextStyle(fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, fontSize = 12.sp, lineHeight = 16.sp, letterSpacing = 1.0.sp),
-    bodyLarge = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Normal, fontSize = 15.sp, lineHeight = 23.sp),
-    bodyMedium = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Normal, fontSize = 14.sp, lineHeight = 20.sp),
-    bodySmall = TextStyle(fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Normal, fontSize = 12.sp, lineHeight = 16.sp),
-    labelLarge = TextStyle(fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, fontSize = 13.sp, lineHeight = 18.sp, letterSpacing = 0.4.sp),
-    labelMedium = TextStyle(fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Medium, fontSize = 11.5.sp, lineHeight = 16.sp, letterSpacing = 0.4.sp),
-    labelSmall = TextStyle(fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, fontSize = 11.sp, lineHeight = 14.sp, letterSpacing = 0.6.sp),
+private val LightFamily = FontFamily(
+    Font(DeviceFontFamilyName("sans-serif-light"), FontWeight.Normal),
+    Font(DeviceFontFamilyName("sans-serif-light"), FontWeight.Medium),
+    Font(DeviceFontFamilyName("sans-serif-light"), FontWeight.SemiBold),
+    Font(DeviceFontFamilyName("sans-serif-light"), FontWeight.Bold),
 )
 
-private val ConsoleTypography = Typography(
-    displaySmall = TextStyle(fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, fontSize = 26.sp, lineHeight = 34.sp, letterSpacing = 0.5.sp, fontFeatureSettings = "tnum"),
-    headlineMedium = TextStyle(fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, fontSize = 21.sp, lineHeight = 28.sp, letterSpacing = 0.4.sp, fontFeatureSettings = "tnum"),
-    headlineSmall = TextStyle(fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold, fontSize = 18.sp, lineHeight = 24.sp, letterSpacing = 0.3.sp, fontFeatureSettings = "tnum"),
-    titleLarge = TextStyle(fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, fontSize = 17.sp, lineHeight = 22.sp, letterSpacing = 0.2.sp, fontFeatureSettings = "tnum"),
-    titleMedium = TextStyle(fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, lineHeight = 20.sp, letterSpacing = 0.1.sp, fontFeatureSettings = "tnum"),
-    titleSmall = TextStyle(fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, fontSize = 12.sp, lineHeight = 16.sp, letterSpacing = 1.0.sp, fontFeatureSettings = "tnum"),
-    bodyLarge = TextStyle(fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Normal, fontSize = 14.5.sp, lineHeight = 22.sp, fontFeatureSettings = "tnum"),
-    bodyMedium = TextStyle(fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Normal, fontSize = 13.sp, lineHeight = 19.sp, fontFeatureSettings = "tnum"),
-    bodySmall = TextStyle(fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Normal, fontSize = 11.5.sp, lineHeight = 16.sp, fontFeatureSettings = "tnum"),
-    labelLarge = TextStyle(fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, fontSize = 13.sp, lineHeight = 18.sp, letterSpacing = 0.3.sp, fontFeatureSettings = "tnum"),
-    labelMedium = TextStyle(fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Medium, fontSize = 11.5.sp, lineHeight = 16.sp, letterSpacing = 0.3.sp, fontFeatureSettings = "tnum"),
-    labelSmall = TextStyle(fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, fontSize = 11.sp, lineHeight = 14.sp, letterSpacing = 0.5.sp, fontFeatureSettings = "tnum"),
-)
+private fun buildTypography(
+    displayFont: FontFamily,
+    bodyFont: FontFamily,
+    labelFont: FontFamily,
+    tnum: Boolean,
+    displayTrack: Float,
+    bodyTrack: Float,
+    labelTrack: Float,
+    sizeOffset: Float = 0f,
+): Typography {
+    val feat = if (tnum) "tnum" else null
+    return Typography(
+        displaySmall = TextStyle(fontFamily = displayFont, fontWeight = FontWeight.ExtraBold, fontSize = (31f + sizeOffset).sp, lineHeight = (38f + sizeOffset).sp, letterSpacing = displayTrack.sp, fontFeatureSettings = feat),
+        headlineMedium = TextStyle(fontFamily = displayFont, fontWeight = FontWeight.Bold, fontSize = (23f + sizeOffset).sp, lineHeight = (30f + sizeOffset).sp, letterSpacing = (displayTrack * 0.6f).sp, fontFeatureSettings = feat),
+        headlineSmall = TextStyle(fontFamily = displayFont, fontWeight = FontWeight.SemiBold, fontSize = (19f + sizeOffset).sp, lineHeight = (26f + sizeOffset).sp, letterSpacing = (displayTrack * 0.4f).sp, fontFeatureSettings = feat),
+        titleLarge = TextStyle(fontFamily = displayFont, fontWeight = FontWeight.Bold, fontSize = (18f + sizeOffset).sp, lineHeight = (24f + sizeOffset).sp, letterSpacing = (displayTrack * 0.3f).sp, fontFeatureSettings = feat),
+        titleMedium = TextStyle(fontFamily = bodyFont, fontWeight = FontWeight.SemiBold, fontSize = (15.5f + sizeOffset).sp, lineHeight = (21f + sizeOffset).sp, letterSpacing = bodyTrack.sp, fontFeatureSettings = feat),
+        titleSmall = TextStyle(fontFamily = labelFont, fontWeight = FontWeight.Bold, fontSize = (12f + sizeOffset * 0.5f).sp, lineHeight = 16.sp, letterSpacing = (labelTrack + 0.5f).sp, fontFeatureSettings = feat),
+        bodyLarge = TextStyle(fontFamily = bodyFont, fontWeight = FontWeight.Normal, fontSize = (15.5f + sizeOffset).sp, lineHeight = (23f + sizeOffset).sp, letterSpacing = bodyTrack.sp, fontFeatureSettings = feat),
+        bodyMedium = TextStyle(fontFamily = bodyFont, fontWeight = FontWeight.Normal, fontSize = (14f + sizeOffset * 0.5f).sp, lineHeight = 20.sp, letterSpacing = bodyTrack.sp, fontFeatureSettings = feat),
+        bodySmall = TextStyle(fontFamily = bodyFont, fontWeight = FontWeight.Normal, fontSize = (12f + sizeOffset * 0.3f).sp, lineHeight = 16.sp, letterSpacing = bodyTrack.sp, fontFeatureSettings = feat),
+        labelLarge = TextStyle(fontFamily = labelFont, fontWeight = FontWeight.Bold, fontSize = (13.5f + sizeOffset * 0.4f).sp, lineHeight = 18.sp, letterSpacing = labelTrack.sp, fontFeatureSettings = feat),
+        labelMedium = TextStyle(fontFamily = labelFont, fontWeight = FontWeight.Medium, fontSize = (12f + sizeOffset * 0.3f).sp, lineHeight = 16.sp, letterSpacing = labelTrack.sp, fontFeatureSettings = feat),
+        labelSmall = TextStyle(fontFamily = labelFont, fontWeight = FontWeight.Bold, fontSize = 11.sp, lineHeight = 14.sp, letterSpacing = (labelTrack + 0.25f).sp, fontFeatureSettings = feat),
+    )
+}
 
-private fun typographyForStyle(style: UiStyle): Typography = when (style) {
-    UiStyle.EXPRESSIVE -> ExpressiveTypography
-    UiStyle.CYBER, UiStyle.HUD -> TechTypography
-    UiStyle.CONSOLE -> ConsoleTypography
+private fun typographyForPreset(preset: FontPreset): Typography = when (preset) {
+    FontPreset.CONDENSED -> buildTypography(
+        displayFont = CondensedFamily, bodyFont = CondensedFamily, labelFont = CondensedFamily,
+        tnum = true, displayTrack = 0.6f, bodyTrack = 0.25f, labelTrack = 0.55f, sizeOffset = 0.4f,
+    )
+    FontPreset.TECH_MONO -> buildTypography(
+        displayFont = CondensedFamily, bodyFont = CondensedFamily, labelFont = FontFamily.Monospace,
+        tnum = true, displayTrack = 0.8f, bodyTrack = 0.2f, labelTrack = 0.45f, sizeOffset = 0.0f,
+    )
+    FontPreset.MONO -> buildTypography(
+        displayFont = FontFamily.Monospace, bodyFont = FontFamily.Monospace, labelFont = FontFamily.Monospace,
+        tnum = true, displayTrack = 0.35f, bodyTrack = 0.0f, labelTrack = 0.35f, sizeOffset = -1.2f,
+    )
+    FontPreset.SERIF -> buildTypography(
+        displayFont = FontFamily.Serif, bodyFont = FontFamily.Serif, labelFont = FontFamily.Serif,
+        tnum = true, displayTrack = -0.2f, bodyTrack = 0.05f, labelTrack = 0.2f, sizeOffset = -0.2f,
+    )
+    FontPreset.LIGHT -> buildTypography(
+        displayFont = LightFamily, bodyFont = LightFamily, labelFont = LightFamily,
+        tnum = true, displayTrack = 0.9f, bodyTrack = 0.35f, labelTrack = 0.6f, sizeOffset = 0.2f,
+    )
+    else -> buildTypography(
+        displayFont = FontFamily.SansSerif, bodyFont = FontFamily.SansSerif, labelFont = FontFamily.SansSerif,
+        tnum = false, displayTrack = -0.5f, bodyTrack = 0.0f, labelTrack = 0.2f, sizeOffset = 0.0f,
+    )
+}
+
+private fun codeFontForPreset(preset: FontPreset): FontFamily = when (preset) {
+    FontPreset.CONDENSED -> CondensedFamily
+    FontPreset.SERIF -> FontFamily.Serif
+    FontPreset.LIGHT -> LightFamily
+    FontPreset.MONO, FontPreset.TECH_MONO, FontPreset.SANS, FontPreset.AUTO -> FontFamily.Monospace
 }
 
 @Composable
@@ -743,6 +1000,12 @@ fun SecureVaultTheme(
     uiStyle: UiStyle = UiStyle.EXPRESSIVE,
     uiDensity: UiDensity = UiDensity.COMFORTABLE,
     crtMode: Boolean = false,
+    shapePreset: ShapePreset = ShapePreset.AUTO,
+    fontPreset: FontPreset = FontPreset.AUTO,
+    borderPreset: BorderPreset = BorderPreset.AUTO,
+    backdropPreset: BackdropPreset = BackdropPreset.AUTO,
+    cardColorMode: CardColorMode = CardColorMode.AUTO,
+    glowIntensity: GlowIntensity = GlowIntensity.BALANCED,
     content: @Composable () -> Unit,
 ) {
     val isDark = when (themeMode) {
@@ -754,7 +1017,6 @@ fun SecureVaultTheme(
     val context = LocalContext.current
     val view = LocalView.current
 
-    // Sync system status & navigation bar icon polarity dynamically (fixes M12!)
     if (!view.isInEditMode) {
         SideEffect {
             val window = (view.context as? Activity)?.window ?: return@SideEffect
@@ -780,7 +1042,16 @@ fun SecureVaultTheme(
         }
     }
 
-    // Derive cohesive brand gradient stops from the active scheme (including funky neon/CRT/HUD themes).
+    val resolvedShape = resolveShapePreset(shapePreset, uiStyle)
+    val resolvedFont = resolveFontPreset(fontPreset, uiStyle)
+    val resolvedBorder = resolveBorderPreset(borderPreset, uiStyle)
+    val resolvedBackdrop = resolveBackdropPreset(backdropPreset, uiStyle)
+    val syncCards = resolveUseThemeSyncedCards(cardColorMode, uiStyle)
+    val vShapes = vaultShapesFor(resolvedShape)
+    val codeFont = codeFontForPreset(resolvedFont)
+    val uppercaseLabels = uiStyle != UiStyle.EXPRESSIVE || resolvedFont == FontPreset.MONO || resolvedFont == FontPreset.TECH_MONO
+
+    // Derive cohesive brand gradient stops from the active scheme
     val bStart = if (isDark) ensureWhiteContrast(scheme.primaryContainer.let { lerp(it, scheme.primary, 0.25f) }) else ensureWhiteContrast(scheme.primary)
     val bEnd = ensureWhiteContrast(lerp(bStart, scheme.secondary, 0.35f).let { if (isDark) lerp(it, scheme.primary, 0.12f) else lerp(it, Color.White, 0.08f) }, targetMaxLum = 0.22f)
     val tStart = if (isDark) ensureWhiteContrast(lerp(scheme.secondaryContainer, scheme.secondary, 0.22f)) else ensureWhiteContrast(lerp(scheme.secondary, scheme.primary, 0.28f))
@@ -788,19 +1059,25 @@ fun SecureVaultTheme(
     val aStart = if (isDark) ensureWhiteContrast(lerp(scheme.tertiaryContainer, scheme.tertiary, 0.28f)) else ensureWhiteContrast(scheme.tertiary)
     val aEnd = ensureWhiteContrast(lerp(aStart, bStart, 0.25f), targetMaxLum = 0.22f)
 
+    // Harmonize semantic/reveal/note containers in theme-synced modes so green Matrix CRT or Amber CRT never clashes!
+    val revealBg = if (syncCards) ensureDarkInkContrast(lerp(scheme.primaryContainer, Color.White, if (isDark) 0.56f else 0.42f)) else Color(0xFFD6FBE2)
+    val revealInk = if (syncCards) ensureWhiteContrast(lerp(scheme.onPrimaryContainer, Color.Black, 0.55f), targetMaxLum = 0.07f) else Color(0xFF06391C)
+    val revealSub = if (syncCards) lerp(revealInk, scheme.primary, 0.28f) else Color(0xFF0A552A)
+    val revealProg = if (syncCards) ensureWhiteContrast(lerp(scheme.primary, Color.Black, 0.25f), targetMaxLum = 0.20f) else Color(0xFF0A6048)
+
     val extras = if (isDark) {
         VaultExtraColors(
-            cardSurface = scheme.surfaceContainer, // Clearly elevated above dark background!
+            cardSurface = scheme.surfaceContainer,
             cardSurfaceAlt = scheme.surfaceContainerHigh,
-            noteContainer = Color(0xFF283A2A),
-            onNoteContainer = Color(0xFFD0E9D1),
-            successContainer = Color(0xFF0E5124),
-            onSuccessContainer = Color(0xFFC4EED0),
-            success = Color(0xFF82D99A),
-            warning = Color(0xFFF7BC65),
-            warningContainer = Color(0xFF422C08),
-            onWarningContainer = Color(0xFFFFD88A),
-            dangerIconOnContainer = Color(0xFFFFB4AB), // >= 6:1 contrast on dark errorContainer!
+            noteContainer = if (syncCards) scheme.secondaryContainer else Color(0xFF283A2A),
+            onNoteContainer = if (syncCards) scheme.onSecondaryContainer else Color(0xFFD0E9D1),
+            successContainer = if (syncCards) scheme.primaryContainer else Color(0xFF0E5124),
+            onSuccessContainer = if (syncCards) scheme.onPrimaryContainer else Color(0xFFC4EED0),
+            success = if (syncCards) scheme.primary else Color(0xFF82D99A),
+            warning = if (syncCards) scheme.tertiary else Color(0xFFF7BC65),
+            warningContainer = if (syncCards) scheme.tertiaryContainer else Color(0xFF422C08),
+            onWarningContainer = if (syncCards) scheme.onTertiaryContainer else Color(0xFFFFD88A),
+            dangerIconOnContainer = Color(0xFFFFB4AB),
             exportDanger = Color(0xFFB3261E),
             brandStart = bStart,
             brandEnd = bEnd,
@@ -811,29 +1088,37 @@ fun SecureVaultTheme(
             brandInk = scheme.primary,
             brandSoft = scheme.primaryContainer.copy(alpha = 0.45f),
             onBrandSoft = scheme.onPrimaryContainer,
-            revealContainer = Color(0xFFD6FBE2),
-            onRevealContainer = Color(0xFF06391C),
-            onRevealSubtle = Color(0xFF0A552A),
-            revealProgress = Color(0xFF0A6048),
-            starGold = Color(0xFFFFD54F),
+            revealContainer = revealBg,
+            onRevealContainer = revealInk,
+            onRevealSubtle = revealSub,
+            revealProgress = revealProg,
+            starGold = if (syncCards) scheme.tertiary else Color(0xFFFFD54F),
             isDark = true,
             uiStyle = uiStyle,
             uiDensity = uiDensity,
             crtMode = crtMode,
             neonGlow = scheme.primary,
+            shapePreset = resolvedShape,
+            fontPreset = resolvedFont,
+            borderPreset = resolvedBorder,
+            backdropPreset = resolvedBackdrop,
+            useThemeSyncedCards = syncCards,
+            glowIntensity = glowIntensity,
+            codeFont = codeFont,
+            uppercaseLabels = uppercaseLabels,
         )
     } else {
         VaultExtraColors(
-            cardSurface = Color.White, // Crisp white elevated card on soft tonal canvas!
+            cardSurface = if (resolvedShape == ShapePreset.SQUARE) scheme.surfaceContainerLowest else Color.White,
             cardSurfaceAlt = scheme.surfaceContainerLow,
-            noteContainer = Color(0xFFDBE7D8),
-            onNoteContainer = Color(0xFF1B311B),
-            successContainer = Color(0xFFC4EED0),
-            onSuccessContainer = Color(0xFF072711),
-            success = Color(0xFF146C2E),
-            warning = Color(0xFF8C5300),
-            warningContainer = Color(0xFFFFF0C2),
-            onWarningContainer = Color(0xFF5A3700),
+            noteContainer = if (syncCards) scheme.secondaryContainer else Color(0xFFDBE7D8),
+            onNoteContainer = if (syncCards) scheme.onSecondaryContainer else Color(0xFF1B311B),
+            successContainer = if (syncCards) scheme.primaryContainer else Color(0xFFC4EED0),
+            onSuccessContainer = if (syncCards) scheme.onPrimaryContainer else Color(0xFF072711),
+            success = if (syncCards) scheme.primary else Color(0xFF146C2E),
+            warning = if (syncCards) scheme.tertiary else Color(0xFF8C5300),
+            warningContainer = if (syncCards) scheme.tertiaryContainer else Color(0xFFFFF0C2),
+            onWarningContainer = if (syncCards) scheme.onTertiaryContainer else Color(0xFF5A3700),
             dangerIconOnContainer = Color(0xFF8C1D18),
             exportDanger = Color(0xFFB3261E),
             brandStart = bStart,
@@ -845,24 +1130,36 @@ fun SecureVaultTheme(
             brandInk = scheme.primary,
             brandSoft = scheme.primaryContainer.copy(alpha = 0.55f),
             onBrandSoft = scheme.onPrimaryContainer,
-            revealContainer = Color(0xFFD6FBE2),
-            onRevealContainer = Color(0xFF06391C),
-            onRevealSubtle = Color(0xFF0A552A),
-            revealProgress = Color(0xFF0A6048),
-            starGold = Color(0xFFFFD54F),
+            revealContainer = revealBg,
+            onRevealContainer = revealInk,
+            onRevealSubtle = revealSub,
+            revealProgress = revealProg,
+            starGold = if (syncCards) scheme.tertiary else Color(0xFFFFD54F),
             isDark = false,
             uiStyle = uiStyle,
             uiDensity = uiDensity,
             crtMode = crtMode,
             neonGlow = scheme.primary,
+            shapePreset = resolvedShape,
+            fontPreset = resolvedFont,
+            borderPreset = resolvedBorder,
+            backdropPreset = resolvedBackdrop,
+            useThemeSyncedCards = syncCards,
+            glowIntensity = glowIntensity,
+            codeFont = codeFont,
+            uppercaseLabels = uppercaseLabels,
         )
     }
 
-    CompositionLocalProvider(LocalVaultExtraColors provides extras) {
+    CompositionLocalProvider(
+        LocalVaultExtraColors provides extras,
+        LocalVaultShapes provides vShapes,
+        LocalVaultCodeFont provides codeFont,
+    ) {
         MaterialTheme(
             colorScheme = scheme,
-            shapes = shapesForStyle(uiStyle),
-            typography = typographyForStyle(uiStyle),
+            shapes = materialShapesFor(vShapes),
+            typography = typographyForPreset(resolvedFont),
             content = content,
         )
     }
@@ -880,6 +1177,53 @@ data class GradientSwatch(
     val noteDarkStart: Color,
     val noteDarkEnd: Color,
 )
+
+/**
+ * Resolves an item's card gradient cohesively:
+ * - VIBRANT mode: uses the user's chosen or distinct rainbow ItemGradient swatch.
+ * - THEME_SYNC mode (default for Cyber / HUD / Console): derives distinct, high-contrast
+ *   tonal variations strictly from the active theme's primary, secondary & tertiary palette!
+ */
+@Composable
+fun ItemGradient.themedSwatch(index: Int = -1): GradientSwatch {
+    val extras = LocalVaultExtraColors.current
+    if (!extras.useThemeSyncedCards) return swatch()
+    val cs = MaterialTheme.colorScheme
+    val slot = ((if (index >= 0) index else ordinal) % 6).let { if (it < 0) it + 6 else it }
+    val (rawA, rawB, rawNoteL, rawNoteD) = when (slot) {
+        0 -> arrayOf(extras.brandStart, extras.brandEnd, cs.primaryContainer, lerp(cs.surfaceContainer, cs.primaryContainer, 0.55f))
+        1 -> arrayOf(extras.brandToneStart, extras.brandToneEnd, cs.secondaryContainer, lerp(cs.surfaceContainer, cs.secondaryContainer, 0.55f))
+        2 -> arrayOf(extras.accentStart, extras.accentEnd, cs.tertiaryContainer, lerp(cs.surfaceContainer, cs.tertiaryContainer, 0.55f))
+        3 -> arrayOf(
+            ensureWhiteContrast(lerp(extras.brandStart, extras.accentStart, 0.42f)),
+            ensureWhiteContrast(lerp(extras.brandEnd, extras.brandToneEnd, 0.48f), targetMaxLum = 0.21f),
+            lerp(cs.primaryContainer, cs.secondaryContainer, 0.5f),
+            lerp(cs.surfaceContainerHigh, cs.primaryContainer, 0.40f),
+        )
+        4 -> arrayOf(
+            ensureWhiteContrast(lerp(extras.brandToneStart, Color.Black, if (extras.isDark) 0.14f else 0.06f)),
+            ensureWhiteContrast(lerp(extras.brandStart, extras.brandToneEnd, 0.55f), targetMaxLum = 0.21f),
+            lerp(cs.secondaryContainer, cs.tertiaryContainer, 0.35f),
+            lerp(cs.surfaceContainerHigh, cs.secondaryContainer, 0.42f),
+        )
+        else -> arrayOf(
+            ensureWhiteContrast(lerp(extras.accentStart, extras.brandToneStart, 0.36f)),
+            ensureWhiteContrast(lerp(extras.accentEnd, extras.brandEnd, 0.42f), targetMaxLum = 0.21f),
+            lerp(cs.primaryContainer, cs.tertiaryContainer, 0.42f),
+            lerp(cs.surfaceContainer, cs.tertiaryContainer, 0.45f),
+        )
+    }
+    return GradientSwatch(
+        start = rawA,
+        end = rawB,
+        glow = cs.primary,
+        noteLightStart = rawNoteL,
+        noteLightEnd = lerp(rawNoteL, Color.White, 0.28f),
+        noteLightInk = cs.onPrimaryContainer,
+        noteDarkStart = rawNoteD,
+        noteDarkEnd = lerp(rawNoteD, Color.Black, 0.18f),
+    )
+}
 
 fun ItemGradient.swatch(): GradientSwatch = when (this) {
     ItemGradient.LAGOON -> GradientSwatch(

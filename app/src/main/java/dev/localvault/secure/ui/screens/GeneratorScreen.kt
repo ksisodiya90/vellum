@@ -6,7 +6,6 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -27,8 +26,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
@@ -46,7 +43,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
@@ -60,7 +56,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -68,17 +63,21 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.localvault.secure.crypto.GeneratorMode
 import dev.localvault.secure.crypto.PasswordGenerator
+import dev.localvault.secure.ui.components.CardSurfacePattern
 import dev.localvault.secure.ui.components.ExpressiveSegmentedControl
+import dev.localvault.secure.ui.components.VaultSwitch
 import dev.localvault.secure.ui.components.VibrantIconTile
 import dev.localvault.secure.ui.theme.ExpressiveMotion
 import dev.localvault.secure.ui.theme.LocalVaultExtraColors
+import dev.localvault.secure.ui.theme.LocalVaultShapes
+import dev.localvault.secure.ui.theme.specularBorder
+import dev.localvault.secure.ui.theme.tintedElevation
 import kotlin.math.roundToInt
 
 /**
@@ -132,6 +131,7 @@ fun GeneratorInlineContent(
 ) {
     val cs = MaterialTheme.colorScheme
     val extras = LocalVaultExtraColors.current
+    val shapes = LocalVaultShapes.current
     val haptics = LocalHapticFeedback.current
 
     var mode by remember { mutableStateOf(GeneratorMode.RANDOM) }
@@ -174,7 +174,7 @@ fun GeneratorInlineContent(
     val enabledPoolCount = listOf(useUpper, useLower, useDigits, useSymbols).count { it }
 
     // Smoothly morph hero gradient colors within the active theme + semantic status family!
-    val genExtras = LocalVaultExtraColors.current
+    val genExtras = extras
     val (targetG1, targetG2) = when (strength.score) {
         0 -> genExtras.exportDanger to genExtras.accentStart // Weak (semantic danger)
         1 -> genExtras.accentStart to genExtras.accentEnd // Fair / Amber warning family
@@ -201,22 +201,22 @@ fun GeneratorInlineContent(
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         // Vibrant Strength-Reactive Gradient Hero Card
+        val heroShape = shapes.card
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(28.dp))
-                .background(Brush.linearGradient(listOf(g1, g2))),
+                .tintedElevation(if (extras.isDark) 6.dp else 10.dp, heroShape, g1, ambientAlpha = 0.18f, spotAlpha = 0.28f)
+                .clip(heroShape)
+                .background(Brush.linearGradient(listOf(g1, g2)))
+                .specularBorder(heroShape, isOnGradient = true, isDark = extras.isDark),
         ) {
-                Canvas(modifier = Modifier.matchParentSize()) {
-                    drawCircle(Color.White.copy(alpha = 0.09f), radius = size.height * 0.65f, center = Offset(size.width * 0.92f, size.height * 0.12f))
-                    drawCircle(Color.White.copy(alpha = 0.06f), radius = size.height * 0.45f, center = Offset(size.width * 0.10f, size.height * 0.95f))
-                }
+                CardSurfacePattern(modifier = Modifier.matchParentSize())
                 Column(modifier = Modifier.padding(22.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    // Mood & entropy pill header
+                    // Mood & entropy badge header
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Row(
                             modifier = Modifier
-                                .clip(CircleShape)
+                                .clip(shapes.badge)
                                 .background(Color.White.copy(alpha = 0.22f))
                                 .padding(horizontal = 12.dp, vertical = 5.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -237,7 +237,7 @@ fun GeneratorInlineContent(
                         Text(
                             "~${strength.entropyBits} bits",
                             color = Color.White.copy(alpha = 0.90f),
-                            style = MaterialTheme.typography.labelMedium.copy(fontFamily = FontFamily.Monospace, fontFeatureSettings = "tnum"),
+                            style = MaterialTheme.typography.labelMedium.copy(fontFamily = extras.codeFont, fontFeatureSettings = "tnum"),
                         )
                     }
 
@@ -267,7 +267,7 @@ fun GeneratorInlineContent(
                     }
                     Text(
                         text = displayColored,
-                        fontFamily = FontFamily.Monospace,
+                        fontFamily = extras.codeFont,
                         fontSize = if (value.length > 28) 18.sp else 22.sp,
                         lineHeight = 30.sp,
                         letterSpacing = 0.8.sp,
@@ -284,15 +284,15 @@ fun GeneratorInlineContent(
                                 ExpressiveMotion.fastEffects(),
                                 label = "gb$idx",
                             )
-                            Box(modifier = Modifier.weight(1f).height(6.dp).clip(CircleShape).background(barColor))
+                            Box(modifier = Modifier.weight(1f).height(6.dp).clip(shapes.indicator).background(barColor))
                         }
                     }
 
-                    // Frosted Floating Pill Action Row
+                    // Frosted Floating Action Row
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(CircleShape)
+                            .clip(shapes.panel)
                             .background(Color.White.copy(alpha = 0.18f))
                             .padding(6.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -301,7 +301,7 @@ fun GeneratorInlineContent(
                         Box(
                             modifier = Modifier
                                 .size(44.dp)
-                                .clip(CircleShape)
+                                .clip(shapes.iconButton)
                                 .background(Color.White.copy(alpha = 0.24f))
                                 .clickable(onClick = ::regenerate),
                             contentAlignment = Alignment.Center,
@@ -315,7 +315,7 @@ fun GeneratorInlineContent(
                         }
                         Button(
                             onClick = { onCopy(value, if (mode == GeneratorMode.PIN) "PIN" else "Generated password") },
-                            shape = CircleShape,
+                            shape = shapes.button,
                             colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = g1),
                             modifier = Modifier.weight(1f).height(44.dp),
                         ) {
@@ -326,7 +326,7 @@ fun GeneratorInlineContent(
                         Box(
                             modifier = Modifier
                                 .size(44.dp)
-                                .clip(CircleShape)
+                                .clip(shapes.iconButton)
                                 .background(Color.White.copy(alpha = 0.24f))
                                 .clickable { onCreateLoginWithPassword(value) },
                             contentAlignment = Alignment.Center,
@@ -349,7 +349,15 @@ fun GeneratorInlineContent(
         )
 
         // Mode-specific Colorful Controls Card
-        Surface(shape = RoundedCornerShape(28.dp), color = extras.cardSurface, modifier = Modifier.fillMaxWidth()) {
+        val controlsShape = shapes.card
+        Surface(
+            shape = controlsShape,
+            color = extras.cardSurface,
+            modifier = Modifier
+                .fillMaxWidth()
+                .tintedElevation(if (extras.isDark) 0.dp else 4.dp, controlsShape, modeAccent, ambientAlpha = 0.05f, spotAlpha = 0.10f)
+                .specularBorder(controlsShape, isOnGradient = false, isDark = extras.isDark, accent = modeAccent),
+        ) {
             Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 when (mode) {
                     GeneratorMode.RANDOM -> {
@@ -357,7 +365,7 @@ fun GeneratorInlineContent(
                             Text("Length", style = MaterialTheme.typography.titleMedium)
                             Text(
                                 "${randLen.roundToInt()} characters",
-                                fontFamily = FontFamily.Monospace,
+                                fontFamily = extras.codeFont,
                                 fontWeight = FontWeight.Bold,
                                 color = modeAccent,
                             )
@@ -397,7 +405,7 @@ fun GeneratorInlineContent(
                     GeneratorMode.PASSPHRASE -> {
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             Text("Words", style = MaterialTheme.typography.titleMedium)
-                            Text("${wordCount.roundToInt()} words", fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, color = modeAccent)
+                            Text("${wordCount.roundToInt()} words", fontFamily = extras.codeFont, fontWeight = FontWeight.Bold, color = modeAccent)
                         }
                         Slider(
                             value = wordCount,
@@ -415,18 +423,18 @@ fun GeneratorInlineContent(
                         )
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                             Text("Capitalize words", style = MaterialTheme.typography.bodyMedium)
-                            Switch(checked = capitalizeWords, onCheckedChange = { capitalizeWords = it; value = buildValue(cap = it) })
+                            VaultSwitch(checked = capitalizeWords, onCheckedChange = { capitalizeWords = it; value = buildValue(cap = it) })
                         }
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                             Text("Include random number", style = MaterialTheme.typography.bodyMedium)
-                            Switch(checked = includeWordNumber, onCheckedChange = { includeWordNumber = it; value = buildValue(num = it) })
+                            VaultSwitch(checked = includeWordNumber, onCheckedChange = { includeWordNumber = it; value = buildValue(num = it) })
                         }
                     }
 
                     GeneratorMode.PIN -> {
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             Text("Digits", style = MaterialTheme.typography.titleMedium)
-                            Text("${pinLen.roundToInt()} digits", fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, color = modeAccent)
+                            Text("${pinLen.roundToInt()} digits", fontFamily = extras.codeFont, fontWeight = FontWeight.Bold, color = modeAccent)
                         }
                         Slider(
                             value = pinLen,
@@ -453,6 +461,7 @@ fun GeneratorInlineContent(
 @Composable
 private fun ColorfulPoolChip(label: String, selected: Boolean, accent: Color, onClick: () -> Unit) {
     val cs = MaterialTheme.colorScheme
+    val shapes = LocalVaultShapes.current
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(if (pressed) 0.92f else 1f, ExpressiveMotion.fastSpatial(), label = "pcS")
@@ -463,9 +472,9 @@ private fun ColorfulPoolChip(label: String, selected: Boolean, accent: Color, on
         modifier = Modifier
             .heightIn(min = 40.dp)
             .scale(scale)
-            .clip(CircleShape)
+            .clip(shapes.chip)
             .background(bg)
-            .border(1.dp, if (selected) accent else cs.outlineVariant.copy(alpha = 0.5f), CircleShape)
+            .border(1.dp, if (selected) accent else cs.outlineVariant.copy(alpha = 0.5f), shapes.chip)
             .clickable(interactionSource = interaction, indication = ripple(), onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,

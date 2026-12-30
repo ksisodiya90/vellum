@@ -6,12 +6,18 @@ import dev.localvault.secure.crypto.VaultCrypto
 import dev.localvault.secure.crypto.VaultEnvelope
 import dev.localvault.secure.model.AppPrefs
 import dev.localvault.secure.model.AutoLockOption
+import dev.localvault.secure.model.BackdropPreset
+import dev.localvault.secure.model.BorderPreset
+import dev.localvault.secure.model.CardColorMode
 import dev.localvault.secure.model.CardHelpers
 import dev.localvault.secure.model.ConflictMode
 import dev.localvault.secure.model.DecryptedVaultPayload
+import dev.localvault.secure.model.FontPreset
+import dev.localvault.secure.model.GlowIntensity
 import dev.localvault.secure.model.ItemType
 import dev.localvault.secure.model.MergePreview
 import dev.localvault.secure.model.SeedPalette
+import dev.localvault.secure.model.ShapePreset
 import dev.localvault.secure.model.StepUpPinConfig
 import dev.localvault.secure.model.ThemeMode
 import dev.localvault.secure.model.UiDensity
@@ -166,6 +172,12 @@ class VaultStorage(
                 crtMode = o.optBoolean("crtMode", false),
                 crtBootAnim = o.optBoolean("crtBootAnim", false),
                 showTelemetryStrip = o.optBoolean("showTelemetryStrip", false),
+                shapePreset = ShapePreset.fromKey(o.optClean("shapePreset")),
+                fontPreset = FontPreset.fromKey(o.optClean("fontPreset")),
+                borderPreset = BorderPreset.fromKey(o.optClean("borderPreset")),
+                backdropPreset = BackdropPreset.fromKey(o.optClean("backdropPreset")),
+                cardColorMode = CardColorMode.fromKey(o.optClean("cardColorMode")),
+                glowIntensity = GlowIntensity.fromKey(o.optClean("glowIntensity")),
             )
         } catch (_: Exception) {
             AppPrefs()
@@ -200,6 +212,12 @@ class VaultStorage(
         o.put("crtMode", prefs.crtMode)
         o.put("crtBootAnim", prefs.crtBootAnim)
         o.put("showTelemetryStrip", prefs.showTelemetryStrip)
+        o.put("shapePreset", prefs.shapePreset.key)
+        o.put("fontPreset", prefs.fontPreset.key)
+        o.put("borderPreset", prefs.borderPreset.key)
+        o.put("backdropPreset", prefs.backdropPreset.key)
+        o.put("cardColorMode", prefs.cardColorMode.key)
+        o.put("glowIntensity", prefs.glowIntensity.key)
         atomicWrite(prefsFile, o.toString(2))
         pruneStaleTempFiles()
     }

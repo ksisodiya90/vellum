@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountBalance
@@ -35,6 +34,7 @@ import androidx.compose.ui.unit.sp
 import dev.localvault.secure.model.CardBranding
 import dev.localvault.secure.model.CardHelpers
 import dev.localvault.secure.model.CardTier
+import dev.localvault.secure.ui.theme.LocalVaultShapes
 
 /**
  * Trademark-free frosted monogram badge for any user-typed issuer/bank name.
@@ -47,14 +47,16 @@ fun IssuerMonogramBadge(
     corner: Dp = 11.dp,
     modifier: Modifier = Modifier,
 ) {
+    val shapes = LocalVaultShapes.current
+    val badgeShape = if (shapes.isCircular) RoundedCornerShape(corner) else shapes.tileSmall
     val label = CardBranding.displayIssuerName(issuer)
     val mono = CardBranding.monogramFor(label)
     Box(
         modifier = modifier
             .size(size)
-            .clip(RoundedCornerShape(corner))
+            .clip(badgeShape)
             .background(Color.White.copy(alpha = 0.24f))
-            .border(1.dp, Color.White.copy(alpha = 0.30f), RoundedCornerShape(corner)),
+            .border(1.dp, Color.White.copy(alpha = 0.30f), badgeShape),
         contentAlignment = Alignment.Center,
     ) {
         if (mono.isNotEmpty()) {
@@ -89,6 +91,8 @@ fun CardTypeBadge(
     onLight: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
+    val shapes = LocalVaultShapes.current
+    val badgeShape = if (shapes.isCircular) RoundedCornerShape(if (compact) 7.dp else 9.dp) else shapes.badge
     val text = CardHelpers.cardBadgeLabel(cardType, digits)
     val bg = if (onLight) MaterialTheme.colorScheme.surfaceContainerHigh else Color.White.copy(alpha = 0.22f)
     val border = if (onLight) MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f) else Color.White.copy(alpha = 0.28f)
@@ -96,16 +100,16 @@ fun CardTypeBadge(
 
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(if (compact) 7.dp else 9.dp))
+            .clip(badgeShape)
             .background(bg)
-            .border(0.8.dp, border, RoundedCornerShape(if (compact) 7.dp else 9.dp))
+            .border(0.8.dp, border, badgeShape)
             .padding(horizontal = if (compact) 8.dp else 10.dp, vertical = if (compact) 3.dp else 5.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             text = text,
             color = fg,
-            fontSize = if (compact) 10.sp else 11.5.sp,
+            fontSize = if (compact) 10.5.sp else 11.5.sp,
             fontWeight = FontWeight.ExtraBold,
             letterSpacing = 0.6.sp,
             maxLines = 1,
@@ -115,13 +119,15 @@ fun CardTypeBadge(
     }
 }
 
-/** Generic metallic pill for non-proprietary card styles (`Standard`, `Gold`, `Platinum`, `Metal`, etc.). */
+/** Generic metallic badge for non-proprietary card styles (`Standard`, `Gold`, `Platinum`, `Metal`, etc.). */
 @Composable
 fun CardTierPill(
     tierKey: String,
     modifier: Modifier = Modifier,
 ) {
     val tier = CardTier.fromKey(tierKey) ?: return
+    val shapes = LocalVaultShapes.current
+    val pillShape = shapes.badge
     val (bgBrush, fg) = when (tier) {
         CardTier.GOLD -> Brush.linearGradient(listOf(Color(0xFFF6D365), Color(0xFFDDA137))) to Color(0xFF3E2600)
         CardTier.PLATINUM -> Brush.linearGradient(listOf(Color(0xFFCBD5E1), Color(0xFF94A3B8))) to Color(0xFF0F172A)
@@ -131,16 +137,16 @@ fun CardTierPill(
     }
     Box(
         modifier = modifier
-            .clip(CircleShape)
+            .clip(pillShape)
             .background(bgBrush)
-            .border(0.6.dp, Color.White.copy(alpha = 0.28f), CircleShape)
+            .border(0.6.dp, Color.White.copy(alpha = 0.28f), pillShape)
             .padding(horizontal = 7.dp, vertical = 2.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             text = tier.shortBadge,
             color = fg,
-            fontSize = 8.5.sp,
+            fontSize = 9.sp,
             fontWeight = FontWeight.ExtraBold,
             letterSpacing = 0.7.sp,
             maxLines = 1,
@@ -159,6 +165,7 @@ fun IssuerInputField(
     modifier: Modifier = Modifier,
 ) {
     val cs = MaterialTheme.colorScheme
+    val shapes = LocalVaultShapes.current
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         OutlinedTextField(
             value = value,
@@ -170,7 +177,7 @@ fun IssuerInputField(
                     modifier = Modifier
                         .padding(start = 8.dp)
                         .size(30.dp)
-                        .clip(RoundedCornerShape(9.dp))
+                        .clip(shapes.tileSmall)
                         .background(cs.primaryContainer),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -182,7 +189,7 @@ fun IssuerInputField(
                     }
                 }
             },
-            shape = RoundedCornerShape(16.dp),
+            shape = shapes.input,
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
         )
@@ -193,7 +200,7 @@ fun IssuerInputField(
             CardBranding.GENERIC_CATEGORIES.forEach { cat ->
                 val selected = value.equals(cat, ignoreCase = true)
                 Surface(
-                    shape = CircleShape,
+                    shape = shapes.chip,
                     color = if (selected) cs.primaryContainer else cs.surfaceContainerHigh,
                     modifier = Modifier.clickable { onValueChange(if (selected) "" else cat) },
                 ) {

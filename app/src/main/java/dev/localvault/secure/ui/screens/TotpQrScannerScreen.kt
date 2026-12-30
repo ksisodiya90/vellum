@@ -38,8 +38,6 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
@@ -104,6 +102,7 @@ import dev.localvault.secure.crypto.OtpAuthMetadata
 import dev.localvault.secure.crypto.OtpAuthParseResult
 import dev.localvault.secure.crypto.TotpGenerator
 import dev.localvault.secure.ui.theme.ExpressiveMotion
+import dev.localvault.secure.ui.theme.LocalVaultShapes
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -228,6 +227,7 @@ fun TotpQrScannerScreen(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
+    val shapes = LocalVaultShapes.current
     // Permission fallback also allows importing a QR screenshot/image directly with zero camera permission!
     if (!hasPermission) {
         Box(
@@ -236,7 +236,7 @@ fun TotpQrScannerScreen(
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 Box(
-                    modifier = Modifier.size(72.dp).clip(RoundedCornerShape(24.dp)).background(cs.primaryContainer),
+                    modifier = Modifier.size(72.dp).clip(shapes.tile).background(cs.primaryContainer),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(Icons.Rounded.QrCodeScanner, contentDescription = null, tint = cs.onPrimaryContainer, modifier = Modifier.size(34.dp))
@@ -254,7 +254,7 @@ fun TotpQrScannerScreen(
                     ValidTotpPreviewCard(valid)
                     Button(
                         onClick = { onScanned(valid) },
-                        shape = CircleShape,
+                        shape = shapes.button,
                         modifier = Modifier.fillMaxWidth().height(48.dp),
                     ) {
                         Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -263,14 +263,14 @@ fun TotpQrScannerScreen(
                     }
                 }
                 if (!scanError.isNullOrBlank()) {
-                    Surface(shape = RoundedCornerShape(14.dp), color = cs.errorContainer, modifier = Modifier.fillMaxWidth()) {
+                    Surface(shape = shapes.cardCompact, color = cs.errorContainer, modifier = Modifier.fillMaxWidth()) {
                         Text(scanError!!, color = cs.onErrorContainer, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(12.dp), textAlign = TextAlign.Center)
                     }
                 }
                 FilledTonalButton(
                     onClick = ::launchPhotoPicker,
                     enabled = !decodingGallery,
-                    shape = CircleShape,
+                    shape = shapes.button,
                     modifier = Modifier.fillMaxWidth().height(48.dp),
                 ) {
                     Icon(Icons.Rounded.PhotoLibrary, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -278,7 +278,7 @@ fun TotpQrScannerScreen(
                     Text(if (decodingGallery) "Reading image…" else "Pick QR photo / screenshot", fontWeight = FontWeight.Bold)
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    OutlinedButton(onClick = onCancel, shape = CircleShape) { Text("Back") }
+                    OutlinedButton(onClick = onCancel, shape = shapes.button) { Text("Back") }
                     if (permanentlyDenied) {
                         Button(
                             onClick = {
@@ -288,10 +288,10 @@ fun TotpQrScannerScreen(
                                 )
                                 runCatching { context.startActivity(intent) }
                             },
-                            shape = CircleShape,
+                            shape = shapes.button,
                         ) { Text("Open settings") }
                     } else {
-                        Button(onClick = { permissionLauncher.launch(Manifest.permission.CAMERA) }, shape = CircleShape) { Text("Allow camera") }
+                        Button(onClick = { permissionLauncher.launch(Manifest.permission.CAMERA) }, shape = shapes.button) { Text("Allow camera") }
                     }
                 }
             }
@@ -373,7 +373,8 @@ fun TotpQrScannerScreen(
             },
         )
 
-        // Square 1:1 QR viewfinder cutout with animated brackets
+        // Square 1:1 QR viewfinder cutout with theme-aware brackets
+        val qrCutoutCornerDp = shapes.canvasCornerDp(24.dp)
         Canvas(
             modifier = Modifier
                 .fillMaxSize()
@@ -384,29 +385,30 @@ fun TotpQrScannerScreen(
             val left = (size.width - side) / 2f
             val top = (size.height - side) * 0.38f
             val rect = Rect(left, top, left + side, top + side)
+            val r = qrCutoutCornerDp.toPx()
             drawRoundRect(
                 color = Color.Transparent,
                 topLeft = Offset(rect.left, rect.top),
                 size = Size(rect.width, rect.height),
-                cornerRadius = CornerRadius(24.dp.toPx(), 24.dp.toPx()),
+                cornerRadius = CornerRadius(r, r),
                 blendMode = BlendMode.Clear,
             )
 
             val stroke = 4.dp.toPx()
             val len = 34.dp.toPx()
-            val r = 24.dp.toPx()
+            val cap = if (shapes.isCircular) StrokeCap.Round else StrokeCap.Square
             // Top-left
-            drawLine(bracketColor, Offset(rect.left, rect.top + r), Offset(rect.left, rect.top + len), stroke, StrokeCap.Round)
-            drawLine(bracketColor, Offset(rect.left + r, rect.top), Offset(rect.left + len, rect.top), stroke, StrokeCap.Round)
+            drawLine(bracketColor, Offset(rect.left, rect.top + r), Offset(rect.left, rect.top + len), stroke, cap)
+            drawLine(bracketColor, Offset(rect.left + r, rect.top), Offset(rect.left + len, rect.top), stroke, cap)
             // Top-right
-            drawLine(bracketColor, Offset(rect.right, rect.top + r), Offset(rect.right, rect.top + len), stroke, StrokeCap.Round)
-            drawLine(bracketColor, Offset(rect.right - r, rect.top), Offset(rect.right - len, rect.top), stroke, StrokeCap.Round)
+            drawLine(bracketColor, Offset(rect.right, rect.top + r), Offset(rect.right, rect.top + len), stroke, cap)
+            drawLine(bracketColor, Offset(rect.right - r, rect.top), Offset(rect.right - len, rect.top), stroke, cap)
             // Bottom-left
-            drawLine(bracketColor, Offset(rect.left, rect.bottom - r), Offset(rect.left, rect.bottom - len), stroke, StrokeCap.Round)
-            drawLine(bracketColor, Offset(rect.left + r, rect.bottom), Offset(rect.left + len, rect.bottom), stroke, StrokeCap.Round)
+            drawLine(bracketColor, Offset(rect.left, rect.bottom - r), Offset(rect.left, rect.bottom - len), stroke, cap)
+            drawLine(bracketColor, Offset(rect.left + r, rect.bottom), Offset(rect.left + len, rect.bottom), stroke, cap)
             // Bottom-right
-            drawLine(bracketColor, Offset(rect.right, rect.bottom - r), Offset(rect.right, rect.bottom - len), stroke, StrokeCap.Round)
-            drawLine(bracketColor, Offset(rect.right - r, rect.bottom), Offset(rect.right - len, rect.bottom), stroke, StrokeCap.Round)
+            drawLine(bracketColor, Offset(rect.right, rect.bottom - r), Offset(rect.right, rect.bottom - len), stroke, cap)
+            drawLine(bracketColor, Offset(rect.right - r, rect.bottom), Offset(rect.right - len, rect.bottom), stroke, cap)
         }
 
         // Top prompt
@@ -435,7 +437,7 @@ fun TotpQrScannerScreen(
             }
 
             AnimatedVisibility(visible = scannedValid == null && !scanError.isNullOrBlank(), enter = fadeIn(), exit = fadeOut()) {
-                Surface(shape = RoundedCornerShape(18.dp), color = Color(0xFF472C00).copy(alpha = 0.94f)) {
+                Surface(shape = shapes.cardCompact, color = Color(0xFF472C00).copy(alpha = 0.94f)) {
                     Row(
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -447,7 +449,7 @@ fun TotpQrScannerScreen(
                 }
             }
 
-            Surface(shape = CircleShape, color = Color(0xFF1C2428).copy(alpha = 0.94f), shadowElevation = 8.dp) {
+            Surface(shape = shapes.panel, color = Color(0xFF1C2428).copy(alpha = 0.94f), shadowElevation = 8.dp) {
                 Row(
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -458,6 +460,7 @@ fun TotpQrScannerScreen(
                             flashOn = !flashOn
                             cameraRef?.cameraControl?.enableTorch(flashOn)
                         },
+                        shape = shapes.iconButton,
                         colors = IconButtonDefaults.filledTonalIconButtonColors(
                             containerColor = if (flashOn) Color.White else Color.White.copy(alpha = 0.14f),
                             contentColor = if (flashOn) Color.Black else Color.White,
@@ -469,6 +472,7 @@ fun TotpQrScannerScreen(
                     FilledTonalIconButton(
                         onClick = ::launchPhotoPicker,
                         enabled = !decodingGallery,
+                        shape = shapes.iconButton,
                         colors = IconButtonDefaults.filledTonalIconButtonColors(
                             containerColor = Color.White.copy(alpha = 0.14f),
                             contentColor = Color.White,
@@ -480,7 +484,7 @@ fun TotpQrScannerScreen(
                     Button(
                         onClick = { scannedValid?.let(onScanned) },
                         enabled = scannedValid != null,
-                        shape = CircleShape,
+                        shape = shapes.button,
                         modifier = Modifier.height(44.dp),
                     ) {
                         Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -497,6 +501,7 @@ fun TotpQrScannerScreen(
 
                     FilledTonalIconButton(
                         onClick = onCancel,
+                        shape = shapes.iconButton,
                         colors = IconButtonDefaults.filledTonalIconButtonColors(
                             containerColor = Color.White.copy(alpha = 0.14f),
                             contentColor = Color.White,
@@ -512,6 +517,7 @@ fun TotpQrScannerScreen(
 
 @Composable
 private fun ValidTotpPreviewCard(payload: ScannedTotpPayload) {
+    val shapes = LocalVaultShapes.current
     val meta = payload.metadata
     val cfg = meta.config
     val algoTag = when (cfg.algorithm) {
@@ -521,7 +527,7 @@ private fun ValidTotpPreviewCard(payload: ScannedTotpPayload) {
     }
     val heading = meta.issuer.ifBlank { meta.account.ifBlank { "2FA Account" } }
     val sub = if (meta.issuer.isNotBlank() && meta.account.isNotBlank()) meta.account else "${cfg.digits} digits · ${cfg.periodSec}s · $algoTag"
-    Surface(shape = RoundedCornerShape(18.dp), color = Color(0xFF0E5124).copy(alpha = 0.96f)) {
+    Surface(shape = shapes.cardCompact, color = Color(0xFF0E5124).copy(alpha = 0.96f)) {
         Row(
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,

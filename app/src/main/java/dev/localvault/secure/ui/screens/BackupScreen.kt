@@ -23,8 +23,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.CloudUpload
@@ -53,7 +51,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
@@ -67,11 +64,12 @@ import dev.localvault.secure.model.ExportFormat
 import dev.localvault.secure.model.ItemType
 import dev.localvault.secure.model.MergePreview
 import dev.localvault.secure.model.VaultItem
+import dev.localvault.secure.ui.components.CardSurfacePattern
 import dev.localvault.secure.ui.components.ExpressiveSegmentedControl
 import dev.localvault.secure.ui.components.VibrantIconTile
 import dev.localvault.secure.ui.components.heroGlassShimmer
 import dev.localvault.secure.ui.theme.LocalVaultExtraColors
-import dev.localvault.secure.ui.theme.PlayfulColors
+import dev.localvault.secure.ui.theme.LocalVaultShapes
 import dev.localvault.secure.ui.theme.specularBorder
 import dev.localvault.secure.ui.theme.tintedElevation
 import java.text.DateFormat
@@ -96,6 +94,7 @@ fun BackupScreen(
 ) {
     val cs = MaterialTheme.colorScheme
     val extras = LocalVaultExtraColors.current
+    val shapes = LocalVaultShapes.current
     var transferExpanded by remember { mutableStateOf(false) }
     var conflictMode by remember { mutableStateOf(ConflictMode.KEEP_NEWER) }
 
@@ -133,7 +132,7 @@ fun BackupScreen(
 
         // Theme-harmonized Gradient Hero Encrypted Backup Card
         item {
-            val heroShape = RoundedCornerShape(24.dp)
+            val heroShape = shapes.card
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -143,18 +142,15 @@ fun BackupScreen(
                     .specularBorder(heroShape, isOnGradient = true)
                     .heroGlassShimmer(),
             ) {
-                Canvas(modifier = Modifier.matchParentSize()) {
-                    drawCircle(Color.White.copy(alpha = 0.09f), radius = size.height * 0.62f, center = Offset(size.width * 0.90f, size.height * 0.14f))
-                    drawCircle(Color.White.copy(alpha = 0.06f), radius = size.height * 0.40f, center = Offset(size.width * 0.12f, size.height * 0.96f))
-                }
+                CardSurfacePattern(modifier = Modifier.matchParentSize())
                 Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         Box(
                             modifier = Modifier
                                 .size(44.dp)
-                                .clip(RoundedCornerShape(14.dp))
+                                .clip(shapes.tile)
                                 .background(Color.White.copy(alpha = 0.20f))
-                                .specularBorder(RoundedCornerShape(14.dp), isOnGradient = true),
+                                .specularBorder(shapes.tile, isOnGradient = true),
                             contentAlignment = Alignment.Center,
                         ) {
                             Icon(Icons.Rounded.Lock, contentDescription = null, tint = Color.White)
@@ -169,14 +165,14 @@ fun BackupScreen(
                         for (t in ItemType.entries) {
                             Box(
                                 modifier = Modifier
-                                    .clip(CircleShape)
+                                    .clip(shapes.badge)
                                     .background(Color.White.copy(alpha = 0.20f))
                                     .padding(horizontal = 12.dp, vertical = 6.dp),
                             ) {
                                 Text(
                                     "${counts[t] ?: 0} ${t.plural.lowercase()}",
                                     color = Color.White,
-                                    style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                                    style = MaterialTheme.typography.labelMedium.copy(fontFamily = extras.codeFont, fontFeatureSettings = "tnum"),
                                     fontWeight = FontWeight.SemiBold,
                                 )
                             }
@@ -185,7 +181,7 @@ fun BackupScreen(
 
                     Button(
                         onClick = onExportEncryptedClick,
-                        shape = CircleShape,
+                        shape = shapes.button,
                         colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = extras.brandStart),
                         modifier = Modifier.fillMaxWidth().height(52.dp),
                     ) {
@@ -197,7 +193,7 @@ fun BackupScreen(
 
         // Zero-Permission Encrypted Google Drive Backup Card
         item {
-            val cardShape = RoundedCornerShape(24.dp)
+            val cardShape = shapes.card
             Surface(
                 shape = cardShape,
                 color = extras.cardSurface,
@@ -248,7 +244,7 @@ fun BackupScreen(
 
                     FilledTonalButton(
                         onClick = onSaveToGoogleDriveClick,
-                        shape = CircleShape,
+                        shape = shapes.button,
                         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                     ) {
                         Icon(Icons.Rounded.CloudUpload, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -262,7 +258,7 @@ fun BackupScreen(
                     ) {
                         OutlinedButton(
                             onClick = onShareToGoogleDriveClick,
-                            shape = CircleShape,
+                            shape = shapes.button,
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                             modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                         ) {
@@ -272,7 +268,7 @@ fun BackupScreen(
                         }
                         OutlinedButton(
                             onClick = onPickImportClick,
-                            shape = CircleShape,
+                            shape = shapes.button,
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                             modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                         ) {
@@ -293,7 +289,7 @@ fun BackupScreen(
 
         // Theme-harmonized Import Card
         item {
-            val importCardShape = RoundedCornerShape(24.dp)
+            val importCardShape = shapes.card
             Surface(
                 shape = importCardShape,
                 color = extras.cardSurface,
@@ -323,17 +319,18 @@ fun BackupScreen(
 
                     val dashColor = extras.brandInk.copy(alpha = 0.45f)
                     val zoneBg = extras.brandSoft
+                    val zoneCornerDp = shapes.canvasCornerDp(20.dp)
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(20.dp))
+                            .clip(shapes.cardCompact)
                             .background(zoneBg)
                             .clickable(onClick = onPickImportClick),
                     ) {
                         Canvas(modifier = Modifier.matchParentSize()) {
                             drawRoundRect(
                                 color = dashColor,
-                                cornerRadius = CornerRadius(20.dp.toPx(), 20.dp.toPx()),
+                                cornerRadius = CornerRadius(zoneCornerDp.toPx(), zoneCornerDp.toPx()),
                                 style = Stroke(
                                     width = 1.8.dp.toPx(),
                                     pathEffect = PathEffect.dashPathEffect(floatArrayOf(14f, 10f)),
@@ -358,7 +355,7 @@ fun BackupScreen(
                     }
 
                     Surface(
-                        shape = RoundedCornerShape(16.dp),
+                        shape = shapes.cardCompact,
                         color = cs.surfaceContainerLow,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
@@ -375,14 +372,14 @@ fun BackupScreen(
                     }
 
                     AnimatedVisibility(visible = importError != null, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
-                        Surface(shape = RoundedCornerShape(12.dp), color = cs.errorContainer, modifier = Modifier.fillMaxWidth()) {
+                        Surface(shape = shapes.cardCompact, color = cs.errorContainer, modifier = Modifier.fillMaxWidth()) {
                             Text(importError.orEmpty(), color = cs.onErrorContainer, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(12.dp))
                         }
                     }
 
                     AnimatedVisibility(visible = mergePreview != null, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
                         mergePreview?.let { preview ->
-                            Surface(shape = RoundedCornerShape(20.dp), color = cs.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
+                            Surface(shape = shapes.cardCompact, color = cs.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
                                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                         Text(preview.fileName, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -408,7 +405,7 @@ fun BackupScreen(
                                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                                         TextButton(onClick = onCancelMerge) { Text("Cancel") }
                                         Spacer(Modifier.size(8.dp))
-                                        Button(onClick = { onConfirmMerge(conflictMode) }, shape = CircleShape) { Text("Merge items", fontWeight = FontWeight.Bold) }
+                                        Button(onClick = { onConfirmMerge(conflictMode) }, shape = shapes.button) { Text("Merge items", fontWeight = FontWeight.Bold) }
                                     }
                                 }
                             }
@@ -420,7 +417,7 @@ fun BackupScreen(
 
         // Calm Collapsible Transfer / Export to Other Vaults
         item {
-            val transferShape = RoundedCornerShape(24.dp)
+            val transferShape = shapes.card
             Surface(
                 shape = transferShape,
                 color = extras.cardSurface,
@@ -453,7 +450,7 @@ fun BackupScreen(
 
                     AnimatedVisibility(visible = transferExpanded) {
                         Column(modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Surface(shape = RoundedCornerShape(16.dp), color = cs.errorContainer, modifier = Modifier.fillMaxWidth()) {
+                            Surface(shape = shapes.cardCompact, color = cs.errorContainer, modifier = Modifier.fillMaxWidth()) {
                                 Row(modifier = Modifier.padding(12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Top) {
                                     Icon(Icons.Rounded.Warning, contentDescription = null, tint = extras.dangerIconOnContainer, modifier = Modifier.size(18.dp))
                                     Text(
@@ -465,19 +462,19 @@ fun BackupScreen(
                             }
                             OutlinedButton(
                                 onClick = { onExportFormatClick(ExportFormat.BITWARDEN_JSON) },
-                                shape = CircleShape,
+                                shape = shapes.button,
                                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
                                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                             ) { Text("Export Bitwarden-compatible JSON") }
                             OutlinedButton(
                                 onClick = { onExportFormatClick(ExportFormat.GENERIC_LOGIN_CSV) },
-                                shape = CircleShape,
+                                shape = shapes.button,
                                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
                                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                             ) { Text("Export Logins CSV (browser-compatible)") }
                             Button(
                                 onClick = { onExportFormatClick(ExportFormat.PLAIN_JSON) },
-                                shape = CircleShape,
+                                shape = shapes.button,
                                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
                                 colors = ButtonDefaults.buttonColors(containerColor = extras.exportDanger, contentColor = Color.White),
                                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
@@ -492,7 +489,8 @@ fun BackupScreen(
 
 @Composable
 private fun MergePill(text: String, bg: Color, fg: Color) {
-    Box(modifier = Modifier.clip(CircleShape).background(bg).padding(horizontal = 10.dp, vertical = 4.dp)) {
+    val shapes = LocalVaultShapes.current
+    Box(modifier = Modifier.clip(shapes.badge).background(bg).padding(horizontal = 10.dp, vertical = 4.dp)) {
         Text(text, color = fg, fontSize = 12.sp, fontWeight = FontWeight.Bold)
     }
 }

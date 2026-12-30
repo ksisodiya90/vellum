@@ -71,6 +71,78 @@ enum class UiDensity(val key: String, val label: String) {
     }
 }
 
+enum class ShapePreset(val key: String, val label: String, val subtitle: String) {
+    AUTO("auto", "Auto", "Match style"),
+    PILL("pill", "M3 Pill", "Circular pills"),
+    CHAMFER("chamfer", "Chamfer", "Angled cyber cuts"),
+    TACTICAL("tactical", "Tactical", "Micro-cut squares"),
+    SQUARE("square", "Square", "Razor 0dp corners");
+
+    companion object {
+        fun fromKey(raw: String?): ShapePreset = entries.firstOrNull { it.key.equals(raw, ignoreCase = true) } ?: AUTO
+    }
+}
+
+enum class FontPreset(val key: String, val label: String, val subtitle: String) {
+    AUTO("auto", "Auto", "Match style"),
+    SANS("sans", "Sans", "Clean M3"),
+    CONDENSED("condensed", "Condensed", "Cyber angular"),
+    TECH_MONO("tech_mono", "Tech HUD", "Condensed + Mono"),
+    MONO("mono", "Mono", "CRT terminal"),
+    SERIF("serif", "Serif", "Editorial"),
+    LIGHT("light", "Light", "Airy sci-fi");
+
+    companion object {
+        fun fromKey(raw: String?): FontPreset = entries.firstOrNull { it.key.equals(raw, ignoreCase = true) } ?: AUTO
+    }
+}
+
+enum class BorderPreset(val key: String, val label: String) {
+    AUTO("auto", "Auto"),
+    SPECULAR("specular", "Glass"),
+    NEON("neon", "Neon"),
+    RETICLE("reticle", "Reticle"),
+    TERMINAL("terminal", "Terminal"),
+    NONE("none", "Flat");
+
+    companion object {
+        fun fromKey(raw: String?): BorderPreset = entries.firstOrNull { it.key.equals(raw, ignoreCase = true) } ?: AUTO
+    }
+}
+
+enum class BackdropPreset(val key: String, val label: String) {
+    AUTO("auto", "Auto"),
+    AURORA("aurora", "Aurora"),
+    CYBER_GRID("cyber_grid", "Grid"),
+    RADAR("radar", "Radar"),
+    DOT_MATRIX("dot_matrix", "Matrix"),
+    MINIMAL("minimal", "Calm");
+
+    companion object {
+        fun fromKey(raw: String?): BackdropPreset = entries.firstOrNull { it.key.equals(raw, ignoreCase = true) } ?: AUTO
+    }
+}
+
+enum class CardColorMode(val key: String, val label: String) {
+    AUTO("auto", "Auto"),
+    VIBRANT("vibrant", "Vibrant"),
+    THEME_SYNC("theme_sync", "Match theme");
+
+    companion object {
+        fun fromKey(raw: String?): CardColorMode = entries.firstOrNull { it.key.equals(raw, ignoreCase = true) } ?: AUTO
+    }
+}
+
+enum class GlowIntensity(val key: String, val label: String, val factor: Float) {
+    SUBTLE("subtle", "Subtle", 0.65f),
+    BALANCED("balanced", "Balanced", 1.0f),
+    BOLD("bold", "Bold", 1.42f);
+
+    companion object {
+        fun fromKey(raw: String?): GlowIntensity = entries.firstOrNull { it.key.equals(raw, ignoreCase = true) } ?: BALANCED
+    }
+}
+
 enum class AutoLockOption(val key: String, val label: String, val timeoutMs: Long) {
     IMMEDIATE("immediate", "Immediate", 0L),
     SEC_30("30s", "30s", 30_000L),
@@ -203,6 +275,12 @@ data class AppPrefs(
     val crtMode: Boolean = false,
     val crtBootAnim: Boolean = false,
     val showTelemetryStrip: Boolean = false,
+    val shapePreset: ShapePreset = ShapePreset.AUTO,
+    val fontPreset: FontPreset = FontPreset.AUTO,
+    val borderPreset: BorderPreset = BorderPreset.AUTO,
+    val backdropPreset: BackdropPreset = BackdropPreset.AUTO,
+    val cardColorMode: CardColorMode = CardColorMode.AUTO,
+    val glowIntensity: GlowIntensity = GlowIntensity.BALANCED,
 )
 
 data class VaultItem(

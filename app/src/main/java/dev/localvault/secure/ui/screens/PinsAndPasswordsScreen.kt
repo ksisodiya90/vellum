@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -41,7 +40,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -58,6 +56,7 @@ import dev.localvault.secure.ui.components.ClipboardCountdownPill
 import dev.localvault.secure.ui.components.ExpressiveSegmentedControl
 import dev.localvault.secure.ui.theme.ExpressiveMotion
 import dev.localvault.secure.ui.theme.LocalVaultExtraColors
+import dev.localvault.secure.ui.theme.LocalVaultShapes
 import dev.localvault.secure.ui.theme.specularBorder
 import dev.localvault.secure.ui.theme.tintedElevation
 
@@ -151,16 +150,17 @@ fun PinsAndPasswordsScreen(
         if (selectedSubTab != PinPassTab.GENERATOR) {
             item(key = "pp_search") {
                 val accent = if (selectedSubTab == PinPassTab.PINS) extras.brandInk else extras.brandStart
+                val shapes = LocalVaultShapes.current
                 val placeholder = if (selectedSubTab == PinPassTab.PINS) "Search UPI, ATM & card PINs…" else "Search sites, usernames…"
                 Surface(
-                    shape = CircleShape,
+                    shape = shapes.searchBar,
                     color = extras.cardSurface,
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp)
                         .height(52.dp)
-                        .tintedElevation(if (extras.isDark) 0.dp else 4.dp, CircleShape, accent, ambientAlpha = 0.08f, spotAlpha = 0.14f)
-                        .specularBorder(CircleShape, isOnGradient = false, isDark = extras.isDark, accent = accent),
+                        .tintedElevation(if (extras.isDark) 0.dp else 4.dp, shapes.searchBar, accent, ambientAlpha = 0.08f, spotAlpha = 0.14f)
+                        .specularBorder(shapes.searchBar, isOnGradient = false, isDark = extras.isDark, accent = accent),
                 ) {
                     Row(
                         modifier = Modifier.fillMaxSize().padding(start = 16.dp, end = 4.dp),
@@ -252,7 +252,7 @@ fun PinsAndPasswordsScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Text("UPI, ATM & Standalone PINs", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.ExtraBold, color = cs.onSurface)
-                                Text(filteredStandalone.size.toString(), style = MaterialTheme.typography.labelMedium.copy(fontFamily = FontFamily.Monospace), color = extras.brandInk, fontWeight = FontWeight.ExtraBold)
+                                Text(filteredStandalone.size.toString(), style = MaterialTheme.typography.labelMedium.copy(fontFamily = extras.codeFont), color = extras.brandInk, fontWeight = FontWeight.ExtraBold)
                             }
                         }
                         itemsIndexed(filteredStandalone, key = { _, it -> "pp_sp_${it.id}" }) { idx, item ->
@@ -281,7 +281,7 @@ fun PinsAndPasswordsScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Text("Card PINs (from your Cards)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.ExtraBold, color = cs.onSurface)
-                                Text(filteredCardPins.size.toString(), style = MaterialTheme.typography.labelMedium.copy(fontFamily = FontFamily.Monospace), color = extras.brandInk, fontWeight = FontWeight.ExtraBold)
+                                Text(filteredCardPins.size.toString(), style = MaterialTheme.typography.labelMedium.copy(fontFamily = extras.codeFont), color = extras.brandInk, fontWeight = FontWeight.ExtraBold)
                             }
                         }
                         itemsIndexed(filteredCardPins, key = { _, it -> "pp_cp_${it.id}" }) { idx, card ->

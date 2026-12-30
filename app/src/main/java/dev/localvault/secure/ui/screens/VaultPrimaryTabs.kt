@@ -47,7 +47,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -66,6 +65,7 @@ import dev.localvault.secure.ui.components.VibrantIconTile
 import dev.localvault.secure.ui.components.itemTypeIcon
 import dev.localvault.secure.ui.theme.ExpressiveMotion
 import dev.localvault.secure.ui.theme.LocalVaultExtraColors
+import dev.localvault.secure.ui.theme.LocalVaultShapes
 import dev.localvault.secure.ui.theme.specularBorder
 import dev.localvault.secure.ui.theme.tintedElevation
 import kotlinx.coroutines.launch
@@ -148,18 +148,19 @@ fun CardsTabContent(
             }
         }
 
-        // Search Pill with offline Scan Card shortcut
+        // Search Bar
         item(key = "ct_search") {
             val accent = extras.brandInk
+            val shapes = LocalVaultShapes.current
             Surface(
-                shape = CircleShape,
+                shape = shapes.searchBar,
                 color = extras.cardSurface,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp)
                     .height(52.dp)
-                    .tintedElevation(if (extras.isDark) 0.dp else 4.dp, CircleShape, accent, ambientAlpha = 0.08f, spotAlpha = 0.14f)
-                    .specularBorder(CircleShape, isOnGradient = false, isDark = extras.isDark, accent = accent),
+                    .tintedElevation(if (extras.isDark) 0.dp else 4.dp, shapes.searchBar, accent, ambientAlpha = 0.08f, spotAlpha = 0.14f)
+                    .specularBorder(shapes.searchBar, isOnGradient = false, isDark = extras.isDark, accent = accent),
             ) {
                 Row(
                     modifier = Modifier.fillMaxSize().padding(start = 16.dp, end = 4.dp),
@@ -417,11 +418,12 @@ fun MoreTabContent(
 
         if (auditFilterIds != null) {
             item(key = "mt_audit_filter") {
+                val shapes = LocalVaultShapes.current
                 Surface(
-                    shape = CircleShape,
+                    shape = shapes.panel,
                     color = cs.tertiaryContainer,
                     contentColor = cs.onTertiaryContainer,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).specularBorder(shapes.panel, isOnGradient = false, isDark = extras.isDark, accent = cs.tertiary),
                 ) {
                     Row(
                         modifier = Modifier.padding(start = 16.dp, end = 6.dp, top = 2.dp, bottom = 2.dp),
@@ -429,24 +431,25 @@ fun MoreTabContent(
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
                         Text("Showing ${auditFilterIds.size} flagged audit item(s)", style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
-                        TextButton(onClick = onClearAuditFilter) { Text("Clear") }
+                        TextButton(onClick = onClearAuditFilter, shape = shapes.button) { Text("Clear") }
                     }
                 }
             }
         }
 
-        // Global search pill
+        // Global search bar
         item(key = "mt_search") {
             val accent = extras.brandInk
+            val shapes = LocalVaultShapes.current
             Surface(
-                shape = CircleShape,
+                shape = shapes.searchBar,
                 color = extras.cardSurface,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp)
                     .height(52.dp)
-                    .tintedElevation(if (extras.isDark) 0.dp else 4.dp, CircleShape, accent, ambientAlpha = 0.08f, spotAlpha = 0.14f)
-                    .specularBorder(CircleShape, isOnGradient = false, isDark = extras.isDark, accent = accent),
+                    .tintedElevation(if (extras.isDark) 0.dp else 4.dp, shapes.searchBar, accent, ambientAlpha = 0.08f, spotAlpha = 0.14f)
+                    .specularBorder(shapes.searchBar, isOnGradient = false, isDark = extras.isDark, accent = accent),
             ) {
                 Row(
                     modifier = Modifier.fillMaxSize().padding(start = 16.dp, end = 4.dp),
@@ -519,7 +522,7 @@ fun MoreTabContent(
                             Text(type.plural, style = MaterialTheme.typography.titleMedium, color = cs.onSurface)
                             Text(
                                 groupItems.size.toString(),
-                                style = MaterialTheme.typography.labelMedium.copy(fontFamily = FontFamily.Monospace, fontFeatureSettings = "tnum"),
+                                style = MaterialTheme.typography.labelMedium.copy(fontFamily = extras.codeFont, fontFeatureSettings = "tnum"),
                                 color = if (extras.isDark) Color.White else hdrStart,
                                 fontWeight = FontWeight.ExtraBold,
                             )
@@ -601,7 +604,8 @@ fun MoreTabContent(
             }
             if (keys.isEmpty()) {
                 item(key = "mt_keys_empty") {
-                    Surface(shape = RoundedCornerShape(20.dp), color = extras.cardSurface, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).clickable { onAddOfType(ItemType.KEY) }) {
+                    val shapes = LocalVaultShapes.current
+                    Surface(shape = shapes.cardCompact, color = extras.cardSurface, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).specularBorder(shapes.cardCompact, isOnGradient = false, isDark = extras.isDark, accent = cs.primary).clickable { onAddOfType(ItemType.KEY) }) {
                         Text("Tap to save API tokens, SSH passphrases, or recovery codes.", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(16.dp))
                     }
                 }
@@ -633,7 +637,8 @@ fun MoreTabContent(
             }
             if (notePairs.isEmpty()) {
                 item(key = "mt_notes_empty") {
-                    Surface(shape = RoundedCornerShape(20.dp), color = extras.cardSurface, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).clickable { onAddOfType(ItemType.NOTE) }) {
+                    val shapes = LocalVaultShapes.current
+                    Surface(shape = shapes.cardCompact, color = extras.cardSurface, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).specularBorder(shapes.cardCompact, isOnGradient = false, isDark = extras.isDark, accent = cs.primary).clickable { onAddOfType(ItemType.NOTE) }) {
                         Text("Tap to jot down Wi-Fi passwords, gate codes, or locker notes.", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(16.dp))
                     }
                 }
@@ -661,7 +666,7 @@ fun MoreTabContent(
                         Text("Pinned favorites", style = MaterialTheme.typography.titleMedium, color = cs.onSurface)
                         Text(
                             pinnedItems.size.toString(),
-                            style = MaterialTheme.typography.labelMedium.copy(fontFamily = FontFamily.Monospace, fontFeatureSettings = "tnum"),
+                            style = MaterialTheme.typography.labelMedium.copy(fontFamily = extras.codeFont, fontFeatureSettings = "tnum"),
                             color = extras.brandInk,
                             fontWeight = FontWeight.ExtraBold,
                         )
@@ -706,6 +711,7 @@ private fun MoreSectionHeader(
 ) {
     val cs = MaterialTheme.colorScheme
     val extras = LocalVaultExtraColors.current
+    val shapes = LocalVaultShapes.current
     val (hdrStart, hdrEnd) = typeHeaderColors(type)
     Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp),
@@ -717,13 +723,13 @@ private fun MoreSectionHeader(
             Text(title, style = MaterialTheme.typography.titleMedium, color = cs.onSurface)
             Box(
                 modifier = Modifier
-                    .clip(CircleShape)
+                    .clip(shapes.badge)
                     .background(hdrStart.copy(alpha = if (extras.isDark) 0.28f else 0.14f))
                     .padding(horizontal = 9.dp, vertical = 2.dp),
             ) {
                 Text(
                     count.toString(),
-                    style = MaterialTheme.typography.labelMedium.copy(fontFamily = FontFamily.Monospace, fontFeatureSettings = "tnum"),
+                    style = MaterialTheme.typography.labelMedium.copy(fontFamily = extras.codeFont, fontFeatureSettings = "tnum"),
                     color = if (extras.isDark) Color.White else hdrStart,
                     fontWeight = FontWeight.ExtraBold,
                 )
@@ -731,7 +737,7 @@ private fun MoreSectionHeader(
         }
         Row(
             modifier = Modifier
-                .clip(CircleShape)
+                .clip(shapes.chip)
                 .clickable(onClick = onAction)
                 .padding(horizontal = 8.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,

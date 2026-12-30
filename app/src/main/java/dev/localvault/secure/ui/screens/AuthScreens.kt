@@ -34,7 +34,6 @@ import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -51,20 +50,18 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import dev.localvault.secure.crypto.PasswordGenerator
 import dev.localvault.secure.ui.components.StrengthMeterBar
 import dev.localvault.secure.ui.theme.LocalVaultExtraColors
+import dev.localvault.secure.ui.theme.LocalVaultShapes
 import dev.localvault.secure.ui.theme.specularBorder
 import dev.localvault.secure.ui.theme.tintedElevation
 import kotlin.math.roundToInt
@@ -74,15 +71,16 @@ import kotlin.math.roundToInt
 private fun AuthTrustBadges() {
     val cs = MaterialTheme.colorScheme
     val extras = LocalVaultExtraColors.current
+    val shapes = LocalVaultShapes.current
     FlowRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         listOf("Argon2id", "AES-256-GCM", "100% Offline").forEach { label ->
             Surface(
-                shape = CircleShape,
-                color = extras.cardSurface.copy(alpha = if (extras.isDark) 0.72f else 0.88f),
-                modifier = Modifier.specularBorder(CircleShape, isOnGradient = false, isDark = extras.isDark, accent = cs.primary),
+                shape = shapes.badge,
+                color = extras.cardSurface.copy(alpha = if (extras.isDark) 0.78f else 0.90f),
+                modifier = Modifier.specularBorder(shapes.badge, isOnGradient = false, isDark = extras.isDark, accent = cs.primary),
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
@@ -93,7 +91,7 @@ private fun AuthTrustBadges() {
                         Icon(Icons.Rounded.VerifiedUser, contentDescription = null, tint = extras.success, modifier = Modifier.size(13.dp))
                     }
                     Text(
-                        text = label,
+                        text = if (extras.uppercaseLabels) label.uppercase() else label,
                         style = MaterialTheme.typography.labelSmall,
                         color = cs.onSurfaceVariant,
                     )
@@ -112,6 +110,7 @@ fun OnboardingCreateVaultScreen(
 ) {
     val cs = MaterialTheme.colorScheme
     val extras = LocalVaultExtraColors.current
+    val shapes = LocalVaultShapes.current
     var passphrase by remember { mutableStateOf("") }
     var confirm by remember { mutableStateOf("") }
     var showPass by remember { mutableStateOf(false) }
@@ -167,7 +166,7 @@ fun OnboardingCreateVaultScreen(
                 AuthTrustBadges()
             }
 
-            val cardShape = RoundedCornerShape(24.dp)
+            val cardShape = shapes.card
             Surface(
                 shape = cardShape,
                 color = extras.cardSurface,
@@ -190,7 +189,7 @@ fun OnboardingCreateVaultScreen(
                             }
                         },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false, imeAction = ImeAction.Next),
-                        shape = RoundedCornerShape(16.dp),
+                        shape = shapes.input,
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
@@ -205,14 +204,14 @@ fun OnboardingCreateVaultScreen(
                         visualTransformation = dev.localvault.secure.ui.components.rememberSecretFieldTransformation(revealed = showPass, charset = dev.localvault.secure.ui.components.ScrambleCharset.PASSWORD, durationMs = 300, triggerKey = showPass),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false, imeAction = ImeAction.Done),
                         keyboardActions = KeyboardActions(onDone = { if (!isBusy) submit() }),
-                        shape = RoundedCornerShape(16.dp),
+                        shape = shapes.input,
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
 
                     val shownError = localError ?: errorMessage
                     AnimatedVisibility(visible = !shownError.isNullOrBlank()) {
-                        Surface(shape = RoundedCornerShape(12.dp), color = cs.errorContainer, modifier = Modifier.fillMaxWidth()) {
+                        Surface(shape = shapes.cardCompact, color = cs.errorContainer, modifier = Modifier.fillMaxWidth()) {
                             Text(shownError ?: "", color = cs.onErrorContainer, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(12.dp))
                         }
                     }
@@ -220,11 +219,11 @@ fun OnboardingCreateVaultScreen(
                     Button(
                         onClick = ::submit,
                         enabled = !isBusy,
-                        shape = CircleShape,
+                        shape = shapes.button,
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(52.dp)
-                            .tintedElevation(if (isBusy) 0.dp else 8.dp, CircleShape, cs.primary, ambientAlpha = 0.22f, spotAlpha = 0.30f),
+                            .tintedElevation(if (isBusy) 0.dp else 8.dp, shapes.button, cs.primary, ambientAlpha = 0.22f, spotAlpha = 0.30f),
                     ) {
                         if (isBusy) {
                             CircularProgressIndicator(strokeWidth = 2.5.dp, modifier = Modifier.size(20.dp), color = cs.onPrimary)
@@ -263,6 +262,7 @@ fun UnlockVaultScreen(
 ) {
     val cs = MaterialTheme.colorScheme
     val extras = LocalVaultExtraColors.current
+    val shapes = LocalVaultShapes.current
     val haptics = LocalHapticFeedback.current
     var passphrase by remember { mutableStateOf("") }
     var showPass by remember { mutableStateOf(false) }
@@ -334,7 +334,7 @@ fun UnlockVaultScreen(
             }
 
             AnimatedVisibility(visible = bioInvalidatedNotice) {
-                Surface(shape = RoundedCornerShape(16.dp), color = cs.tertiaryContainer, contentColor = cs.onTertiaryContainer, modifier = Modifier.fillMaxWidth()) {
+                Surface(shape = shapes.cardCompact, color = cs.tertiaryContainer, contentColor = cs.onTertiaryContainer, modifier = Modifier.fillMaxWidth()) {
                     Row(modifier = Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Top) {
                         Icon(Icons.Rounded.Warning, contentDescription = null, modifier = Modifier.size(18.dp))
                         Text("Biometric key invalidated because device biometrics changed. Unlock with your master passphrase to re-enable.", style = MaterialTheme.typography.bodySmall)
@@ -342,16 +342,15 @@ fun UnlockVaultScreen(
                 }
             }
 
-            // Primary 1-tap Biometric CTA when enrolled
             if (biometricEnrolled && biometricReady && !bioInvalidatedNotice) {
                 Button(
                     onClick = onUnlockWithBiometric,
                     enabled = !isLockedOut && !isBusy,
-                    shape = CircleShape,
+                    shape = shapes.button,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(56.dp)
-                        .tintedElevation(if (isLockedOut || isBusy) 0.dp else 10.dp, CircleShape, cs.primary, ambientAlpha = 0.24f, spotAlpha = 0.34f),
+                        .tintedElevation(if (isLockedOut || isBusy) 0.dp else 10.dp, shapes.button, cs.primary, ambientAlpha = 0.24f, spotAlpha = 0.34f),
                 ) {
                     Icon(Icons.Rounded.Fingerprint, contentDescription = null, modifier = Modifier.size(24.dp))
                     Spacer(Modifier.size(8.dp))
@@ -360,7 +359,7 @@ fun UnlockVaultScreen(
             }
 
             AnimatedVisibility(visible = wipeOnMaxFailures && failedAttempts >= 5) {
-                Surface(shape = CircleShape, color = cs.errorContainer) {
+                Surface(shape = shapes.badge, color = cs.errorContainer) {
                     Text(
                         "${(10 - failedAttempts).coerceAtLeast(0)} attempts left before auto-wipe",
                         color = cs.onErrorContainer,
@@ -371,13 +370,13 @@ fun UnlockVaultScreen(
             }
 
             if (biometricEnrolled && biometricReady && !bioInvalidatedNotice && !showPassForm) {
-                TextButton(onClick = { showPassForm = true }) {
+                TextButton(onClick = { showPassForm = true }, shape = shapes.button) {
                     Text("Use master passphrase instead")
                 }
             }
 
             AnimatedVisibility(visible = showPassForm) {
-                val cardShape = RoundedCornerShape(24.dp)
+                val cardShape = shapes.card
                 Surface(
                     shape = cardShape,
                     color = extras.cardSurface,
@@ -401,13 +400,13 @@ fun UnlockVaultScreen(
                             },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false, imeAction = ImeAction.Done),
                             keyboardActions = KeyboardActions(onDone = { submit() }),
-                            shape = RoundedCornerShape(16.dp),
+                            shape = shapes.input,
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth(),
                         )
 
                         AnimatedVisibility(visible = isLockedOut || !errorMessage.isNullOrBlank()) {
-                            Surface(shape = RoundedCornerShape(12.dp), color = cs.errorContainer, modifier = Modifier.fillMaxWidth()) {
+                            Surface(shape = shapes.cardCompact, color = cs.errorContainer, modifier = Modifier.fillMaxWidth()) {
                                 Text(
                                     text = if (isLockedOut) "Too many attempts. Try again in ${remainingLockSec}s." else errorMessage.orEmpty(),
                                     color = cs.onErrorContainer,
@@ -421,11 +420,11 @@ fun UnlockVaultScreen(
                         Button(
                             onClick = ::submit,
                             enabled = passphrase.isNotEmpty() && !isLockedOut && !isBusy,
-                            shape = CircleShape,
+                            shape = shapes.button,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(52.dp)
-                                .tintedElevation(if (passphrase.isNotEmpty() && !isLockedOut && !isBusy) 8.dp else 0.dp, CircleShape, cs.primary, ambientAlpha = 0.22f, spotAlpha = 0.30f),
+                                .tintedElevation(if (passphrase.isNotEmpty() && !isLockedOut && !isBusy) 8.dp else 0.dp, shapes.button, cs.primary, ambientAlpha = 0.22f, spotAlpha = 0.30f),
                         ) {
                             if (isBusy) {
                                 CircularProgressIndicator(strokeWidth = 2.5.dp, modifier = Modifier.size(20.dp), color = cs.onPrimary)
@@ -442,7 +441,7 @@ fun UnlockVaultScreen(
     }
 }
 
-/** Recovery screen when vault.enc.json exists but cannot be parsed (fixes H1 silent overwrite!). */
+/** Recovery screen when vault.enc.json exists but cannot be parsed. */
 @Composable
 fun CorruptVaultRecoveryScreen(
     reason: String,
@@ -450,13 +449,14 @@ fun CorruptVaultRecoveryScreen(
 ) {
     val cs = MaterialTheme.colorScheme
     val extras = LocalVaultExtraColors.current
+    val shapes = LocalVaultShapes.current
     var confirmReset by remember { mutableStateOf(false) }
 
     Box(
         modifier = Modifier.fillMaxSize().background(cs.background).statusBarsPadding().navigationBarsPadding().padding(24.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Surface(shape = RoundedCornerShape(28.dp), color = cs.errorContainer, contentColor = cs.onErrorContainer, modifier = Modifier.fillMaxWidth()) {
+        Surface(shape = shapes.dialog, color = cs.errorContainer, contentColor = cs.onErrorContainer, modifier = Modifier.fillMaxWidth().specularBorder(shapes.dialog, isOnGradient = false, isDark = extras.isDark, accent = cs.error)) {
             Column(modifier = Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Icon(Icons.Rounded.Warning, contentDescription = null, modifier = Modifier.size(32.dp))
                 Text("Vault file could not be read", style = MaterialTheme.typography.headlineSmall)
@@ -467,7 +467,7 @@ fun CorruptVaultRecoveryScreen(
                 if (!confirmReset) {
                     OutlinedButton(
                         onClick = { confirmReset = true },
-                        shape = CircleShape,
+                        shape = shapes.button,
                         border = androidx.compose.foundation.BorderStroke(1.dp, cs.onErrorContainer.copy(alpha = 0.5f)),
                         colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(contentColor = cs.onErrorContainer),
                     ) {
@@ -477,11 +477,12 @@ fun CorruptVaultRecoveryScreen(
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         TextButton(
                             onClick = { confirmReset = false },
+                            shape = shapes.button,
                             colors = androidx.compose.material3.ButtonDefaults.textButtonColors(contentColor = cs.onErrorContainer),
                         ) { Text("Cancel") }
                         Button(
                             onClick = onResetVault,
-                            shape = CircleShape,
+                            shape = shapes.button,
                             colors = androidx.compose.material3.ButtonDefaults.buttonColors(
                                 containerColor = extras.exportDanger,
                                 contentColor = androidx.compose.ui.graphics.Color.White,

@@ -3,7 +3,6 @@ package dev.localvault.secure.ui.screens
 import android.os.Build
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -23,15 +22,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ChevronRight
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.ExpandLess
@@ -58,13 +54,10 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -78,11 +71,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -93,19 +83,29 @@ import dev.localvault.secure.crypto.DevicePosture
 import dev.localvault.secure.crypto.VaultAuditReport
 import dev.localvault.secure.model.AppPrefs
 import dev.localvault.secure.model.AutoLockOption
+import dev.localvault.secure.model.BackdropPreset
+import dev.localvault.secure.model.BorderPreset
+import dev.localvault.secure.model.CardColorMode
 import dev.localvault.secure.model.ClipboardTimeoutOption
+import dev.localvault.secure.model.FontPreset
+import dev.localvault.secure.model.GlowIntensity
 import dev.localvault.secure.model.SeedPalette
+import dev.localvault.secure.model.ShapePreset
 import dev.localvault.secure.model.ThemeMode
 import dev.localvault.secure.model.UiDensity
 import dev.localvault.secure.model.UiStyle
+import dev.localvault.secure.ui.components.CardSurfacePattern
 import dev.localvault.secure.ui.components.ExpressiveSegmentedControl
 import dev.localvault.secure.ui.components.SecureDialogWindow
+import dev.localvault.secure.ui.components.VaultFilterPill
+import dev.localvault.secure.ui.components.VaultProgressRing
+import dev.localvault.secure.ui.components.VaultSwitch
 import dev.localvault.secure.ui.components.VellumAppIcon
 import dev.localvault.secure.ui.components.VibrantIconTile
 import dev.localvault.secure.ui.components.segmentedRowShape
 import dev.localvault.secure.ui.theme.ExpressiveMotion
 import dev.localvault.secure.ui.theme.LocalVaultExtraColors
-import dev.localvault.secure.ui.theme.PlayfulColors
+import dev.localvault.secure.ui.theme.LocalVaultShapes
 import dev.localvault.secure.ui.theme.specularBorder
 import dev.localvault.secure.ui.theme.tintedElevation
 import kotlinx.coroutines.Dispatchers
@@ -139,6 +139,12 @@ fun SecurityScreen(
     onDynamicColorChange: (Boolean) -> Unit,
     onUiStyleChange: (UiStyle) -> Unit = {},
     onUiDensityChange: (UiDensity) -> Unit = {},
+    onShapePresetChange: (ShapePreset) -> Unit = {},
+    onFontPresetChange: (FontPreset) -> Unit = {},
+    onBorderPresetChange: (BorderPreset) -> Unit = {},
+    onBackdropPresetChange: (BackdropPreset) -> Unit = {},
+    onCardColorModeChange: (CardColorMode) -> Unit = {},
+    onGlowIntensityChange: (GlowIntensity) -> Unit = {},
     onToggleCrtMode: (Boolean) -> Unit = {},
     onToggleCrtBootAnim: (Boolean) -> Unit = {},
     onToggleTelemetryStrip: (Boolean) -> Unit = {},
@@ -156,13 +162,15 @@ fun SecurityScreen(
     val context = LocalContext.current
     val cs = MaterialTheme.colorScheme
     val extras = LocalVaultExtraColors.current
+    val shapes = LocalVaultShapes.current
     var showWipeConfirmDialog by remember { mutableStateOf(false) }
     var showAutoWipeDialog by remember { mutableStateOf(false) }
     var showLicensesDialog by remember { mutableStateOf(false) }
     var advancedExpanded by remember { mutableStateOf(false) }
+    var customizeExpanded by remember { mutableStateOf(true) }
     var healthExpanded by remember(audit.issueCount) { mutableStateOf(audit.issueCount > 0) }
 
-    val scoreSweep by animateFloatAsState((audit.healthScore / 100f * 360f).coerceIn(0f, 360f), ExpressiveMotion.slowSpatial(), label = "scoreArc")
+    val scoreFraction by animateFloatAsState((audit.healthScore / 100f).coerceIn(0f, 1f), ExpressiveMotion.slowSpatial(), label = "scoreArc")
     val scoreColor = when {
         audit.healthScore >= 85 -> extras.success
         audit.healthScore >= 60 -> extras.warning
@@ -172,6 +180,7 @@ fun SecurityScreen(
     if (showAutoWipeDialog) {
         AlertDialog(
             onDismissRequest = { showAutoWipeDialog = false },
+            shape = shapes.dialog,
             properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
             title = {
                 SecureDialogWindow(prefs.blockScreenshots, forceSecure = true)
@@ -179,7 +188,7 @@ fun SecurityScreen(
             },
             text = { Text("If someone enters the wrong main password 10 times, Vellum will permanently erase your saved items from this phone. Keep an encrypted backup somewhere safe first.") },
             confirmButton = {
-                Button(onClick = { showAutoWipeDialog = false; onToggleWipeOnFailure(true) }, shape = CircleShape) { Text("Turn on") }
+                Button(onClick = { showAutoWipeDialog = false; onToggleWipeOnFailure(true) }, shape = shapes.button) { Text("Turn on") }
             },
             dismissButton = {
                 TextButton(onClick = { showAutoWipeDialog = false }) { Text("Cancel") }
@@ -190,6 +199,7 @@ fun SecurityScreen(
     if (showWipeConfirmDialog) {
         AlertDialog(
             onDismissRequest = { showWipeConfirmDialog = false },
+            shape = shapes.dialog,
             properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
             title = {
                 SecureDialogWindow(prefs.blockScreenshots, forceSecure = true)
@@ -199,7 +209,7 @@ fun SecurityScreen(
             confirmButton = {
                 Button(
                     onClick = { showWipeConfirmDialog = false; onResetVault() },
-                    shape = CircleShape,
+                    shape = shapes.button,
                     colors = ButtonDefaults.buttonColors(containerColor = extras.exportDanger, contentColor = Color.White),
                 ) { Text("Erase vault") }
             },
@@ -249,9 +259,9 @@ fun SecurityScreen(
             }
         }
 
-        // Compact Vault Checkup Ring
+        // Compact Vault Checkup Gauge (circular in M3, square/chamfered perimeter otherwise)
         item {
-            val cardShape = RoundedCornerShape(24.dp)
+            val cardShape = shapes.card
             Surface(
                 shape = cardShape,
                 color = extras.cardSurface,
@@ -269,21 +279,19 @@ fun SecurityScreen(
                         horizontalArrangement = Arrangement.spacedBy(16.dp),
                     ) {
                         Box(modifier = Modifier.size(64.dp), contentAlignment = Alignment.Center) {
-                            Canvas(modifier = Modifier.fillMaxSize()) {
-                                drawArc(cs.surfaceContainerHighest, 0f, 360f, false, style = Stroke(7.dp.toPx()))
-                                drawArc(
-                                    brush = Brush.sweepGradient(
-                                        listOf(extras.brandStart, extras.brandEnd, extras.brandToneEnd, extras.success, extras.brandStart),
-                                    ),
-                                    startAngle = -90f,
-                                    sweepAngle = scoreSweep,
-                                    useCenter = false,
-                                    style = Stroke(7.dp.toPx(), cap = StrokeCap.Round),
-                                )
-                            }
+                            VaultProgressRing(
+                                fraction = scoreFraction,
+                                activeColor = scoreColor,
+                                trackColor = cs.surfaceContainerHighest,
+                                strokeWidth = 7.dp,
+                                modifier = Modifier.fillMaxSize(),
+                                brush = Brush.sweepGradient(
+                                    listOf(extras.brandStart, extras.brandEnd, extras.brandToneEnd, extras.success, extras.brandStart),
+                                ),
+                            )
                             Text(
                                 audit.healthScore.toString(),
-                                style = MaterialTheme.typography.titleMedium.copy(fontFamily = FontFamily.Monospace, fontFeatureSettings = "tnum"),
+                                style = MaterialTheme.typography.titleMedium.copy(fontFamily = extras.codeFont, fontFeatureSettings = "tnum"),
                                 fontWeight = FontWeight.ExtraBold,
                                 color = scoreColor,
                             )
@@ -298,7 +306,7 @@ fun SecurityScreen(
                                     modifier = Modifier.weight(1f, fill = false),
                                 )
                                 if (audit.issueCount == 0) {
-                                    Surface(shape = CircleShape, color = extras.successContainer) {
+                                    Surface(shape = shapes.badge, color = extras.successContainer) {
                                         Text(
                                             "All clear",
                                             style = MaterialTheme.typography.labelSmall,
@@ -405,7 +413,7 @@ fun SecurityScreen(
                             Text("Main password", style = MaterialTheme.typography.titleMedium)
                             Text("Change the passphrase used to lock this vault.", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
                         }
-                        FilledTonalButton(onClick = onChangePassphraseClick, shape = CircleShape) { Text("Change") }
+                        FilledTonalButton(onClick = onChangePassphraseClick, shape = shapes.button) { Text("Change") }
                     }
                 }
                 Surface(shape = segmentedRowShape(2, 4), color = extras.cardSurface, modifier = Modifier.fillMaxWidth()) {
@@ -423,11 +431,11 @@ fun SecurityScreen(
                             }
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            FilledTonalButton(onClick = onSetOrChangeStepUpPin, shape = CircleShape) {
+                            FilledTonalButton(onClick = onSetOrChangeStepUpPin, shape = shapes.button) {
                                 Text(if (hasStepUpPin) "Change PIN" else "Set PIN")
                             }
                             if (hasStepUpPin) {
-                                OutlinedButton(onClick = onRemoveStepUpPin, shape = CircleShape) {
+                                OutlinedButton(onClick = onRemoveStepUpPin, shape = shapes.button) {
                                     Text("Remove", color = cs.error)
                                 }
                             }
@@ -445,7 +453,7 @@ fun SecurityScreen(
                         }
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             for (opt in AutoLockOption.entries) {
-                                FilterChip(selected = prefs.autoLock == opt, onClick = { onAutoLockChange(opt) }, label = { Text(opt.label) })
+                                VaultFilterPill(label = opt.label, selected = prefs.autoLock == opt, onClick = { onAutoLockChange(opt) })
                             }
                         }
                     }
@@ -467,7 +475,7 @@ fun SecurityScreen(
                                     Text("System Autofill", style = MaterialTheme.typography.titleMedium)
                                     Box(
                                         modifier = Modifier
-                                            .clip(CircleShape)
+                                            .clip(shapes.badge)
                                             .background(if (autofillEnabled) extras.successContainer else cs.surfaceContainerHighest)
                                             .padding(horizontal = 8.dp, vertical = 2.dp),
                                     ) {
@@ -492,7 +500,7 @@ fun SecurityScreen(
                             style = MaterialTheme.typography.bodySmall,
                             color = cs.onSurfaceVariant,
                         )
-                        FilledTonalButton(onClick = onOpenAutofillSettings, shape = CircleShape) {
+                        FilledTonalButton(onClick = onOpenAutofillSettings, shape = shapes.button) {
                             Text(if (autofillEnabled) "Manage in Android" else "Turn on Autofill")
                         }
                     }
@@ -566,7 +574,7 @@ fun SecurityScreen(
                                     selected = prefs.clipboardTimeoutSec,
                                     onSelect = onClipboardTimeoutChange,
                                 )
-                                OutlinedButton(onClick = onClearClipboardNow, shape = CircleShape, modifier = Modifier.fillMaxWidth()) {
+                                OutlinedButton(onClick = onClearClipboardNow, shape = shapes.button, modifier = Modifier.fillMaxWidth()) {
                                     Text(if (clipboardBanner.active) "Clear now (${clipboardBanner.remainingSec}s left)" else "Clear clipboard now")
                                 }
                             }
@@ -576,86 +584,143 @@ fun SecurityScreen(
             }
         }
 
-        // Appearance & Funky UI Studio
+        // Appearance & Theme Studio
         item {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 GroupLabel("APPEARANCE & UI SKINS")
-                val previewShape = MaterialTheme.shapes.large
+                val previewShape = shapes.card
                 Surface(
                     shape = previewShape,
                     color = extras.cardSurface,
                     modifier = Modifier
                         .fillMaxWidth()
+                        .tintedElevation(if (extras.isDark) 0.dp else 6.dp, previewShape, cs.primary, ambientAlpha = 0.06f, spotAlpha = 0.12f)
                         .specularBorder(previewShape, isOnGradient = false, isDark = extras.isDark, accent = cs.primary),
                 ) {
                     Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                        // Live miniature card preview reacting immediately to style, palette & CRT settings
-                        val miniShape = MaterialTheme.shapes.large
-                        Surface(
-                            shape = miniShape,
-                            color = Color.Transparent,
+                        // Live miniature card preview reflecting active shape, font, border, palette, card mode, CRT & telemetry
+                        val miniShape = shapes.card
+                        Box(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(miniShape)
                                 .background(Brush.linearGradient(listOf(extras.brandStart, extras.brandEnd)))
                                 .specularBorder(miniShape, isOnGradient = true, isDark = extras.isDark),
                         ) {
-                            Row(
+                            CardSurfacePattern(modifier = Modifier.matchParentSize())
+                            Column(
                                 modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
-                                VellumAppIcon(size = 38.dp, cornerRadius = 11.dp, contentDescription = null)
-                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    Text(
-                                        "${prefs.uiStyle.label.uppercase(java.util.Locale.ROOT)} · ${prefs.palette.label.uppercase(java.util.Locale.ROOT)}",
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = Color.White,
-                                        maxLines = 1,
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                ) {
+                                    VellumAppIcon(size = 38.dp, cornerRadius = 11.dp, contentDescription = null)
+                                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Text(
+                                            "${prefs.uiStyle.label.uppercase(java.util.Locale.ROOT)} · ${prefs.palette.label.uppercase(java.util.Locale.ROOT)}",
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = Color.White,
+                                            maxLines = 1,
+                                        )
+                                        Text(
+                                            "4242 · 10/31 · ${extras.shapePreset.label} · ${extras.fontPreset.label}",
+                                            style = MaterialTheme.typography.bodySmall.copy(fontFamily = extras.codeFont, fontFeatureSettings = "tnum"),
+                                            color = Color.White.copy(alpha = 0.90f),
+                                            maxLines = 1,
+                                        )
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .size(12.dp)
+                                            .clip(shapes.indicator)
+                                            .background(Color.White),
                                     )
-                                    Text(
-                                        "•••• 4242 · 10/31${if (prefs.crtMode) " · CRT" else ""}${if (prefs.showTelemetryStrip) " · HUD" else ""}",
-                                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-                                        color = Color.White.copy(alpha = 0.88f),
-                                        maxLines = 1,
-                                    )
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(shapes.badge)
+                                            .background(Color.White.copy(alpha = 0.22f))
+                                            .padding(horizontal = 8.dp, vertical = 3.dp),
+                                    ) {
+                                        Text(
+                                            if (extras.useThemeSyncedCards) "SYNCED" else "VIBRANT",
+                                            color = Color.White,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                        )
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(shapes.badge)
+                                            .background(Color.White.copy(alpha = 0.22f))
+                                            .padding(horizontal = 8.dp, vertical = 3.dp),
+                                    ) {
+                                        Text(
+                                            extras.borderPreset.label.uppercase(java.util.Locale.ROOT),
+                                            color = Color.White,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                        )
+                                    }
+                                    Spacer(Modifier.weight(1f))
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(shapes.button)
+                                            .background(Color.White)
+                                            .padding(horizontal = 10.dp, vertical = 4.dp),
+                                    ) {
+                                        Text(
+                                            if (prefs.crtMode) "CRT ON" else "SAMPLE",
+                                            color = extras.brandStart,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.ExtraBold,
+                                        )
+                                    }
                                 }
                             }
                         }
 
-                        // 1-tap curated theme presets
+                        // 1-tap curated theme presets (resets granular overrides to cohesive AUTO defaults)
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text("Quick presets", style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                FilterChip(
+                                VaultFilterPill(
+                                    label = "Clean",
                                     selected = prefs.palette == SeedPalette.OCEAN && prefs.uiStyle == UiStyle.EXPRESSIVE && !prefs.crtMode && !prefs.showTelemetryStrip,
                                     onClick = { onApplyUiPreset(ThemeMode.SYSTEM, SeedPalette.OCEAN, UiStyle.EXPRESSIVE, false, false, false) },
-                                    label = { Text("Clean") },
                                 )
-                                FilterChip(
+                                VaultFilterPill(
+                                    label = "Night City",
                                     selected = prefs.palette == SeedPalette.CYBERPUNK && prefs.uiStyle == UiStyle.CYBER,
                                     onClick = { onApplyUiPreset(ThemeMode.DARK, SeedPalette.CYBERPUNK, UiStyle.CYBER, true, true, true) },
-                                    label = { Text("Night City") },
                                 )
-                                FilterChip(
+                                VaultFilterPill(
+                                    label = "Matrix CRT",
                                     selected = prefs.palette == SeedPalette.MATRIX && prefs.uiStyle == UiStyle.CONSOLE,
                                     onClick = { onApplyUiPreset(ThemeMode.DARK, SeedPalette.MATRIX, UiStyle.CONSOLE, true, true, true) },
-                                    label = { Text("Matrix CRT") },
                                 )
-                                FilterChip(
+                                VaultFilterPill(
+                                    label = "Retro Tube",
                                     selected = prefs.palette == SeedPalette.AMBER_CRT && prefs.uiStyle == UiStyle.CONSOLE,
                                     onClick = { onApplyUiPreset(ThemeMode.DARK, SeedPalette.AMBER_CRT, UiStyle.CONSOLE, true, true, true) },
-                                    label = { Text("Retro Tube") },
                                 )
-                                FilterChip(
+                                VaultFilterPill(
+                                    label = "Tactical HUD",
                                     selected = prefs.palette == SeedPalette.HUD_CYAN && prefs.uiStyle == UiStyle.HUD,
                                     onClick = { onApplyUiPreset(ThemeMode.DARK, SeedPalette.HUD_CYAN, UiStyle.HUD, false, false, true) },
-                                    label = { Text("Tactical HUD") },
                                 )
-                                FilterChip(
+                                VaultFilterPill(
+                                    label = "Synthwave",
                                     selected = prefs.palette == SeedPalette.SYNTHWAVE && prefs.uiStyle == UiStyle.CYBER,
                                     onClick = { onApplyUiPreset(ThemeMode.DARK, SeedPalette.SYNTHWAVE, UiStyle.CYBER, true, false, true) },
-                                    label = { Text("Synthwave") },
                                 )
                             }
                         }
@@ -676,16 +741,136 @@ fun SecurityScreen(
                                 for (style in UiStyle.entries) {
                                     val sel = prefs.uiStyle == style
                                     Surface(
-                                        shape = MaterialTheme.shapes.medium,
+                                        shape = shapes.cardCompact,
                                         color = if (sel) cs.primaryContainer else cs.surfaceContainerLow,
                                         modifier = Modifier
                                             .heightIn(min = 48.dp)
-                                            .border(if (sel) 2.dp else 1.dp, if (sel) cs.primary else cs.outlineVariant.copy(alpha = 0.5f), MaterialTheme.shapes.medium)
+                                            .border(if (sel) 2.dp else 1.dp, if (sel) cs.primary else cs.outlineVariant.copy(alpha = 0.5f), shapes.cardCompact)
                                             .clickable { onUiStyleChange(style) },
                                     ) {
                                         Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)) {
                                             Text(style.label, style = MaterialTheme.typography.labelLarge, color = if (sel) cs.onPrimaryContainer else cs.onSurface)
                                             Text(style.subtitle, style = MaterialTheme.typography.bodySmall, color = if (sel) cs.onPrimaryContainer.copy(alpha = 0.8f) else cs.onSurfaceVariant, maxLines = 1)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Expandable Mix & Match Customization Studio (shape, font, card colors, borders, backdrop, intensity)
+                        Surface(
+                            shape = shapes.cardCompact,
+                            color = cs.surfaceContainerLow,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .specularBorder(shapes.cardCompact, isOnGradient = false, isDark = extras.isDark, accent = cs.primary),
+                        ) {
+                            Column {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable { customizeExpanded = !customizeExpanded }
+                                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    Icon(Icons.Rounded.Tune, contentDescription = null, tint = cs.primary, modifier = Modifier.size(18.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text("Customize look & feel", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = cs.onSurface)
+                                        Text(
+                                            "${extras.shapePreset.label} · ${extras.fontPreset.label} · ${extras.borderPreset.label}",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = cs.onSurfaceVariant,
+                                            maxLines = 1,
+                                        )
+                                    }
+                                    Icon(if (customizeExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, contentDescription = null, tint = cs.onSurfaceVariant)
+                                }
+
+                                AnimatedVisibility(visible = customizeExpanded) {
+                                    Column(
+                                        modifier = Modifier.padding(start = 14.dp, end = 14.dp, bottom = 14.dp),
+                                        verticalArrangement = Arrangement.spacedBy(14.dp),
+                                    ) {
+                                        // Corner Shape
+                                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            Text("Corner shape", style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
+                                            Text(
+                                                "Only Material 3 Pill uses circles; every other option turns pills, buttons, dots & switches square.",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = cs.onSurfaceVariant.copy(alpha = 0.85f),
+                                            )
+                                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                for (sp in ShapePreset.entries) {
+                                                    VaultFilterPill(
+                                                        label = sp.label,
+                                                        selected = prefs.shapePreset == sp,
+                                                        onClick = { onShapePresetChange(sp) },
+                                                    )
+                                                }
+                                            }
+                                        }
+
+                                        // Font Family
+                                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            Text("Font family", style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
+                                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                for (fp in FontPreset.entries) {
+                                                    VaultFilterPill(
+                                                        label = fp.label,
+                                                        selected = prefs.fontPreset == fp,
+                                                        onClick = { onFontPresetChange(fp) },
+                                                    )
+                                                }
+                                            }
+                                        }
+
+                                        // Card Colors
+                                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            Text("Card colors", style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
+                                            ExpressiveSegmentedControl(
+                                                options = CardColorMode.entries.map { it to it.label },
+                                                selected = prefs.cardColorMode,
+                                                onSelect = onCardColorModeChange,
+                                            )
+                                        }
+
+                                        // Frame Border
+                                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            Text("Frame border", style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
+                                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                for (bp in BorderPreset.entries) {
+                                                    VaultFilterPill(
+                                                        label = bp.label,
+                                                        selected = prefs.borderPreset == bp,
+                                                        onClick = { onBorderPresetChange(bp) },
+                                                    )
+                                                }
+                                            }
+                                        }
+
+                                        // Backdrop Style
+                                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            Text("Backdrop pattern", style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
+                                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                for (bp in BackdropPreset.entries) {
+                                                    VaultFilterPill(
+                                                        label = bp.label,
+                                                        selected = prefs.backdropPreset == bp,
+                                                        onClick = { onBackdropPresetChange(bp) },
+                                                    )
+                                                }
+                                            }
+                                        }
+
+                                        // Glow & Scanline Intensity
+                                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            Text("Glow & scanline intensity", style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
+                                            ExpressiveSegmentedControl(
+                                                options = GlowIntensity.entries.map { it to it.label },
+                                                selected = prefs.glowIntensity,
+                                                onSelect = onGlowIntensityChange,
+                                            )
                                         }
                                     }
                                 }
@@ -737,15 +922,15 @@ fun SecurityScreen(
                                         Row(
                                             modifier = Modifier
                                                 .heightIn(min = 48.dp)
-                                                .clip(CircleShape)
+                                                .clip(shapes.chip)
                                                 .background(if (selected) cs.primaryContainer else cs.surfaceContainerLow)
-                                                .border(if (selected) 2.dp else 1.dp, if (selected) cs.primary else cs.outlineVariant.copy(alpha = 0.5f), CircleShape)
+                                                .border(if (selected) 2.dp else 1.dp, if (selected) cs.primary else cs.outlineVariant.copy(alpha = 0.5f), shapes.chip)
                                                 .clickable { onPaletteChange(pal) }
                                                 .padding(start = 10.dp, end = 14.dp),
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                                         ) {
-                                            Box(modifier = Modifier.size(22.dp).clip(CircleShape).background(dotColor), contentAlignment = Alignment.Center) {
+                                            Box(modifier = Modifier.size(22.dp).clip(shapes.indicator).background(dotColor), contentAlignment = Alignment.Center) {
                                                 if (selected) Icon(Icons.Rounded.Check, contentDescription = null, tint = if (extras.isDark) Color.Black else Color.White, modifier = Modifier.size(14.dp))
                                             }
                                             Text(pal.label, style = MaterialTheme.typography.labelLarge, color = if (selected) cs.onPrimaryContainer else cs.onSurface)
@@ -785,7 +970,7 @@ fun SecurityScreen(
                                 }
                                 FilledTonalButton(
                                     onClick = onPreviewCrtBoot,
-                                    shape = CircleShape,
+                                    shape = shapes.button,
                                     modifier = Modifier.heightIn(min = 44.dp),
                                 ) {
                                     Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -812,7 +997,13 @@ fun SecurityScreen(
 
         // Collapsible Advanced & Device Check + Danger Zone
         item {
-            Surface(shape = RoundedCornerShape(22.dp), color = extras.cardSurface, modifier = Modifier.fillMaxWidth()) {
+            Surface(
+                shape = shapes.card,
+                color = extras.cardSurface,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .specularBorder(shapes.card, isOnGradient = false, isDark = extras.isDark, accent = cs.primary),
+            ) {
                 Column {
                     Row(
                         modifier = Modifier
@@ -834,7 +1025,7 @@ fun SecurityScreen(
                             modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
                             verticalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
-                            Surface(shape = RoundedCornerShape(16.dp), color = cs.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
+                            Surface(shape = shapes.cardCompact, color = cs.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
                                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                     StatusLine(posture.deviceLockEnabled, if (posture.deviceLockEnabled) "Phone screen lock is active" else "No phone screen lock detected")
                                     StatusLine(posture.biometricReady, if (posture.biometricReady) "Strong biometrics are ready" else "No strong biometric enrolled")
@@ -848,7 +1039,7 @@ fun SecurityScreen(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(16.dp))
+                                    .clip(shapes.cardCompact)
                                     .background(cs.surfaceContainerLow)
                                     .clickable {
                                         if (prefs.wipeOnMaxFailures) onToggleWipeOnFailure(false) else showAutoWipeDialog = true
@@ -871,7 +1062,7 @@ fun SecurityScreen(
                             }
                             OutlinedButton(
                                 onClick = { showWipeConfirmDialog = true },
-                                shape = CircleShape,
+                                shape = shapes.button,
                                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                             ) {
                                 Text("Reset & erase vault", color = cs.error, fontWeight = FontWeight.Bold)
@@ -895,7 +1086,7 @@ fun SecurityScreen(
                     ) {
                         VibrantIconTile(Icons.Rounded.Info, extras.brandStart, extras.brandEnd, size = 38.dp, corner = 12.dp)
                         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text("Vellum v4.6.0", style = MaterialTheme.typography.titleMedium)
+                            Text("Vellum v4.7.0", style = MaterialTheme.typography.titleMedium)
                             Text(
                                 "Encrypted on-device with Argon2id + AES-256-GCM. No internet access, accounts, ads, or trackers.",
                                 style = MaterialTheme.typography.bodySmall,
@@ -938,6 +1129,8 @@ private fun OpenSourceLicensesDialog(
     loadFullMlKitLicenses: suspend () -> List<String>,
     onDismiss: () -> Unit,
 ) {
+    val extras = LocalVaultExtraColors.current
+    val shapes = LocalVaultShapes.current
     var notices by remember { mutableStateOf<List<String>?>(null) }
     var showFullMlKit by remember { mutableStateOf(false) }
     var mlKitChunks by remember { mutableStateOf<List<String>?>(null) }
@@ -959,6 +1152,7 @@ private fun OpenSourceLicensesDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        shape = shapes.dialog,
         properties = DialogProperties(securePolicy = if (blockScreenshots) SecureFlagPolicy.SecureOn else SecureFlagPolicy.Inherit),
         title = {
             SecureDialogWindow(blockScreenshots)
@@ -980,7 +1174,7 @@ private fun OpenSourceLicensesDialog(
                     items(activeChunks.size) { idx ->
                         Text(
                             text = activeChunks[idx],
-                            style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace, fontSize = 11.sp, lineHeight = 15.sp),
+                            style = MaterialTheme.typography.bodySmall.copy(fontFamily = extras.codeFont, fontSize = 11.sp, lineHeight = 15.sp),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
@@ -988,7 +1182,7 @@ private fun OpenSourceLicensesDialog(
             }
         },
         confirmButton = {
-            Button(onClick = onDismiss, shape = CircleShape) { Text("Close") }
+            Button(onClick = onDismiss, shape = shapes.button) { Text("Close") }
         },
         dismissButton = {
             TextButton(onClick = { showFullMlKit = !showFullMlKit }) {
@@ -1038,28 +1232,18 @@ private fun GroupedSwitchItem(
 
 @Composable
 private fun ExpressiveSwitch(checked: Boolean, onCheckedChange: (Boolean) -> Unit, enabled: Boolean = true) {
-    Switch(
-        checked = checked,
-        onCheckedChange = onCheckedChange,
-        enabled = enabled,
-        thumbContent = {
-            Icon(
-                imageVector = if (checked) Icons.Rounded.Check else Icons.Rounded.Close,
-                contentDescription = null,
-                modifier = Modifier.size(SwitchDefaults.IconSize),
-            )
-        },
-    )
+    VaultSwitch(checked = checked, onCheckedChange = onCheckedChange, enabled = enabled)
 }
 
 @Composable
 private fun AuditFindingRow(text: String, ok: Boolean, onClick: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     val extras = LocalVaultExtraColors.current
+    val shapes = LocalVaultShapes.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
+            .clip(shapes.cardCompact)
             .background(cs.surfaceContainerLow)
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 10.dp),

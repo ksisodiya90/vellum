@@ -23,8 +23,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -77,7 +75,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -108,6 +105,7 @@ import dev.localvault.secure.ui.components.TypeBadge
 import dev.localvault.secure.ui.components.itemTypeIcon
 import dev.localvault.secure.ui.theme.ExpressiveMotion
 import dev.localvault.secure.ui.theme.LocalVaultExtraColors
+import dev.localvault.secure.ui.theme.LocalVaultShapes
 import kotlinx.coroutines.delay
 import java.time.Instant
 import java.util.UUID
@@ -293,7 +291,8 @@ fun EditorSheet(
     }
 
     var dirty by remember { mutableStateOf(prefillScan != null || prefillPassword != null) }
-    val fieldShape = RoundedCornerShape(16.dp)
+    val shapes = LocalVaultShapes.current
+    val fieldShape = shapes.input
 
     LaunchedEffect(scannedTotp) {
         val payload = scannedTotp ?: return@LaunchedEffect
@@ -334,13 +333,14 @@ fun EditorSheet(
     if (showDiscardConfirm) {
         AlertDialog(
             onDismissRequest = { showDiscardConfirm = false },
+            shape = shapes.dialog,
             title = {
                 SecureDialogWindow(blockScreenshots)
                 Text("Discard changes?")
             },
             text = { Text("Unsaved edits will be lost.") },
             confirmButton = {
-                Button(onClick = { showDiscardConfirm = false; onDismiss() }, shape = CircleShape) { Text("Discard") }
+                Button(onClick = { showDiscardConfirm = false; onDismiss() }, shape = shapes.button) { Text("Discard") }
             },
             dismissButton = {
                 TextButton(onClick = { showDiscardConfirm = false }) { Text("Keep editing") }
@@ -351,6 +351,7 @@ fun EditorSheet(
     if (showReplacePassConfirm) {
         AlertDialog(
             onDismissRequest = { showReplacePassConfirm = false },
+            shape = shapes.dialog,
             title = {
                 SecureDialogWindow(blockScreenshots)
                 Text("Replace password?")
@@ -364,7 +365,7 @@ fun EditorSheet(
                         showPassword = true
                         dirty = true
                     },
-                    shape = CircleShape,
+                    shape = shapes.button,
                 ) { Text("Generate") }
             },
             dismissButton = {
@@ -376,7 +377,7 @@ fun EditorSheet(
     ModalBottomSheet(
         onDismissRequest = ::requestClose,
         sheetState = sheetState,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        shape = shapes.sheet,
         containerColor = cs.surfaceContainerLow,
     ) {
         SecureDialogWindow(
@@ -421,7 +422,7 @@ fun EditorSheet(
             ) {
                 // Delete confirmation
                 AnimatedVisibility(visible = showDeleteConfirm) {
-                    Surface(shape = RoundedCornerShape(16.dp), color = cs.errorContainer, contentColor = cs.onErrorContainer, modifier = Modifier.fillMaxWidth()) {
+                    Surface(shape = shapes.cardCompact, color = cs.errorContainer, contentColor = cs.onErrorContainer, modifier = Modifier.fillMaxWidth()) {
                         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             Text("Delete this item? You'll have 5 seconds to undo.", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
@@ -432,7 +433,7 @@ fun EditorSheet(
                                 Spacer(Modifier.size(8.dp))
                                 Button(
                                     onClick = { existingItem?.let(onDelete) },
-                                    shape = CircleShape,
+                                    shape = shapes.button,
                                     colors = ButtonDefaults.buttonColors(containerColor = extras.exportDanger, contentColor = Color.White),
                                 ) { Text("Delete") }
                             }
@@ -455,7 +456,7 @@ fun EditorSheet(
                 }
 
                 errorMsg?.let { msg ->
-                    Surface(shape = RoundedCornerShape(12.dp), color = cs.errorContainer, modifier = Modifier.fillMaxWidth()) {
+                    Surface(shape = shapes.cardCompact, color = cs.errorContainer, modifier = Modifier.fillMaxWidth()) {
                         Text(msg, color = cs.onErrorContainer, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(12.dp))
                     }
                 }
@@ -495,12 +496,12 @@ fun EditorSheet(
 
                                 // Quick actions: Scan offline + Smart paste
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                                    FilledTonalButton(onClick = onRequestScanCard, shape = CircleShape, modifier = Modifier.weight(1f)) {
+                                    FilledTonalButton(onClick = onRequestScanCard, shape = shapes.button, modifier = Modifier.weight(1f)) {
                                         Icon(Icons.Rounded.CameraAlt, contentDescription = null, modifier = Modifier.size(18.dp))
                                         Spacer(Modifier.size(6.dp))
                                         Text("Scan card")
                                     }
-                                    OutlinedButton(onClick = ::pasteFromClipboard, shape = CircleShape, modifier = Modifier.weight(1f)) {
+                                    OutlinedButton(onClick = ::pasteFromClipboard, shape = shapes.button, modifier = Modifier.weight(1f)) {
                                         Icon(Icons.Rounded.ContentPaste, contentDescription = null, modifier = Modifier.size(18.dp))
                                         Spacer(Modifier.size(6.dp))
                                         Text("Smart paste")
@@ -509,7 +510,7 @@ fun EditorSheet(
 
                                 AnimatedVisibility(visible = autofillLabel != null) {
                                     Row(
-                                        modifier = Modifier.clip(CircleShape).background(extras.successContainer).padding(horizontal = 12.dp, vertical = 6.dp),
+                                        modifier = Modifier.clip(shapes.badge).background(extras.successContainer).padding(horizontal = 12.dp, vertical = 6.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                                     ) {
@@ -542,7 +543,7 @@ fun EditorSheet(
                                         }
                                         Text(txt, color = col, style = MaterialTheme.typography.bodySmall)
                                     },
-                                    textStyle = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 15.sp),
+                                    textStyle = TextStyle(fontFamily = extras.codeFont, fontSize = 15.sp),
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Next),
                                     shape = fieldShape,
                                     singleLine = true,
@@ -576,7 +577,7 @@ fun EditorSheet(
                                         },
                                         label = { Text("Expiry (MM/YY)") },
                                         placeholder = { Text("08/29") },
-                                        textStyle = TextStyle(fontFamily = FontFamily.Monospace),
+                                        textStyle = TextStyle(fontFamily = extras.codeFont),
                                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Next),
                                         shape = fieldShape,
                                         singleLine = true,
@@ -586,7 +587,7 @@ fun EditorSheet(
                                         value = cardLast4,
                                         onValueChange = { cardLast4 = CardHelpers.digitsOnly(it).take(4); dirty = true },
                                         label = { Text("Last 4") },
-                                        textStyle = TextStyle(fontFamily = FontFamily.Monospace),
+                                        textStyle = TextStyle(fontFamily = extras.codeFont),
                                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Next),
                                         shape = fieldShape,
                                         singleLine = true,
@@ -626,7 +627,7 @@ fun EditorSheet(
                                                 }
                                             }
                                         },
-                                        textStyle = TextStyle(fontFamily = FontFamily.Monospace),
+                                        textStyle = TextStyle(fontFamily = extras.codeFont),
                                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword, autoCorrectEnabled = false, imeAction = ImeAction.Next),
                                         shape = fieldShape,
                                         singleLine = true,
@@ -662,7 +663,7 @@ fun EditorSheet(
                                                 }
                                             }
                                         },
-                                        textStyle = TextStyle(fontFamily = FontFamily.Monospace),
+                                        textStyle = TextStyle(fontFamily = extras.codeFont),
                                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword, autoCorrectEnabled = false, imeAction = ImeAction.Next),
                                         shape = fieldShape,
                                         singleLine = true,
@@ -709,7 +710,7 @@ fun EditorSheet(
                                             val sel = cardTier.isBlank()
                                             Box(
                                                 modifier = Modifier
-                                                    .clip(RoundedCornerShape(10.dp))
+                                                    .clip(shapes.badge)
                                                     .background(if (sel) cs.primary else cs.surfaceContainerHigh)
                                                     .clickable { cardTier = ""; dirty = true }
                                                     .padding(horizontal = 12.dp, vertical = 7.dp),
@@ -727,7 +728,7 @@ fun EditorSheet(
                                             val sel = cardTier.equals(tierOpt.key, ignoreCase = true)
                                             Box(
                                                 modifier = Modifier
-                                                    .clip(RoundedCornerShape(10.dp))
+                                                    .clip(shapes.badge)
                                                     .background(if (sel) cs.primaryContainer else cs.surfaceContainerHigh)
                                                     .clickable { cardTier = if (sel) "" else tierOpt.key; dirty = true }
                                                     .padding(horizontal = 6.dp, vertical = 5.dp),
@@ -780,7 +781,7 @@ fun EditorSheet(
                                             Icon(if (showPassword) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility, contentDescription = "Toggle password")
                                         }
                                     },
-                                    textStyle = TextStyle(fontFamily = FontFamily.Monospace),
+                                    textStyle = TextStyle(fontFamily = extras.codeFont),
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false, imeAction = ImeAction.Next),
                                     shape = fieldShape,
                                     singleLine = true,
@@ -796,7 +797,7 @@ fun EditorSheet(
                                             dirty = true
                                         }
                                     },
-                                    shape = CircleShape,
+                                    shape = shapes.button,
                                 ) {
                                     Icon(Icons.Rounded.Casino, contentDescription = null, modifier = Modifier.size(18.dp))
                                     Spacer(Modifier.size(8.dp))
@@ -827,7 +828,7 @@ fun EditorSheet(
                                             Text("Scan a website QR or enter a Base32 key for offline 2FA codes.")
                                         }
                                     },
-                                    textStyle = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 13.5.sp),
+                                    textStyle = TextStyle(fontFamily = extras.codeFont, fontSize = 13.5.sp),
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
                                     shape = fieldShape,
                                     singleLine = true,
@@ -839,7 +840,7 @@ fun EditorSheet(
                                 ) {
                                     FilledTonalButton(
                                         onClick = onRequestScanTotpQr,
-                                        shape = CircleShape,
+                                        shape = shapes.button,
                                     ) {
                                         Icon(androidx.compose.material.icons.Icons.Rounded.QrCodeScanner, contentDescription = null, modifier = Modifier.size(18.dp))
                                         Spacer(Modifier.size(6.dp))
@@ -853,7 +854,7 @@ fun EditorSheet(
                                 // Password History Accordion (masked by default behind per-row eye toggle)
                                 val hist = existingItem?.passwordHistory.orEmpty()
                                 if (hist.isNotEmpty()) {
-                                    Surface(shape = RoundedCornerShape(16.dp), color = cs.surfaceContainerHigh, modifier = Modifier.fillMaxWidth()) {
+                                    Surface(shape = shapes.cardCompact, color = cs.surfaceContainerHigh, modifier = Modifier.fillMaxWidth()) {
                                         Column {
                                             Row(
                                                 modifier = Modifier.fillMaxWidth().clickable { showHistory = !showHistory; if (!showHistory) revealedHistoryIdx = null }.padding(horizontal = 14.dp, vertical = 12.dp),
@@ -871,7 +872,7 @@ fun EditorSheet(
                                                     hist.forEachIndexed { idx, oldPw ->
                                                         val shown = revealedHistoryIdx == idx
                                                         Row(
-                                                            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(cs.surface).clickable { onCopyHistoryItem(oldPw) }.padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                                                            modifier = Modifier.fillMaxWidth().clip(shapes.tileSmall).background(cs.surface).clickable { onCopyHistoryItem(oldPw) }.padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
                                                             horizontalArrangement = Arrangement.SpaceBetween,
                                                             verticalAlignment = Alignment.CenterVertically,
                                                         ) {
@@ -883,7 +884,7 @@ fun EditorSheet(
                                                                 durationMs = 340,
                                                                 triggerKey = shown,
                                                             )
-                                                            Text(shownHistoryText, fontFamily = FontFamily.Monospace, fontSize = 12.5.sp, modifier = Modifier.weight(1f), maxLines = 1)
+                                                            Text(shownHistoryText, fontFamily = extras.codeFont, fontSize = 12.5.sp, modifier = Modifier.weight(1f), maxLines = 1)
                                                             IconButton(onClick = { revealedHistoryIdx = if (shown) null else idx }) {
                                                                 Icon(if (shown) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility, contentDescription = "Toggle history entry", modifier = Modifier.size(18.dp))
                                                             }
@@ -979,7 +980,7 @@ fun EditorSheet(
                                             }
                                         }
                                     },
-                                    textStyle = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 16.sp, letterSpacing = 1.sp),
+                                    textStyle = TextStyle(fontFamily = extras.codeFont, fontSize = 16.sp, letterSpacing = 1.sp),
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword, autoCorrectEnabled = false, imeAction = ImeAction.Next),
                                     shape = fieldShape,
                                     singleLine = true,
@@ -1016,7 +1017,7 @@ fun EditorSheet(
                                             Icon(if (showKeyValue) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility, contentDescription = "Toggle key visibility")
                                         }
                                     },
-                                    textStyle = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 14.sp),
+                                    textStyle = TextStyle(fontFamily = extras.codeFont, fontSize = 14.sp),
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
                                     shape = fieldShape,
                                     minLines = if (showKeyValue) 3 else 1,
@@ -1051,7 +1052,7 @@ fun EditorSheet(
                 TextButton(onClick = ::requestClose) { Text("Cancel") }
                 Spacer(Modifier.size(8.dp))
                 Button(
-                    shape = CircleShape,
+                    shape = shapes.button,
                     modifier = Modifier.height(48.dp),
                     onClick = {
                         val now = Instant.now().toString()

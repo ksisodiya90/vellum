@@ -345,4 +345,108 @@ class AutofillMatcherTest {
         assertTrue(reloaded.crtBootAnim)
         assertTrue(reloaded.showTelemetryStrip)
     }
+
+    @Test
+    fun themeStudioTokensAndLegacyMigrationWork() {
+        val vaultFile = tempDir.newFile("ts_v.json")
+        val legacyPrefsFile = tempDir.newFile("ts_legacy_p.json")
+        // Simulate pre-v4.7.0 app_prefs.json lacking all 6 new theme studio fields
+        legacyPrefsFile.writeText(
+            """{"theme":"dark","palette":"cyberpunk","uiStyle":"cyber","uiDensity":"compact","crtMode":true,"showTelemetryStrip":true}"""
+        )
+        val legacyStorage = VaultStorage(vaultFile, legacyPrefsFile)
+        val migrated = legacyStorage.loadPrefs()
+        assertEquals(dev.localvault.secure.model.ThemeMode.DARK, migrated.theme)
+        assertEquals(dev.localvault.secure.model.SeedPalette.CYBERPUNK, migrated.palette)
+        assertEquals(dev.localvault.secure.model.UiStyle.CYBER, migrated.uiStyle)
+        assertEquals(dev.localvault.secure.model.ShapePreset.AUTO, migrated.shapePreset)
+        assertEquals(dev.localvault.secure.model.FontPreset.AUTO, migrated.fontPreset)
+        assertEquals(dev.localvault.secure.model.BorderPreset.AUTO, migrated.borderPreset)
+        assertEquals(dev.localvault.secure.model.BackdropPreset.AUTO, migrated.backdropPreset)
+        assertEquals(dev.localvault.secure.model.CardColorMode.AUTO, migrated.cardColorMode)
+        assertEquals(dev.localvault.secure.model.GlowIntensity.BALANCED, migrated.glowIntensity)
+
+        // Verify all 6 enums round-trip cleanly via fromKey and reject unknown keys gracefully
+        for (sp in dev.localvault.secure.model.ShapePreset.entries) {
+            assertEquals(sp, dev.localvault.secure.model.ShapePreset.fromKey(sp.key))
+        }
+        for (fp in dev.localvault.secure.model.FontPreset.entries) {
+            assertEquals(fp, dev.localvault.secure.model.FontPreset.fromKey(fp.key))
+        }
+        for (bp in dev.localvault.secure.model.BorderPreset.entries) {
+            assertEquals(bp, dev.localvault.secure.model.BorderPreset.fromKey(bp.key))
+        }
+        for (bd in dev.localvault.secure.model.BackdropPreset.entries) {
+            assertEquals(bd, dev.localvault.secure.model.BackdropPreset.fromKey(bd.key))
+        }
+        for (cm in dev.localvault.secure.model.CardColorMode.entries) {
+            assertEquals(cm, dev.localvault.secure.model.CardColorMode.fromKey(cm.key))
+        }
+        for (gi in dev.localvault.secure.model.GlowIntensity.entries) {
+            assertEquals(gi, dev.localvault.secure.model.GlowIntensity.fromKey(gi.key))
+        }
+        assertEquals(dev.localvault.secure.model.ShapePreset.AUTO, dev.localvault.secure.model.ShapePreset.fromKey("unknown"))
+        assertEquals(dev.localvault.secure.model.FontPreset.AUTO, dev.localvault.secure.model.FontPreset.fromKey("unknown"))
+        assertEquals(dev.localvault.secure.model.BorderPreset.AUTO, dev.localvault.secure.model.BorderPreset.fromKey("unknown"))
+        assertEquals(dev.localvault.secure.model.BackdropPreset.AUTO, dev.localvault.secure.model.BackdropPreset.fromKey("unknown"))
+        assertEquals(dev.localvault.secure.model.CardColorMode.AUTO, dev.localvault.secure.model.CardColorMode.fromKey("unknown"))
+        assertEquals(dev.localvault.secure.model.GlowIntensity.BALANCED, dev.localvault.secure.model.GlowIntensity.fromKey("unknown"))
+
+        // Verify resolution rules: only EXPRESSIVE/PILL produces circular shapes
+        assertEquals(
+            dev.localvault.secure.model.ShapePreset.PILL,
+            dev.localvault.secure.ui.theme.resolveShapePreset(
+                dev.localvault.secure.model.ShapePreset.AUTO,
+                dev.localvault.secure.model.UiStyle.EXPRESSIVE,
+            ),
+        )
+        assertEquals(
+            dev.localvault.secure.model.ShapePreset.CHAMFER,
+            dev.localvault.secure.ui.theme.resolveShapePreset(
+                dev.localvault.secure.model.ShapePreset.AUTO,
+                dev.localvault.secure.model.UiStyle.CYBER,
+            ),
+        )
+        assertEquals(
+            dev.localvault.secure.model.ShapePreset.TACTICAL,
+            dev.localvault.secure.ui.theme.resolveShapePreset(
+                dev.localvault.secure.model.ShapePreset.AUTO,
+                dev.localvault.secure.model.UiStyle.HUD,
+            ),
+        )
+        assertEquals(
+            dev.localvault.secure.model.ShapePreset.SQUARE,
+            dev.localvault.secure.ui.theme.resolveShapePreset(
+                dev.localvault.secure.model.ShapePreset.AUTO,
+                dev.localvault.secure.model.UiStyle.CONSOLE,
+            ),
+        )
+        // Interchangeable override works on any style
+        assertEquals(
+            dev.localvault.secure.model.ShapePreset.SQUARE,
+            dev.localvault.secure.ui.theme.resolveShapePreset(
+                dev.localvault.secure.model.ShapePreset.SQUARE,
+                dev.localvault.secure.model.UiStyle.EXPRESSIVE,
+            ),
+        )
+
+        // Full round-trip save & reload of customized theme studio prefs
+        legacyStorage.savePrefs(
+            migrated.copy(
+                shapePreset = dev.localvault.secure.model.ShapePreset.SQUARE,
+                fontPreset = dev.localvault.secure.model.FontPreset.CONDENSED,
+                borderPreset = dev.localvault.secure.model.BorderPreset.RETICLE,
+                backdropPreset = dev.localvault.secure.model.BackdropPreset.DOT_MATRIX,
+                cardColorMode = dev.localvault.secure.model.CardColorMode.THEME_SYNC,
+                glowIntensity = dev.localvault.secure.model.GlowIntensity.BOLD,
+            )
+        )
+        val reloaded = legacyStorage.loadPrefs()
+        assertEquals(dev.localvault.secure.model.ShapePreset.SQUARE, reloaded.shapePreset)
+        assertEquals(dev.localvault.secure.model.FontPreset.CONDENSED, reloaded.fontPreset)
+        assertEquals(dev.localvault.secure.model.BorderPreset.RETICLE, reloaded.borderPreset)
+        assertEquals(dev.localvault.secure.model.BackdropPreset.DOT_MATRIX, reloaded.backdropPreset)
+        assertEquals(dev.localvault.secure.model.CardColorMode.THEME_SYNC, reloaded.cardColorMode)
+        assertEquals(dev.localvault.secure.model.GlowIntensity.BOLD, reloaded.glowIntensity)
+    }
 }

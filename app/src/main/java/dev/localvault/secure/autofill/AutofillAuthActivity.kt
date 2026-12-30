@@ -32,8 +32,6 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -71,7 +69,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -100,15 +97,19 @@ import dev.localvault.secure.model.ItemGradient
 import dev.localvault.secure.model.ItemType
 import dev.localvault.secure.model.StepUpPinConfig
 import dev.localvault.secure.model.VaultItem
+import dev.localvault.secure.ui.components.CardSurfacePattern
 import dev.localvault.secure.ui.components.CardTierPill
 import dev.localvault.secure.ui.components.CardTypeBadge
+import dev.localvault.secure.ui.components.CrtScreenOverlay
 import dev.localvault.secure.ui.components.ExpressiveSegmentedControl
 import dev.localvault.secure.ui.components.IssuerMonogramBadge
 import dev.localvault.secure.ui.components.SecureDialogWindow
 import dev.localvault.secure.ui.components.VellumAppIcon
 import dev.localvault.secure.ui.theme.LocalVaultExtraColors
+import dev.localvault.secure.ui.theme.LocalVaultShapes
 import dev.localvault.secure.ui.theme.SecureVaultTheme
-import dev.localvault.secure.ui.theme.swatch
+import dev.localvault.secure.ui.theme.specularBorder
+import dev.localvault.secure.ui.theme.themedSwatch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -252,139 +253,150 @@ class AutofillAuthActivity : FragmentActivity() {
                 uiStyle = prefs.uiStyle,
                 uiDensity = prefs.uiDensity,
                 crtMode = prefs.crtMode,
+                shapePreset = prefs.shapePreset,
+                fontPreset = prefs.fontPreset,
+                borderPreset = prefs.borderPreset,
+                backdropPreset = prefs.backdropPreset,
+                cardColorMode = prefs.cardColorMode,
+                glowIntensity = prefs.glowIntensity,
             ) {
-                if (!unlocked) {
-                    AutofillUnlockScreen(
-                        origin = origin,
-                        isSaveMode = mode == MODE_SAVE,
-                        isCardForm = parsedForm?.kind == AutofillFormKind.CARD,
-                        biometricEnrolled = bioEnrolled,
-                        biometricReady = bioReady,
-                        lockoutRemainingMs = lockoutMs,
-                        busy = busy,
-                        errorMessage = err,
-                        onClearError = { errorState.value = null },
-                        onUnlockWithBiometric = ::triggerBiometricUnlock,
-                        onUnlockWithPassphrase = ::unlockWithPassphrase,
-                        onCancel = { finishCancelled() },
-                    )
-                } else if (mode == MODE_SAVE) {
-                    savePending?.let { pending ->
-                        AutofillSaveScreen(
-                            pending = pending,
-                            existingItems = items,
+                val rootShapes = LocalVaultShapes.current
+                Box(modifier = Modifier.fillMaxSize()) {
+                    if (!unlocked) {
+                        AutofillUnlockScreen(
+                            origin = origin,
+                            isSaveMode = mode == MODE_SAVE,
+                            isCardForm = parsedForm?.kind == AutofillFormKind.CARD,
+                            biometricEnrolled = bioEnrolled,
+                            biometricReady = bioReady,
+                            lockoutRemainingMs = lockoutMs,
                             busy = busy,
                             errorMessage = err,
-                            onSave = ::saveCandidateItem,
-                            onCancel = {
-                                AutofillSaveBuffer.consume(saveToken)
-                                finishCancelled()
-                            },
+                            onClearError = { errorState.value = null },
+                            onUnlockWithBiometric = ::triggerBiometricUnlock,
+                            onUnlockWithPassphrase = ::unlockWithPassphrase,
+                            onCancel = { finishCancelled() },
                         )
-                    }
-                } else {
-                    val form = parsedForm ?: return@SecureVaultTheme
-                    AutofillPickerScreen(
-                        form = form,
-                        items = items,
-                        onSelectLogin = { item ->
-                            if (AutofillMatcher.requiresInsecureConfirm(item, form.origin)) {
-                                pendingInsecureLoginState.value = item
-                            } else {
-                                completeLoginFill(item)
-                            }
-                        },
-                        onSelectCard = { card ->
-                            val needsCvvStepUp = form.hasCardCvvField &&
-                                card.cvv.isNotBlank() &&
-                                prefs.autofillRequireStepUpForCvv
-                            if (needsCvvStepUp) {
-                                pendingCvvCardState.value = card
-                            } else {
-                                completeCardFill(card, includeCvv = form.hasCardCvvField && card.cvv.isNotBlank())
-                            }
-                        },
-                        onCancel = { finishCancelled() },
-                    )
-
-                    pendingInsecureLogin?.let { login ->
-                        AlertDialog(
-                            onDismissRequest = { pendingInsecureLoginState.value = null },
-                            properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
-                            icon = {
-                                SecureDialogWindow(blockScreenshots = true, forceSecure = true)
-                                Icon(Icons.Rounded.Warning, contentDescription = null, tint = MaterialTheme.colorScheme.error)
-                            },
-                            title = { Text("Fill on unverified destination?", fontWeight = FontWeight.Bold) },
-                            text = {
-                                Text(
-                                    "\"${login.site.ifBlank { CardHelpers.displayHost(login.url) }}\" is saved as HTTPS, but this destination is ${form.origin.displayLabel}. Fill anyway?",
-                                    style = MaterialTheme.typography.bodySmall,
-                                )
-                            },
-                            confirmButton = {
-                                Button(
-                                    shape = CircleShape,
-                                    onClick = {
-                                        pendingInsecureLoginState.value = null
-                                        completeLoginFill(login)
-                                    },
-                                ) { Text("Fill anyway") }
-                            },
-                            dismissButton = {
-                                TextButton(onClick = { pendingInsecureLoginState.value = null }) { Text("Cancel") }
-                            },
-                        )
-                    }
-
-                    pendingCvvCard?.let { card ->
-                        CardCvvChoiceDialog(
-                            card = card,
-                            onFillWithoutCvv = {
-                                pendingCvvCardState.value = null
-                                completeCardFill(card, includeCvv = false)
-                            },
-                            onVerifyForCvv = {
-                                triggerCardCvvStepUp(card)
-                            },
-                            onDismiss = { pendingCvvCardState.value = null },
-                        )
-                    }
-
-                    if (showStepUp) {
-                        AutofillStepUpDialog(
-                            hasStepUpPin = hasPin,
-                            biometricAvailable = bioEnrolled && bioReady && envelope?.biometricSlot != null,
-                            busy = stepUpBusy,
-                            errorMessage = stepUpErr,
-                            lockoutRemainingMs = stepUpLockMs,
-                            masterLockoutRemainingMs = lockoutMs,
-                            onClearError = { stepUpErrorState.value = null },
-                            onTryBiometric = {
-                                pendingCvvCard?.let { triggerCardCvvStepUp(it) }
-                            },
-                            onVerifyPin = { pinChars ->
-                                verifyStepUpPin(pinChars) {
-                                    val c = pendingCvvCardState.value
-                                    showStepUpDialogState.value = false
-                                    pendingCvvCardState.value = null
-                                    if (c != null) completeCardFill(c, includeCvv = true)
+                    } else if (mode == MODE_SAVE) {
+                        savePending?.let { pending ->
+                            AutofillSaveScreen(
+                                pending = pending,
+                                existingItems = items,
+                                busy = busy,
+                                errorMessage = err,
+                                onSave = ::saveCandidateItem,
+                                onCancel = {
+                                    AutofillSaveBuffer.consume(saveToken)
+                                    finishCancelled()
+                                },
+                            )
+                        }
+                    } else {
+                        val form = parsedForm ?: return@Box
+                        AutofillPickerScreen(
+                            form = form,
+                            items = items,
+                            onSelectLogin = { item ->
+                                if (AutofillMatcher.requiresInsecureConfirm(item, form.origin)) {
+                                    pendingInsecureLoginState.value = item
+                                } else {
+                                    completeLoginFill(item)
                                 }
                             },
-                            onVerifyPassphrase = { passChars ->
-                                verifyStepUpPassphrase(passChars) {
-                                    val c = pendingCvvCardState.value
-                                    showStepUpDialogState.value = false
-                                    pendingCvvCardState.value = null
-                                    if (c != null) completeCardFill(c, includeCvv = true)
+                            onSelectCard = { card ->
+                                val needsCvvStepUp = form.hasCardCvvField &&
+                                    card.cvv.isNotBlank() &&
+                                    prefs.autofillRequireStepUpForCvv
+                                if (needsCvvStepUp) {
+                                    pendingCvvCardState.value = card
+                                } else {
+                                    completeCardFill(card, includeCvv = form.hasCardCvvField && card.cvv.isNotBlank())
                                 }
                             },
-                            onDismiss = {
-                                showStepUpDialogState.value = false
-                                stepUpErrorState.value = null
-                            },
+                            onCancel = { finishCancelled() },
                         )
+
+                        pendingInsecureLogin?.let { login ->
+                            AlertDialog(
+                                onDismissRequest = { pendingInsecureLoginState.value = null },
+                                shape = rootShapes.dialog,
+                                properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
+                                icon = {
+                                    SecureDialogWindow(blockScreenshots = true, forceSecure = true)
+                                    Icon(Icons.Rounded.Warning, contentDescription = null, tint = MaterialTheme.colorScheme.error)
+                                },
+                                title = { Text("Fill on unverified destination?", fontWeight = FontWeight.Bold) },
+                                text = {
+                                    Text(
+                                        "\"${login.site.ifBlank { CardHelpers.displayHost(login.url) }}\" is saved as HTTPS, but this destination is ${form.origin.displayLabel}. Fill anyway?",
+                                        style = MaterialTheme.typography.bodySmall,
+                                    )
+                                },
+                                confirmButton = {
+                                    Button(
+                                        shape = rootShapes.button,
+                                        onClick = {
+                                            pendingInsecureLoginState.value = null
+                                            completeLoginFill(login)
+                                        },
+                                    ) { Text("Fill anyway") }
+                                },
+                                dismissButton = {
+                                    TextButton(onClick = { pendingInsecureLoginState.value = null }) { Text("Cancel") }
+                                },
+                            )
+                        }
+
+                        pendingCvvCard?.let { card ->
+                            CardCvvChoiceDialog(
+                                card = card,
+                                onFillWithoutCvv = {
+                                    pendingCvvCardState.value = null
+                                    completeCardFill(card, includeCvv = false)
+                                },
+                                onVerifyForCvv = {
+                                    triggerCardCvvStepUp(card)
+                                },
+                                onDismiss = { pendingCvvCardState.value = null },
+                            )
+                        }
+
+                        if (showStepUp) {
+                            AutofillStepUpDialog(
+                                hasStepUpPin = hasPin,
+                                biometricAvailable = bioEnrolled && bioReady && envelope?.biometricSlot != null,
+                                busy = stepUpBusy,
+                                errorMessage = stepUpErr,
+                                lockoutRemainingMs = stepUpLockMs,
+                                masterLockoutRemainingMs = lockoutMs,
+                                onClearError = { stepUpErrorState.value = null },
+                                onTryBiometric = {
+                                    pendingCvvCard?.let { triggerCardCvvStepUp(it) }
+                                },
+                                onVerifyPin = { pinChars ->
+                                    verifyStepUpPin(pinChars) {
+                                        val c = pendingCvvCardState.value
+                                        showStepUpDialogState.value = false
+                                        pendingCvvCardState.value = null
+                                        if (c != null) completeCardFill(c, includeCvv = true)
+                                    }
+                                },
+                                onVerifyPassphrase = { passChars ->
+                                    verifyStepUpPassphrase(passChars) {
+                                        val c = pendingCvvCardState.value
+                                        showStepUpDialogState.value = false
+                                        pendingCvvCardState.value = null
+                                        if (c != null) completeCardFill(c, includeCvv = true)
+                                    }
+                                },
+                                onDismiss = {
+                                    showStepUpDialogState.value = false
+                                    stepUpErrorState.value = null
+                                },
+                            )
+                        }
                     }
+                    CrtScreenOverlay(enabled = prefs.crtMode)
                 }
             }
         }
@@ -931,6 +943,7 @@ private fun AutofillUnlockScreen(
 ) {
     val cs = MaterialTheme.colorScheme
     val extras = LocalVaultExtraColors.current
+    val shapes = LocalVaultShapes.current
     var pass by remember { mutableStateOf("") }
     var showPass by remember { mutableStateOf(false) }
     var autoPrompted by remember { mutableStateOf(false) }
@@ -977,7 +990,7 @@ private fun AutofillUnlockScreen(
                 Button(
                     onClick = onUnlockWithBiometric,
                     enabled = !busy && !lockedOut,
-                    shape = CircleShape,
+                    shape = shapes.button,
                     modifier = Modifier.fillMaxWidth().height(52.dp),
                 ) {
                     Icon(Icons.Rounded.Fingerprint, contentDescription = null, modifier = Modifier.size(22.dp))
@@ -986,7 +999,13 @@ private fun AutofillUnlockScreen(
                 }
             }
 
-            Surface(shape = RoundedCornerShape(24.dp), color = extras.cardSurface, modifier = Modifier.fillMaxWidth()) {
+            Surface(
+                shape = shapes.card,
+                color = extras.cardSurface,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .specularBorder(shapes.card, isOnGradient = false, isDark = extras.isDark, accent = cs.primary),
+            ) {
                 Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     val afPassTransform = dev.localvault.secure.ui.components.rememberSecretFieldTransformation(
                         revealed = showPass,
@@ -1013,12 +1032,12 @@ private fun AutofillUnlockScreen(
                                 }
                             }
                         ),
-                        shape = RoundedCornerShape(16.dp),
+                        shape = shapes.input,
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
                     AnimatedVisibility(visible = lockedOut || !errorMessage.isNullOrBlank()) {
-                        Surface(shape = RoundedCornerShape(12.dp), color = cs.errorContainer, modifier = Modifier.fillMaxWidth()) {
+                        Surface(shape = shapes.cardCompact, color = cs.errorContainer, modifier = Modifier.fillMaxWidth()) {
                             Text(
                                 text = if (lockedOut) "Too many attempts. Wait ${lockSec}s." else errorMessage.orEmpty(),
                                 color = cs.onErrorContainer,
@@ -1032,7 +1051,7 @@ private fun AutofillUnlockScreen(
                             val c = pass.toCharArray(); pass = ""; onUnlockWithPassphrase(c)
                         },
                         enabled = pass.isNotEmpty() && !busy && !lockedOut,
-                        shape = CircleShape,
+                        shape = shapes.button,
                         modifier = Modifier.fillMaxWidth().height(48.dp),
                     ) {
                         if (busy) {
@@ -1057,6 +1076,8 @@ private fun AutofillPickerScreen(
     onCancel: () -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
+    val extras = LocalVaultExtraColors.current
+    val shapes = LocalVaultShapes.current
     var tab by remember(form.kind, form.focusedFieldRole) {
         mutableStateOf(
             if (form.kind == AutofillFormKind.CARD || (form.kind == AutofillFormKind.MIXED && form.isFocusedFieldCard)) {
@@ -1129,7 +1150,7 @@ private fun AutofillPickerScreen(
             placeholder = { Text(if (tab == AutofillFormKind.CARD) "Search cards…" else "Search logins…") },
             leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
             keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Search),
-            shape = CircleShape,
+            shape = shapes.searchBar,
             singleLine = true,
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
         )
@@ -1147,23 +1168,28 @@ private fun AutofillPickerScreen(
                     }
                 } else {
                     items(visibleCards, key = { it.id }) { card ->
-                        val sw = ItemGradient.pickForItem(card.colorKey, card.id).swatch()
+                        val sw = ItemGradient.pickForItem(card.colorKey, card.id).themedSwatch()
                         val issuer = remember(card.bankKey) { CardBranding.displayIssuerName(card.bankKey) }
                         val last4 = card.last4.ifBlank { CardHelpers.digitsOnly(card.number).takeLast(4) }
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(20.dp))
+                                .clip(shapes.card)
                                 .background(Brush.linearGradient(listOf(sw.start, sw.end)))
-                                .clickable { onSelectCard(card) }
-                                .padding(14.dp),
+                                .specularBorder(shapes.card, isOnGradient = true, isDark = extras.isDark)
+                                .clickable { onSelectCard(card) },
                         ) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            CardSurfacePattern(modifier = Modifier.matchParentSize(), doubleCorner = false)
+                            Row(
+                                modifier = Modifier.padding(14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
                                 if (issuer.isNotBlank()) {
                                     IssuerMonogramBadge(issuer = issuer, size = 38.dp, corner = 10.dp)
                                 } else {
                                     Box(
-                                        modifier = Modifier.size(38.dp).clip(RoundedCornerShape(10.dp)).background(Color.White.copy(alpha = 0.22f)),
+                                        modifier = Modifier.size(38.dp).clip(shapes.tileSmall).background(Color.White.copy(alpha = 0.22f)),
                                         contentAlignment = Alignment.Center,
                                     ) {
                                         Icon(Icons.Rounded.CreditCard, contentDescription = null, tint = Color.White)
@@ -1183,7 +1209,7 @@ private fun AutofillPickerScreen(
                                             CardHelpers.normalizeExpiry(card.expiry).takeIf { it.isNotBlank() },
                                         ).joinToString(" · "),
                                         color = Color.White.copy(alpha = 0.88f),
-                                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = extras.codeFont),
                                     )
                                 }
                                 Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -1208,18 +1234,23 @@ private fun AutofillPickerScreen(
                 } else {
                     items(visibleLogins, key = { it.item.id }) { res ->
                         val item = res.item
-                        val sw = ItemGradient.pickForItem(item.colorKey, item.id).swatch()
+                        val sw = ItemGradient.pickForItem(item.colorKey, item.id).themedSwatch()
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(20.dp))
+                                .clip(shapes.card)
                                 .background(Brush.linearGradient(listOf(sw.start, sw.end)))
-                                .clickable { onSelectLogin(item) }
-                                .padding(14.dp),
+                                .specularBorder(shapes.card, isOnGradient = true, isDark = extras.isDark)
+                                .clickable { onSelectLogin(item) },
                         ) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            CardSurfacePattern(modifier = Modifier.matchParentSize(), doubleCorner = false)
+                            Row(
+                                modifier = Modifier.padding(14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
                                 Box(
-                                    modifier = Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(Color.White.copy(alpha = 0.22f)),
+                                    modifier = Modifier.size(40.dp).clip(shapes.tileSmall).background(Color.White.copy(alpha = 0.22f)),
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     Icon(Icons.Rounded.Person, contentDescription = null, tint = Color.White)
@@ -1245,7 +1276,7 @@ private fun AutofillPickerScreen(
                                 if (res.reason.isNotBlank()) {
                                     Box(
                                         modifier = Modifier
-                                            .clip(CircleShape)
+                                            .clip(shapes.badge)
                                             .background(if (res.isVerifiedMatch) Color.White.copy(alpha = 0.24f) else cs.errorContainer.copy(alpha = 0.92f))
                                             .padding(horizontal = 8.dp, vertical = 4.dp),
                                     ) {
@@ -1277,6 +1308,7 @@ private fun AutofillSaveScreen(
 ) {
     val cs = MaterialTheme.colorScheme
     val extras = LocalVaultExtraColors.current
+    val shapes = LocalVaultShapes.current
     val raw = pending.item
     val matches = remember(existingItems, raw, pending.origin) {
         if (raw.type == ItemType.LOGIN) {
@@ -1324,7 +1356,13 @@ private fun AutofillSaveScreen(
             val savedSite = unchangedMatch.existing.site.ifBlank { raw.site }
             Text("Already saved in Vellum", style = MaterialTheme.typography.headlineSmall, color = cs.onSurface)
             OriginBanner(origin = pending.origin, prefix = "From:")
-            Surface(shape = RoundedCornerShape(24.dp), color = extras.cardSurface, modifier = Modifier.fillMaxWidth()) {
+            Surface(
+                shape = shapes.card,
+                color = extras.cardSurface,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .specularBorder(shapes.card, isOnGradient = false, isDark = extras.isDark, accent = cs.primary),
+            ) {
                 Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(savedSite, style = MaterialTheme.typography.titleMedium, color = cs.onSurface)
                     if (unchangedMatch.existing.username.isNotBlank()) {
@@ -1337,7 +1375,7 @@ private fun AutofillSaveScreen(
                     )
                     Button(
                         onClick = onCancel,
-                        shape = CircleShape,
+                        shape = shapes.button,
                         modifier = Modifier.fillMaxWidth().height(50.dp),
                     ) {
                         Text("Done", fontWeight = FontWeight.Bold)
@@ -1358,7 +1396,13 @@ private fun AutofillSaveScreen(
             color = cs.onSurface,
         )
         OriginBanner(origin = pending.origin, prefix = "From:")
-        Surface(shape = RoundedCornerShape(24.dp), color = extras.cardSurface, modifier = Modifier.fillMaxWidth()) {
+        Surface(
+            shape = shapes.card,
+            color = extras.cardSurface,
+            modifier = Modifier
+                .fillMaxWidth()
+                .specularBorder(shapes.card, isOnGradient = false, isDark = extras.isDark, accent = cs.primary),
+        ) {
             Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 if (isUpdateMode && updatableMatches.size > 1) {
                     Text(
@@ -1369,7 +1413,7 @@ private fun AutofillSaveScreen(
                     updatableMatches.forEach { m ->
                         val picked = m.existing.id == selectedExistingId
                         Surface(
-                            shape = RoundedCornerShape(14.dp),
+                            shape = shapes.cardCompact,
                             color = if (picked) cs.primaryContainer else cs.surfaceContainerHigh,
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -1401,12 +1445,12 @@ private fun AutofillSaveScreen(
                     onValueChange = { title = it },
                     label = { Text(if (raw.type == ItemType.CARD) "Card nickname" else "Site name") },
                     keyboardOptions = KeyboardOptions(autoCorrectEnabled = false),
-                    shape = RoundedCornerShape(16.dp),
+                    shape = shapes.input,
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 if (raw.type == ItemType.CARD) {
-                    Text("${raw.network.ifBlank { "Card" }} · •••• ${raw.last4}", style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace))
+                    Text("${raw.network.ifBlank { "Card" }} · •••• ${raw.last4}", style = MaterialTheme.typography.bodyMedium.copy(fontFamily = extras.codeFont))
                     if (raw.expiry.isNotBlank()) Text("Expiry: ${raw.expiry}", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
                     if (raw.cvv.isNotBlank()) Text("CVV: ••• (protected behind step-up lock)", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
                 } else {
@@ -1430,7 +1474,7 @@ private fun AutofillSaveScreen(
                 Button(
                     onClick = { onSave(title, if (isUpdateMode) selectedExisting?.id else null) },
                     enabled = !busy,
-                    shape = CircleShape,
+                    shape = shapes.button,
                     modifier = Modifier.fillMaxWidth().height(50.dp),
                 ) {
                     if (busy) CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(18.dp), color = cs.onPrimary)
@@ -1445,7 +1489,7 @@ private fun AutofillSaveScreen(
                         Text(if (saveAsNew) "Update existing login instead" else "Save as new login instead")
                     }
                 }
-                OutlinedButton(onClick = onCancel, enabled = !busy, shape = CircleShape, modifier = Modifier.fillMaxWidth()) {
+                OutlinedButton(onClick = onCancel, enabled = !busy, shape = shapes.button, modifier = Modifier.fillMaxWidth()) {
                     Text("Skip")
                 }
             }
@@ -1456,6 +1500,7 @@ private fun AutofillSaveScreen(
 @Composable
 private fun OriginBanner(origin: AutofillOrigin, prefix: String) {
     val cs = MaterialTheme.colorScheme
+    val shapes = LocalVaultShapes.current
     val warnMsg = when {
         origin.unverifiedWebClaim -> "This app isn't a verified browser — confirm its package name before filling."
         origin.isHttpInsecure -> "Insecure HTTP page — verify carefully before filling."
@@ -1465,7 +1510,7 @@ private fun OriginBanner(origin: AutofillOrigin, prefix: String) {
     }
     val warn = warnMsg != null
     Surface(
-        shape = RoundedCornerShape(14.dp),
+        shape = shapes.cardCompact,
         color = if (warn) cs.errorContainer else cs.secondaryContainer,
         modifier = Modifier.fillMaxWidth(),
     ) {
@@ -1502,7 +1547,8 @@ private fun OriginBanner(origin: AutofillOrigin, prefix: String) {
 
 @Composable
 private fun EmptyAutofillCard(message: String) {
-    Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
+    val shapes = LocalVaultShapes.current
+    Surface(shape = shapes.cardCompact, color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
         Text(message, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(20.dp))
     }
 }
@@ -1514,8 +1560,10 @@ private fun CardCvvChoiceDialog(
     onVerifyForCvv: () -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val shapes = LocalVaultShapes.current
     AlertDialog(
         onDismissRequest = onDismiss,
+        shape = shapes.dialog,
         properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
         icon = {
             SecureDialogWindow(blockScreenshots = true, forceSecure = true)
@@ -1529,7 +1577,7 @@ private fun CardCvvChoiceDialog(
             )
         },
         confirmButton = {
-            Button(onClick = onVerifyForCvv, shape = CircleShape) { Text("Verify & fill CVV") }
+            Button(onClick = onVerifyForCvv, shape = shapes.button) { Text("Verify & fill CVV") }
         },
         dismissButton = {
             Row {
@@ -1554,6 +1602,8 @@ private fun AutofillStepUpDialog(
     onVerifyPassphrase: (CharArray) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val extras = LocalVaultExtraColors.current
+    val shapes = LocalVaultShapes.current
     var usePin by remember(hasStepUpPin) { mutableStateOf(hasStepUpPin) }
     var pinInput by remember { mutableStateOf("") }
     var passInput by remember { mutableStateOf("") }
@@ -1564,6 +1614,7 @@ private fun AutofillStepUpDialog(
 
     AlertDialog(
         onDismissRequest = { if (!busy) onDismiss() },
+        shape = shapes.dialog,
         properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
         icon = {
             SecureDialogWindow(blockScreenshots = true, forceSecure = true)
@@ -1593,10 +1644,10 @@ private fun AutofillStepUpDialog(
                         enabled = !busy && !lockedOut,
                         label = { Text("6-digit security PIN") },
                         visualTransformation = PasswordVisualTransformation(),
-                        textStyle = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 18.sp, letterSpacing = 4.sp),
+                        textStyle = TextStyle(fontFamily = extras.codeFont, fontSize = 18.sp, letterSpacing = 4.sp),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword, autoCorrectEnabled = false, imeAction = ImeAction.Done),
                         singleLine = true,
-                        shape = RoundedCornerShape(16.dp),
+                        shape = shapes.input,
                         modifier = Modifier.fillMaxWidth(),
                     )
                 } else {
@@ -1608,12 +1659,12 @@ private fun AutofillStepUpDialog(
                         visualTransformation = PasswordVisualTransformation(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false, imeAction = ImeAction.Done),
                         singleLine = true,
-                        shape = RoundedCornerShape(16.dp),
+                        shape = shapes.input,
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
                 if (biometricAvailable) {
-                    OutlinedButton(onClick = onTryBiometric, enabled = !busy && !masterLockedOut, shape = CircleShape, modifier = Modifier.fillMaxWidth()) {
+                    OutlinedButton(onClick = onTryBiometric, enabled = !busy && !masterLockedOut, shape = shapes.button, modifier = Modifier.fillMaxWidth()) {
                         Icon(Icons.Rounded.Fingerprint, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.size(8.dp))
                         Text("Use fingerprint")
@@ -1632,7 +1683,7 @@ private fun AutofillStepUpDialog(
         confirmButton = {
             Button(
                 enabled = !busy && if (usePin) !lockedOut else !masterLockedOut,
-                shape = CircleShape,
+                shape = shapes.button,
                 onClick = {
                     if (usePin && pinInput.length == 6) {
                         val c = pinInput.toCharArray(); pinInput = ""; onVerifyPin(c)

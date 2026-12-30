@@ -33,8 +33,6 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.Check
@@ -85,6 +83,8 @@ import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import dev.localvault.secure.model.CardHelpers
 import dev.localvault.secure.model.ParsedCardPaste
 import dev.localvault.secure.ui.theme.ExpressiveMotion
+import dev.localvault.secure.ui.theme.LocalVaultExtraColors
+import dev.localvault.secure.ui.theme.LocalVaultShapes
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -142,13 +142,15 @@ fun CardScannerScreen(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
+    val shapes = LocalVaultShapes.current
+    val extras = LocalVaultExtraColors.current
     if (!hasPermission) {
         Box(
             modifier = Modifier.fillMaxSize().background(cs.surface).statusBarsPadding().navigationBarsPadding().padding(24.dp),
             contentAlignment = Alignment.Center,
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                Box(modifier = Modifier.size(72.dp).clip(RoundedCornerShape(24.dp)).background(cs.primaryContainer), contentAlignment = Alignment.Center) {
+                Box(modifier = Modifier.size(72.dp).clip(shapes.tile).background(cs.primaryContainer), contentAlignment = Alignment.Center) {
                     Icon(Icons.Rounded.CameraAlt, contentDescription = null, tint = cs.onPrimaryContainer, modifier = Modifier.size(34.dp))
                 }
                 Text("Offline Card Scanner", style = MaterialTheme.typography.headlineSmall)
@@ -161,7 +163,7 @@ fun CardScannerScreen(
                     textAlign = TextAlign.Center,
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    OutlinedButton(onClick = onCancel, shape = CircleShape) { Text("Enter manually") }
+                    OutlinedButton(onClick = onCancel, shape = shapes.button) { Text("Enter manually") }
                     if (permanentlyDenied) {
                         Button(
                             onClick = {
@@ -171,10 +173,10 @@ fun CardScannerScreen(
                                 )
                                 runCatching { context.startActivity(intent) }
                             },
-                            shape = CircleShape,
+                            shape = shapes.button,
                         ) { Text("Open settings") }
                     } else {
-                        Button(onClick = { launcher.launch(Manifest.permission.CAMERA) }, shape = CircleShape) { Text("Allow camera") }
+                        Button(onClick = { launcher.launch(Manifest.permission.CAMERA) }, shape = shapes.button) { Text("Allow camera") }
                     }
                 }
             }
@@ -295,7 +297,8 @@ fun CardScannerScreen(
             },
         )
 
-        // ISO/IEC 7810 ID-1 (1.586:1) cutout scrim with animated corner brackets
+        // ISO/IEC 7810 ID-1 (1.586:1) cutout scrim with theme-aware corner brackets
+        val cutoutCornerDp = shapes.canvasCornerDp(20.dp)
         Canvas(
             modifier = Modifier
                 .fillMaxSize()
@@ -307,29 +310,30 @@ fun CardScannerScreen(
             val left = (size.width - cardW) / 2f
             val top = (size.height - cardH) * 0.40f
             val rect = Rect(left, top, left + cardW, top + cardH)
+            val r = cutoutCornerDp.toPx()
             drawRoundRect(
                 color = Color.Transparent,
                 topLeft = Offset(rect.left, rect.top),
                 size = Size(rect.width, rect.height),
-                cornerRadius = CornerRadius(20.dp.toPx(), 20.dp.toPx()),
+                cornerRadius = CornerRadius(r, r),
                 blendMode = BlendMode.Clear,
             )
 
             val stroke = 4.dp.toPx()
             val len = 30.dp.toPx()
-            val r = 20.dp.toPx()
+            val cap = if (shapes.isCircular) StrokeCap.Round else StrokeCap.Square
             // Top-left
-            drawLine(bracketColor, Offset(rect.left, rect.top + r), Offset(rect.left, rect.top + len), stroke, StrokeCap.Round)
-            drawLine(bracketColor, Offset(rect.left + r, rect.top), Offset(rect.left + len, rect.top), stroke, StrokeCap.Round)
+            drawLine(bracketColor, Offset(rect.left, rect.top + r), Offset(rect.left, rect.top + len), stroke, cap)
+            drawLine(bracketColor, Offset(rect.left + r, rect.top), Offset(rect.left + len, rect.top), stroke, cap)
             // Top-right
-            drawLine(bracketColor, Offset(rect.right, rect.top + r), Offset(rect.right, rect.top + len), stroke, StrokeCap.Round)
-            drawLine(bracketColor, Offset(rect.right - r, rect.top), Offset(rect.right - len, rect.top), stroke, StrokeCap.Round)
+            drawLine(bracketColor, Offset(rect.right, rect.top + r), Offset(rect.right, rect.top + len), stroke, cap)
+            drawLine(bracketColor, Offset(rect.right - r, rect.top), Offset(rect.right - len, rect.top), stroke, cap)
             // Bottom-left
-            drawLine(bracketColor, Offset(rect.left, rect.bottom - r), Offset(rect.left, rect.bottom - len), stroke, StrokeCap.Round)
-            drawLine(bracketColor, Offset(rect.left + r, rect.bottom), Offset(rect.left + len, rect.bottom), stroke, StrokeCap.Round)
+            drawLine(bracketColor, Offset(rect.left, rect.bottom - r), Offset(rect.left, rect.bottom - len), stroke, cap)
+            drawLine(bracketColor, Offset(rect.left + r, rect.bottom), Offset(rect.left + len, rect.bottom), stroke, cap)
             // Bottom-right
-            drawLine(bracketColor, Offset(rect.right, rect.bottom - r), Offset(rect.right, rect.bottom - len), stroke, StrokeCap.Round)
-            drawLine(bracketColor, Offset(rect.right - r, rect.bottom), Offset(rect.right - len, rect.bottom), stroke, StrokeCap.Round)
+            drawLine(bracketColor, Offset(rect.right, rect.bottom - r), Offset(rect.right, rect.bottom - len), stroke, cap)
+            drawLine(bracketColor, Offset(rect.right - r, rect.bottom), Offset(rect.right - len, rect.bottom), stroke, cap)
         }
 
         // Top label
@@ -342,7 +346,7 @@ fun CardScannerScreen(
             Text("Align card inside frame · Processed in memory only", color = Color.White.copy(alpha = 0.8f), style = MaterialTheme.typography.bodySmall)
         }
 
-        // Live detection status pills
+        // Live detection status badges
         Column(
             modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(horizontal = 20.dp, vertical = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -358,8 +362,8 @@ fun CardScannerScreen(
                 }
             }
 
-            // Floating M3 Expressive Pill Toolbar
-            Surface(shape = CircleShape, color = Color(0xFF1C2428).copy(alpha = 0.94f), shadowElevation = 8.dp) {
+            // Floating theme-aware scanner toolbar
+            Surface(shape = shapes.panel, color = Color(0xFF1C2428).copy(alpha = 0.94f), shadowElevation = 8.dp) {
                 Row(
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -370,6 +374,7 @@ fun CardScannerScreen(
                             flashOn = !flashOn
                             cameraRef?.cameraControl?.enableTorch(flashOn)
                         },
+                        shape = shapes.iconButton,
                         colors = IconButtonDefaults.filledTonalIconButtonColors(
                             containerColor = if (flashOn) Color.White else Color.White.copy(alpha = 0.14f),
                             contentColor = if (flashOn) Color.Black else Color.White,
@@ -381,7 +386,7 @@ fun CardScannerScreen(
                     Button(
                         onClick = { detected?.let(onScanned) },
                         enabled = detected != null,
-                        shape = CircleShape,
+                        shape = shapes.button,
                         modifier = Modifier.height(44.dp),
                     ) {
                         Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -391,6 +396,7 @@ fun CardScannerScreen(
 
                     FilledTonalIconButton(
                         onClick = onCancel,
+                        shape = shapes.iconButton,
                         colors = IconButtonDefaults.filledTonalIconButtonColors(
                             containerColor = Color.White.copy(alpha = 0.14f),
                             contentColor = Color.White,
@@ -406,14 +412,16 @@ fun CardScannerScreen(
 
 @Composable
 private fun ScanFieldPill(text: String, ok: Boolean) {
-    Surface(shape = CircleShape, color = if (ok) Color(0xFF0E5124) else Color(0xFF283238)) {
+    val shapes = LocalVaultShapes.current
+    val extras = LocalVaultExtraColors.current
+    Surface(shape = shapes.badge, color = if (ok) Color(0xFF0E5124) else Color(0xFF283238)) {
         Row(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             if (ok) Icon(Icons.Rounded.Check, contentDescription = null, tint = Color(0xFF82D99A), modifier = Modifier.size(14.dp))
-            Text(text, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            Text(text, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold, fontFamily = extras.codeFont)
         }
     }
 }

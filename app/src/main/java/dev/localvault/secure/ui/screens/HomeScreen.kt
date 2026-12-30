@@ -99,6 +99,7 @@ import dev.localvault.secure.model.ItemType
 import dev.localvault.secure.model.VaultItem
 import dev.localvault.secure.model.VaultSection
 import dev.localvault.secure.model.VaultSortOrder
+import dev.localvault.secure.ui.components.CardSurfacePattern
 import dev.localvault.secure.ui.components.CardTierPill
 import dev.localvault.secure.ui.components.CardTypeBadge
 import dev.localvault.secure.ui.components.ClipboardCountdownPill
@@ -113,9 +114,11 @@ import dev.localvault.secure.ui.components.VibrantIconTile
 import dev.localvault.secure.ui.components.itemTypeIcon
 import dev.localvault.secure.ui.theme.ExpressiveMotion
 import dev.localvault.secure.ui.theme.LocalVaultExtraColors
+import dev.localvault.secure.ui.theme.LocalVaultShapes
 import dev.localvault.secure.ui.theme.specularBorder
 import dev.localvault.secure.ui.theme.tintedElevation
 import dev.localvault.secure.ui.theme.swatch
+import dev.localvault.secure.ui.theme.themedSwatch
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -1112,13 +1115,14 @@ internal fun ColorfulFilterChip(
     onClick: () -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
+    val extras = LocalVaultExtraColors.current
+    val shapes = LocalVaultShapes.current
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(if (pressed) 0.92f else 1f, ExpressiveMotion.fastSpatial(), label = "cfS")
-    val corner by animateDpAsState(if (selected) 20.dp else 12.dp, ExpressiveMotion.fastSpatial(), label = "cfC")
     val fg by animateColorAsState(if (selected) Color.White else cs.onSurfaceVariant, ExpressiveMotion.fastEffects(), label = "cfF")
 
-    val chipShape = RoundedCornerShape(corner)
+    val chipShape = shapes.morphShape(selected, defaultRadius = 12.dp, activeRadius = 20.dp)
     Row(
         modifier = Modifier
             .heightIn(min = 40.dp)
@@ -1144,19 +1148,19 @@ internal fun ColorfulFilterChip(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text(label, color = fg, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, maxLines = 1)
+        Text(if (extras.uppercaseLabels) label.uppercase() else label, color = fg, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, maxLines = 1)
         if (count != null) {
             Text(
                 count.toString(),
                 color = if (selected) Color.White.copy(alpha = 0.92f) else startColor,
-                style = MaterialTheme.typography.labelMedium.copy(fontFamily = FontFamily.Monospace, fontFeatureSettings = "tnum"),
+                style = MaterialTheme.typography.labelMedium.copy(fontFamily = extras.codeFont, fontFeatureSettings = "tnum"),
                 fontWeight = FontWeight.Bold,
             )
         }
     }
 }
 
-/** Standalone tactile credit card gradient tile with interactive number peek & frosted copy pills. */
+/** Standalone tactile credit card gradient tile with interactive number peek & theme-matched controls. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun CreditCardGradientTile(
@@ -1171,8 +1175,9 @@ internal fun CreditCardGradientTile(
     onPeekChanged: (Boolean) -> Unit = {},
     onEdit: () -> Unit,
 ) {
-    val sw = gradient.swatch()
+    val sw = gradient.themedSwatch()
     val extras = LocalVaultExtraColors.current
+    val shapes = LocalVaultShapes.current
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(if (pressed) 0.97f else 1f, ExpressiveMotion.fastSpatial(), label = "cardS")
@@ -1218,7 +1223,7 @@ internal fun CreditCardGradientTile(
     )
     val primaryVal = if (item.number.isNotBlank()) CardHelpers.formatCardFours(item.number) else item.last4
     val primaryLabel = if (item.number.isNotBlank()) "Card number" else "Last 4 digits"
-    val cardShape = RoundedCornerShape(24.dp)
+    val cardShape = shapes.card
 
     Box(
         modifier = Modifier
@@ -1230,20 +1235,16 @@ internal fun CreditCardGradientTile(
             .specularBorder(cardShape, isOnGradient = true)
             .clickable(interactionSource = interaction, indication = ripple(color = Color.White), onClick = onEdit),
     ) {
-        Canvas(modifier = Modifier.matchParentSize()) {
-            drawCircle(Color.White.copy(alpha = 0.11f), radius = size.height * 0.65f, center = Offset(size.width * 0.94f, size.height * 0.10f))
-            drawCircle(Color.White.copy(alpha = 0.06f), radius = size.height * 0.48f, center = Offset(size.width * 0.08f, size.height * 0.94f))
-        }
+        CardSurfacePattern(modifier = Modifier.matchParentSize())
         Column(modifier = Modifier.padding(start = 16.dp, end = 10.dp, top = 14.dp, bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (issuer.isNotBlank()) {
                     IssuerMonogramBadge(issuer = issuer, size = 38.dp, corner = 11.dp)
                 } else {
-                    // EMV gold chip when no issuer name entered
                     Box(
                         modifier = Modifier
                             .size(width = 36.dp, height = 26.dp)
-                            .clip(RoundedCornerShape(6.dp))
+                            .clip(shapes.tileSmall)
                             .background(Brush.linearGradient(listOf(Color(0xFFFAD97B), Color(0xFFD9A33A)))),
                     ) {
                         Canvas(modifier = Modifier.fillMaxSize()) {
@@ -1266,7 +1267,7 @@ internal fun CreditCardGradientTile(
                             modifier = Modifier.weight(1f, fill = false),
                         )
                         if (item.isFavorite) {
-                            Icon(Icons.Rounded.Star, contentDescription = "Pinned", tint = LocalVaultExtraColors.current.starGold, modifier = Modifier.size(15.dp))
+                            Icon(Icons.Rounded.Star, contentDescription = "Pinned", tint = extras.starGold, modifier = Modifier.size(15.dp))
                         }
                     }
                     val sub = buildList {
@@ -1285,7 +1286,6 @@ internal fun CreditCardGradientTile(
                 MorphCopyIconButton("Copy $primaryLabel", onCopy = { onCopy(primaryVal, primaryLabel) }, onGradient = true)
             }
 
-            // Card number row with EMV chip (when issuer monogram is in header) + 20s auto-hide Peek Eye toggle
             Row(
                 modifier = Modifier.fillMaxWidth().padding(end = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -1295,7 +1295,7 @@ internal fun CreditCardGradientTile(
                     Box(
                         modifier = Modifier
                             .size(width = 30.dp, height = 21.dp)
-                            .clip(RoundedCornerShape(5.dp))
+                            .clip(shapes.tileSmall)
                             .background(Brush.linearGradient(listOf(Color(0xFFFAD97B), Color(0xFFD9A33A)))),
                     ) {
                         Canvas(modifier = Modifier.fillMaxSize()) {
@@ -1310,7 +1310,7 @@ internal fun CreditCardGradientTile(
                 Text(
                     text = displayNumber,
                     color = Color.White,
-                    fontFamily = FontFamily.Monospace,
+                    fontFamily = extras.codeFont,
                     fontWeight = FontWeight.Bold,
                     fontSize = 15.5.sp,
                     letterSpacing = 0.7.sp,
@@ -1322,13 +1322,13 @@ internal fun CreditCardGradientTile(
                     Box(
                         modifier = Modifier
                             .padding(end = 6.dp)
-                            .clip(CircleShape)
+                            .clip(shapes.badge)
                             .background(if (isExpired) Color(0xFFFFDAD6) else extras.warningContainer)
                             .padding(horizontal = 8.dp, vertical = 2.dp),
                     ) {
                         Text(
                             if (isExpired) "Expired" else "Soon",
-                            fontSize = 10.sp,
+                            fontSize = 11.sp,
                             fontWeight = FontWeight.ExtraBold,
                             color = if (isExpired) Color(0xFF690005) else extras.onWarningContainer,
                         )
@@ -1338,7 +1338,7 @@ internal fun CreditCardGradientTile(
                     Box(
                         modifier = Modifier
                             .size(48.dp)
-                            .clip(CircleShape)
+                            .clip(shapes.iconButton)
                             .background(Color.White.copy(alpha = 0.20f))
                             .clickable {
                                 if (peekNumber) {
@@ -1360,7 +1360,6 @@ internal fun CreditCardGradientTile(
                 }
             }
 
-            // Frosted quick-copy chips straight on the card!
             FlowRow(
                 modifier = Modifier.padding(end = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1402,9 +1401,7 @@ internal fun CreditCardGradientTile(
 }
 
 /**
- * Step-up protected inline chip for Card CVV & Card PIN.
- * Locked: displays Lock icon + starred mask; tapping requests re-auth.
- * Revealed: shows actual digits IN PLACE for 20s with live countdown, tap-to-copy, and instant hide.
+ * Step-up protected inline chip for Card CVV & Card PIN honoring VaultShapes and codeFont.
  */
 @Composable
 private fun ProtectedSecretChip(
@@ -1415,6 +1412,8 @@ private fun ProtectedSecretChip(
     onHide: () -> Unit,
     onCopy: () -> Unit,
 ) {
+    val shapes = LocalVaultShapes.current
+    val extras = LocalVaultExtraColors.current
     val scope = rememberCoroutineScope()
     var nowMs by remember(deadlineElapsedMs) { mutableStateOf(SystemClock.elapsedRealtime()) }
     var copied by remember { mutableStateOf(false) }
@@ -1435,12 +1434,11 @@ private fun ProtectedSecretChip(
     }
 
     if (remSec == null) {
-        // Fixed-width mask avoids leaking CVV (3 vs 4) or PIN (4 vs 6) length on locked cards.
         val mask = if (hint == "CVV") "•••" else "••••"
         Row(
             modifier = Modifier
-                .heightIn(min = 36.dp)
-                .clip(RoundedCornerShape(10.dp))
+                .heightIn(min = 40.dp)
+                .clip(shapes.chip)
                 .background(Color.White.copy(alpha = 0.20f))
                 .clickable(onClick = onUnlock)
                 .padding(horizontal = 11.dp, vertical = 6.dp),
@@ -1448,23 +1446,22 @@ private fun ProtectedSecretChip(
             horizontalArrangement = Arrangement.spacedBy(5.dp),
         ) {
             Icon(Icons.Rounded.Lock, contentDescription = "Locked $hint", tint = Color.White, modifier = Modifier.size(13.dp))
-            Text(hint, color = Color.White.copy(alpha = 0.85f), fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
-            Text(mask, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+            Text(hint, color = Color.White.copy(alpha = 0.85f), style = MaterialTheme.typography.labelSmall)
+            Text(mask, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold, fontFamily = extras.codeFont)
         }
     } else {
-        val tileExtras = LocalVaultExtraColors.current
         Row(
             modifier = Modifier
-                .heightIn(min = 36.dp)
-                .clip(RoundedCornerShape(18.dp))
-                .background(tileExtras.revealContainer)
+                .heightIn(min = 40.dp)
+                .clip(shapes.chip)
+                .background(extras.revealContainer)
                 .padding(start = 10.dp, end = 4.dp, top = 3.dp, bottom = 3.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Row(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(12.dp))
+                    .clip(shapes.tileSmall)
                     .clickable {
                         if (SystemClock.elapsedRealtime() < deadlineElapsedMs) {
                             onCopy()
@@ -1481,7 +1478,7 @@ private fun ProtectedSecretChip(
                 Icon(
                     if (copied) Icons.Rounded.Check else Icons.Rounded.ContentCopy,
                     contentDescription = "Copy $hint",
-                    tint = tileExtras.onRevealContainer,
+                    tint = extras.onRevealContainer,
                     modifier = Modifier.size(13.dp),
                 )
                 val scrambledSecret = rememberScrambleText(
@@ -1492,32 +1489,32 @@ private fun ProtectedSecretChip(
                     durationMs = 340,
                     triggerKey = deadlineElapsedMs,
                 )
-                Text(hint, color = tileExtras.onRevealSubtle, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                Text(hint, color = extras.onRevealSubtle, style = MaterialTheme.typography.labelSmall)
                 Text(
                     scrambledSecret,
-                    color = tileExtras.onRevealContainer,
+                    color = extras.onRevealContainer,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.ExtraBold,
-                    fontFamily = FontFamily.Monospace,
+                    fontFamily = extras.codeFont,
                     letterSpacing = 0.6.sp,
                 )
                 Text(
                     "${remSec}s",
-                    color = tileExtras.onRevealSubtle.copy(alpha = 0.82f),
-                    fontSize = 10.5.sp,
-                    fontFamily = FontFamily.Monospace,
+                    color = extras.onRevealSubtle.copy(alpha = 0.82f),
+                    fontSize = 11.sp,
+                    fontFamily = extras.codeFont,
                     fontWeight = FontWeight.SemiBold,
                 )
             }
             Box(
                 modifier = Modifier
                     .size(28.dp)
-                    .clip(CircleShape)
-                    .background(tileExtras.onRevealContainer.copy(alpha = 0.12f))
+                    .clip(shapes.iconButton)
+                    .background(extras.onRevealContainer.copy(alpha = 0.12f))
                     .clickable(onClick = onHide),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(Icons.Rounded.VisibilityOff, contentDescription = "Hide $hint", tint = tileExtras.onRevealContainer, modifier = Modifier.size(14.dp))
+                Icon(Icons.Rounded.VisibilityOff, contentDescription = "Hide $hint", tint = extras.onRevealContainer, modifier = Modifier.size(14.dp))
             }
         }
     }
@@ -1534,7 +1531,9 @@ internal fun PinGradientCard(
     onHideSecret: (String) -> Unit,
     onEdit: () -> Unit,
 ) {
-    val sw = gradient.swatch()
+    val sw = gradient.themedSwatch()
+    val extras = LocalVaultExtraColors.current
+    val shapes = LocalVaultShapes.current
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(if (pressed) 0.97f else 1f, ExpressiveMotion.fastSpatial(), label = "pinS")
@@ -1559,12 +1558,10 @@ internal fun PinGradientCard(
     val fraction = (remMs / 20_000f).coerceIn(0f, 1f)
     val title = displayTitle(item)
     val issuer = remember(item.bankKey) { CardBranding.displayIssuerName(item.bankKey) }
-    // Fixed-width mask avoids leaking PIN length while locked.
     val maskedDigits = "• • • •"
     val revealedDigits = item.pin.toCharArray().joinToString(" ")
+    val cardShape = shapes.card
 
-    val extras = LocalVaultExtraColors.current
-    val cardShape = RoundedCornerShape(24.dp)
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -1575,16 +1572,14 @@ internal fun PinGradientCard(
             .specularBorder(cardShape, isOnGradient = true)
             .clickable(interactionSource = interaction, indication = ripple(color = Color.White), onClick = onEdit),
     ) {
-        Canvas(modifier = Modifier.matchParentSize()) {
-            drawCircle(Color.White.copy(alpha = 0.11f), radius = size.height * 0.78f, center = Offset(size.width * 0.94f, size.height * 0.18f))
-        }
+        CardSurfacePattern(modifier = Modifier.matchParentSize(), doubleCorner = false)
         Column(modifier = Modifier.padding(start = 16.dp, end = 12.dp, top = 12.dp, bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
                 if (issuer.isNotBlank()) {
                     IssuerMonogramBadge(issuer = issuer, size = 44.dp, corner = 13.dp)
                 } else {
                     Box(
-                        modifier = Modifier.size(44.dp).clip(RoundedCornerShape(15.dp)).background(Color.White.copy(alpha = 0.24f)),
+                        modifier = Modifier.size(44.dp).clip(shapes.tile).background(Color.White.copy(alpha = 0.24f)),
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(Icons.Rounded.Pin, contentDescription = null, tint = Color.White, modifier = Modifier.size(22.dp))
@@ -1593,7 +1588,7 @@ internal fun PinGradientCard(
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(title, style = MaterialTheme.typography.titleMedium, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                        if (item.isFavorite) Icon(Icons.Rounded.Star, contentDescription = "Pinned", tint = LocalVaultExtraColors.current.starGold, modifier = Modifier.size(15.dp))
+                        if (item.isFavorite) Icon(Icons.Rounded.Star, contentDescription = "Pinned", tint = extras.starGold, modifier = Modifier.size(15.dp))
                     }
                     if (item.pinApp.isNotBlank()) {
                         Text(item.pinApp, style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.86f), maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -1603,7 +1598,7 @@ internal fun PinGradientCard(
                     Box(
                         modifier = Modifier
                             .size(48.dp)
-                            .clip(CircleShape)
+                            .clip(shapes.iconButton)
                             .background(Color.White.copy(alpha = 0.22f))
                             .clickable { onHideSecret(pinKey) },
                         contentAlignment = Alignment.Center,
@@ -1618,7 +1613,7 @@ internal fun PinGradientCard(
                     Box(
                         modifier = Modifier
                             .size(48.dp)
-                            .clip(CircleShape)
+                            .clip(shapes.iconButton)
                             .background(Color.White.copy(alpha = 0.22f))
                             .clickable { onRequestReveal(pinKey, "$title · PIN") },
                         contentAlignment = Alignment.Center,
@@ -1641,7 +1636,7 @@ internal fun PinGradientCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 48.dp)
-                        .clip(RoundedCornerShape(14.dp))
+                        .clip(shapes.tile)
                         .background(extras.revealContainer)
                         .clickable {
                             if (SystemClock.elapsedRealtime() < deadline) onCopy(item.pin, "PIN")
@@ -1654,7 +1649,7 @@ internal fun PinGradientCard(
                         Text(
                             text = scrambledPin,
                             color = extras.onRevealContainer,
-                            fontFamily = FontFamily.Monospace,
+                            fontFamily = extras.codeFont,
                             fontWeight = FontWeight.ExtraBold,
                             fontSize = 20.sp,
                             letterSpacing = 1.5.sp,
@@ -1666,8 +1661,8 @@ internal fun PinGradientCard(
                             fontWeight = FontWeight.Bold,
                         )
                     }
-                    Box(modifier = Modifier.fillMaxWidth().height(3.dp).clip(CircleShape).background(extras.onRevealContainer.copy(alpha = 0.14f))) {
-                        Box(modifier = Modifier.fillMaxWidth(fraction).height(3.dp).clip(CircleShape).background(extras.revealProgress))
+                    Box(modifier = Modifier.fillMaxWidth().height(3.dp).clip(shapes.indicator).background(extras.onRevealContainer.copy(alpha = 0.14f))) {
+                        Box(modifier = Modifier.fillMaxWidth(fraction).height(3.dp).clip(shapes.indicator).background(extras.revealProgress))
                     }
                 }
             } else {
@@ -1675,7 +1670,7 @@ internal fun PinGradientCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 48.dp)
-                        .clip(RoundedCornerShape(14.dp))
+                        .clip(shapes.tile)
                         .background(Color.White.copy(alpha = 0.20f))
                         .clickable { onRequestReveal(pinKey, "$title · PIN") }
                         .padding(horizontal = 14.dp, vertical = 10.dp),
@@ -1685,7 +1680,7 @@ internal fun PinGradientCard(
                     Text(
                         text = maskedDigits,
                         color = Color.White,
-                        fontFamily = FontFamily.Monospace,
+                        fontFamily = extras.codeFont,
                         fontWeight = FontWeight.Bold,
                         fontSize = 18.sp,
                         letterSpacing = 1.2.sp,
@@ -1710,7 +1705,9 @@ internal fun LoginGradientCard(
     onPeekChanged: (Boolean) -> Unit = {},
     onEdit: () -> Unit,
 ) {
-    val sw = gradient.swatch()
+    val sw = gradient.themedSwatch()
+    val extras = LocalVaultExtraColors.current
+    val shapes = LocalVaultShapes.current
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(if (pressed) 0.97f else 1f, ExpressiveMotion.fastSpatial(), label = "lgS")
@@ -1752,8 +1749,7 @@ internal fun LoginGradientCard(
         }
     }
 
-    val extras = LocalVaultExtraColors.current
-    val cardShape = RoundedCornerShape(24.dp)
+    val cardShape = shapes.card
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -1764,13 +1760,11 @@ internal fun LoginGradientCard(
             .specularBorder(cardShape, isOnGradient = true)
             .clickable(interactionSource = interaction, indication = ripple(color = Color.White), onClick = onEdit),
     ) {
-        Canvas(modifier = Modifier.matchParentSize()) {
-            drawCircle(Color.White.copy(alpha = 0.11f), radius = size.height * 0.75f, center = Offset(size.width * 0.95f, size.height * 0.15f))
-        }
+        CardSurfacePattern(modifier = Modifier.matchParentSize(), doubleCorner = false)
         Column(modifier = Modifier.padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
                 Box(
-                    modifier = Modifier.size(44.dp).clip(RoundedCornerShape(15.dp)).background(Color.White.copy(alpha = 0.24f)),
+                    modifier = Modifier.size(44.dp).clip(shapes.tile).background(Color.White.copy(alpha = 0.24f)),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(initial, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
@@ -1778,7 +1772,7 @@ internal fun LoginGradientCard(
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(title, style = MaterialTheme.typography.titleMedium, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                        if (item.isFavorite) Icon(Icons.Rounded.Star, contentDescription = "Pinned", tint = LocalVaultExtraColors.current.starGold, modifier = Modifier.size(15.dp))
+                        if (item.isFavorite) Icon(Icons.Rounded.Star, contentDescription = "Pinned", tint = extras.starGold, modifier = Modifier.size(15.dp))
                     }
                     if (host.isNotBlank()) {
                         Text(host, style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.86f), maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -1788,7 +1782,7 @@ internal fun LoginGradientCard(
                     Box(
                         modifier = Modifier
                             .size(48.dp)
-                            .clip(CircleShape)
+                            .clip(shapes.iconButton)
                             .background(Color.White.copy(alpha = 0.20f))
                             .clickable {
                                 if (peekPassword) {
@@ -1828,7 +1822,7 @@ internal fun LoginGradientCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(end = 8.dp)
-                        .clip(RoundedCornerShape(14.dp))
+                        .clip(shapes.tile)
                         .background(extras.revealContainer)
                         .clickable { onCopy(item.password, "Password") }
                         .padding(horizontal = 12.dp, vertical = 9.dp),
@@ -1842,7 +1836,7 @@ internal fun LoginGradientCard(
                         Text(
                             text = scrambledPw,
                             color = extras.onRevealContainer,
-                            fontFamily = FontFamily.Monospace,
+                            fontFamily = extras.codeFont,
                             fontWeight = FontWeight.ExtraBold,
                             fontSize = 14.sp,
                             maxLines = 2,
@@ -1856,8 +1850,8 @@ internal fun LoginGradientCard(
                             fontWeight = FontWeight.Bold,
                         )
                     }
-                    Box(modifier = Modifier.fillMaxWidth().height(3.dp).clip(CircleShape).background(extras.onRevealContainer.copy(alpha = 0.14f))) {
-                        Box(modifier = Modifier.fillMaxWidth(frac).height(3.dp).clip(CircleShape).background(extras.revealProgress))
+                    Box(modifier = Modifier.fillMaxWidth().height(3.dp).clip(shapes.indicator).background(extras.onRevealContainer.copy(alpha = 0.14f))) {
+                        Box(modifier = Modifier.fillMaxWidth(frac).height(3.dp).clip(shapes.indicator).background(extras.revealProgress))
                     }
                 }
             }
@@ -1884,7 +1878,9 @@ internal fun KeyGradientCard(
     onCopy: (String, String) -> Unit,
     onEdit: () -> Unit,
 ) {
-    val sw = gradient.swatch()
+    val sw = gradient.themedSwatch()
+    val extras = LocalVaultExtraColors.current
+    val shapes = LocalVaultShapes.current
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(if (pressed) 0.97f else 1f, ExpressiveMotion.fastSpatial(), label = "kyS")
@@ -1893,17 +1889,16 @@ internal fun KeyGradientCard(
         modifier = Modifier
             .fillMaxWidth()
             .scale(scale)
-            .clip(RoundedCornerShape(22.dp))
+            .clip(shapes.cardCompact)
             .background(Brush.linearGradient(listOf(sw.start, sw.end)))
+            .specularBorder(shapes.cardCompact, isOnGradient = true)
             .clickable(interactionSource = interaction, indication = ripple(color = Color.White), onClick = onEdit),
     ) {
-        Canvas(modifier = Modifier.matchParentSize()) {
-            drawCircle(Color.White.copy(alpha = 0.11f), radius = size.height * 0.8f, center = Offset(size.width * 0.95f, size.height * 0.18f))
-        }
+        CardSurfacePattern(modifier = Modifier.matchParentSize(), doubleCorner = false)
         Column(modifier = Modifier.padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
                 Box(
-                    modifier = Modifier.size(44.dp).clip(RoundedCornerShape(topStart = 16.dp, topEnd = 6.dp, bottomEnd = 16.dp, bottomStart = 6.dp)).background(Color.White.copy(alpha = 0.24f)),
+                    modifier = Modifier.size(44.dp).clip(shapes.tileSmall).background(Color.White.copy(alpha = 0.24f)),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(Icons.Rounded.Key, contentDescription = null, tint = Color.White, modifier = Modifier.size(22.dp))
@@ -1911,9 +1906,9 @@ internal fun KeyGradientCard(
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(displayTitle(item), style = MaterialTheme.typography.titleMedium, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                        if (item.isFavorite) Icon(Icons.Rounded.Star, contentDescription = "Pinned", tint = LocalVaultExtraColors.current.starGold, modifier = Modifier.size(15.dp))
+                        if (item.isFavorite) Icon(Icons.Rounded.Star, contentDescription = "Pinned", tint = extras.starGold, modifier = Modifier.size(15.dp))
                     }
-                    Text(CardHelpers.maskKeyPreview(item.value), style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace), color = Color.White.copy(alpha = 0.86f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(CardHelpers.maskKeyPreview(item.value), style = MaterialTheme.typography.bodySmall.copy(fontFamily = extras.codeFont), color = Color.White.copy(alpha = 0.86f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 MorphCopyIconButton("Copy key", onCopy = { onCopy(item.value, "Key") }, onGradient = true)
             }
@@ -1924,7 +1919,7 @@ internal fun KeyGradientCard(
     }
 }
 
-/** Cheerful pastel-rich note card with crisp high-contrast ink in both light and dark modes. */
+/** Cheerful pastel/theme-synced note card with crisp high-contrast ink in both light and dark modes. */
 @Composable
 internal fun NoteGradientCard(
     item: VaultItem,
@@ -1933,7 +1928,8 @@ internal fun NoteGradientCard(
     onCopy: (String, String) -> Unit,
     onEdit: () -> Unit,
 ) {
-    val sw = gradient.swatch()
+    val shapes = LocalVaultShapes.current
+    val sw = gradient.themedSwatch()
     val bgStart = if (isDark) sw.noteDarkStart else sw.noteLightStart
     val bgEnd = if (isDark) sw.noteDarkEnd else sw.noteLightEnd
     val ink = if (isDark) Color.White else sw.noteLightInk
@@ -1949,9 +1945,9 @@ internal fun NoteGradientCard(
         modifier = Modifier
             .fillMaxWidth()
             .scale(scale)
-            .clip(RoundedCornerShape(22.dp))
+            .clip(shapes.cardCompact)
             .background(Brush.linearGradient(listOf(bgStart, bgEnd)))
-            .border(1.dp, (if (isDark) Color.White else sw.start).copy(alpha = 0.16f), RoundedCornerShape(22.dp))
+            .specularBorder(shapes.cardCompact, isOnGradient = isDark, isDark = isDark, accent = sw.start)
             .clickable(interactionSource = interaction, indication = ripple(color = iconFg), onClick = onEdit),
     ) {
         Row(
@@ -1959,7 +1955,7 @@ internal fun NoteGradientCard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Box(modifier = Modifier.size(44.dp).clip(CircleShape).background(iconBg), contentAlignment = Alignment.Center) {
+            Box(modifier = Modifier.size(44.dp).clip(shapes.iconButton).background(iconBg), contentAlignment = Alignment.Center) {
                 Icon(itemTypeIcon(ItemType.NOTE), contentDescription = null, tint = iconFg, modifier = Modifier.size(21.dp))
             }
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -1991,7 +1987,8 @@ internal fun EmptyVaultCard(
 ) {
     val cs = MaterialTheme.colorScheme
     val extras = LocalVaultExtraColors.current
-    val cardShape = RoundedCornerShape(24.dp)
+    val shapes = LocalVaultShapes.current
+    val cardShape = shapes.card
     Surface(
         shape = cardShape,
         color = extras.cardSurface,
@@ -2001,18 +1998,17 @@ internal fun EmptyVaultCard(
             .specularBorder(cardShape, isOnGradient = false, isDark = extras.isDark, accent = cs.primary),
     ) {
         Column(modifier = Modifier.padding(horizontal = 24.dp, vertical = 32.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            // Playful mini fan of colorful dots around the Vellum icon
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Box(modifier = Modifier.size(18.dp).clip(CircleShape).background(Brush.linearGradient(listOf(extras.brandStart, extras.brandEnd))))
+                Box(modifier = Modifier.size(18.dp).clip(shapes.indicator).background(Brush.linearGradient(listOf(extras.brandStart, extras.brandEnd))))
                 VellumAppIcon(size = 66.dp, cornerRadius = 21.dp, contentDescription = null)
-                Box(modifier = Modifier.size(18.dp).clip(CircleShape).background(Brush.linearGradient(listOf(extras.brandToneStart, extras.brandToneEnd))))
+                Box(modifier = Modifier.size(18.dp).clip(shapes.indicator).background(Brush.linearGradient(listOf(extras.brandToneStart, extras.brandToneEnd))))
             }
             Text(title, style = MaterialTheme.typography.headlineSmall, color = cs.onSurface)
             Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant, textAlign = TextAlign.Center)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = onPrimary, shape = CircleShape) { Text(primaryLabel, fontWeight = FontWeight.Bold) }
+                Button(onClick = onPrimary, shape = shapes.button) { Text(primaryLabel, fontWeight = FontWeight.Bold) }
                 if (secondaryLabel != null && onSecondary != null) {
-                    FilledTonalButton(onClick = onSecondary, shape = CircleShape) { Text(secondaryLabel, fontWeight = FontWeight.SemiBold) }
+                    FilledTonalButton(onClick = onSecondary, shape = shapes.button) { Text(secondaryLabel, fontWeight = FontWeight.SemiBold) }
                 }
             }
         }

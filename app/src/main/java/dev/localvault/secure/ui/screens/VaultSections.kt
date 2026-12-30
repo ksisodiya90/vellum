@@ -78,6 +78,7 @@ import dev.localvault.secure.model.ItemGradient
 import dev.localvault.secure.model.ItemType
 import dev.localvault.secure.model.VaultItem
 import dev.localvault.secure.model.VaultSection
+import dev.localvault.secure.ui.components.CardSurfacePattern
 import dev.localvault.secure.ui.components.CardTypeBadge
 import dev.localvault.secure.ui.components.IssuerMonogramBadge
 import dev.localvault.secure.ui.components.MorphCopyIconButton
@@ -86,8 +87,9 @@ import dev.localvault.secure.ui.components.heroGlassShimmer
 import dev.localvault.secure.ui.components.itemTypeIcon
 import dev.localvault.secure.ui.theme.ExpressiveMotion
 import dev.localvault.secure.ui.theme.LocalVaultExtraColors
+import dev.localvault.secure.ui.theme.LocalVaultShapes
 import dev.localvault.secure.ui.theme.specularBorder
-import dev.localvault.secure.ui.theme.swatch
+import dev.localvault.secure.ui.theme.themedSwatch
 import dev.localvault.secure.ui.theme.tintedElevation
 import kotlinx.coroutines.delay
 
@@ -177,10 +179,11 @@ private fun SectionBentoTile(
 ) {
     val (start, end) = sectionGradient(meta.section)
     val extras = LocalVaultExtraColors.current
+    val shapes = LocalVaultShapes.current
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(if (pressed) 0.94f else 1f, ExpressiveMotion.fastSpatial(), label = "bentoS_${meta.section.key}")
-    val tileShape = RoundedCornerShape(24.dp)
+    val tileShape = shapes.card
 
     Box(
         modifier = modifier
@@ -196,26 +199,22 @@ private fun SectionBentoTile(
                 onClick = onClick,
             ),
     ) {
-        // Section-specific playful translucent artwork
+        CardSurfacePattern(modifier = Modifier.matchParentSize(), doubleCorner = false)
         Canvas(modifier = Modifier.matchParentSize()) {
-            drawCircle(
-                color = Color.White.copy(alpha = 0.11f),
-                radius = size.height * 0.58f,
-                center = Offset(size.width * 0.94f, size.height * 0.10f),
-            )
+            val cr = shapes.canvasCornerDp(4.dp).toPx()
             when (meta.section) {
                 VaultSection.CARDS -> {
                     drawRoundRect(
                         color = Color.White.copy(alpha = 0.14f),
                         topLeft = Offset(size.width * 0.64f, size.height * 0.60f),
                         size = Size(size.width * 0.28f, size.height * 0.28f),
-                        cornerRadius = CornerRadius(10f, 10f),
+                        cornerRadius = CornerRadius(cr, cr),
                     )
                     drawRoundRect(
                         color = Color.White.copy(alpha = 0.09f),
                         topLeft = Offset(size.width * 0.57f, size.height * 0.50f),
                         size = Size(size.width * 0.28f, size.height * 0.28f),
-                        cornerRadius = CornerRadius(10f, 10f),
+                        cornerRadius = CornerRadius(cr, cr),
                     )
                 }
                 VaultSection.PINS -> {
@@ -224,11 +223,20 @@ private fun SectionBentoTile(
                     val baseY = size.height * 0.54f
                     for (r in 0..1) {
                         for (c in 0..2) {
-                            drawCircle(
-                                color = Color.White.copy(alpha = 0.18f),
-                                radius = dotR,
-                                center = Offset(baseX + c * 14.dp.toPx(), baseY + r * 14.dp.toPx()),
-                            )
+                            if (shapes.isCircular) {
+                                drawCircle(
+                                    color = Color.White.copy(alpha = 0.18f),
+                                    radius = dotR,
+                                    center = Offset(baseX + c * 14.dp.toPx(), baseY + r * 14.dp.toPx()),
+                                )
+                            } else {
+                                val side = dotR * 1.75f
+                                drawRect(
+                                    color = Color.White.copy(alpha = 0.18f),
+                                    topLeft = Offset(baseX + c * 14.dp.toPx() - side / 2f, baseY + r * 14.dp.toPx() - side / 2f),
+                                    size = Size(side, side),
+                                )
+                            }
                         }
                     }
                 }
@@ -238,17 +246,11 @@ private fun SectionBentoTile(
                             color = Color.White.copy(alpha = 0.15f),
                             topLeft = Offset(size.width * 0.66f, size.height * (0.54f + i * 0.12f)),
                             size = Size(size.width * (0.24f - i * 0.04f), 4.dp.toPx()),
-                            cornerRadius = CornerRadius(6f, 6f),
+                            cornerRadius = CornerRadius(cr, cr),
                         )
                     }
                 }
-                else -> {
-                    drawCircle(
-                        color = Color.White.copy(alpha = 0.07f),
-                        radius = size.height * 0.42f,
-                        center = Offset(size.width * 0.10f, size.height * 0.96f),
-                    )
-                }
+                else -> Unit
             }
         }
 
@@ -266,7 +268,7 @@ private fun SectionBentoTile(
                 Box(
                     modifier = Modifier
                         .size(34.dp)
-                        .clip(RoundedCornerShape(11.dp))
+                        .clip(shapes.tileSmall)
                         .background(Color.White.copy(alpha = 0.22f)),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -280,7 +282,7 @@ private fun SectionBentoTile(
                 Text(
                     text = meta.count.toString(),
                     color = Color.White,
-                    style = MaterialTheme.typography.headlineSmall.copy(fontFeatureSettings = "tnum"),
+                    style = MaterialTheme.typography.headlineSmall.copy(fontFamily = extras.codeFont, fontFeatureSettings = "tnum"),
                     fontWeight = FontWeight.ExtraBold,
                 )
             }
@@ -325,6 +327,8 @@ internal fun SectionSwitcherRow(
     onSelectSection: (VaultSection?) -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
+    val extras = LocalVaultExtraColors.current
+    val shapes = LocalVaultShapes.current
     LazyRow(
         contentPadding = PaddingValues(horizontal = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -337,9 +341,9 @@ internal fun SectionSwitcherRow(
                 modifier = Modifier
                     .heightIn(min = 38.dp)
                     .scale(scale)
-                    .clip(RoundedCornerShape(14.dp))
+                    .clip(shapes.chip)
                     .background(cs.surfaceContainerLow)
-                    .border(1.dp, cs.outlineVariant.copy(alpha = 0.5f), RoundedCornerShape(14.dp))
+                    .border(1.dp, cs.outlineVariant.copy(alpha = 0.5f), shapes.chip)
                     .clickable(interactionSource = interaction, indication = ripple(), onClick = { onSelectSection(null) })
                     .padding(horizontal = 12.dp, vertical = 7.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -352,15 +356,15 @@ internal fun SectionSwitcherRow(
         items(VaultSection.entries, key = { "sw_${it.key}" }) { sec ->
             val selected = sec == activeSection
             val (s, e) = sectionGradient(sec)
-            val corner by animateDpAsState(if (selected) 19.dp else 12.dp, ExpressiveMotion.fastSpatial(), label = "swC_${sec.key}")
+            val chipShape = shapes.morphShape(selected, defaultRadius = 12.dp, activeRadius = 19.dp)
             val fg by animateColorAsState(if (selected) Color.White else cs.onSurfaceVariant, ExpressiveMotion.fastEffects(), label = "swF_${sec.key}")
             Row(
                 modifier = Modifier
                     .heightIn(min = 38.dp)
-                    .clip(RoundedCornerShape(corner))
+                    .clip(chipShape)
                     .then(
-                        if (selected) Modifier.background(Brush.linearGradient(listOf(s, e)))
-                        else Modifier.background(cs.surfaceContainerLow).border(1.dp, cs.outlineVariant.copy(alpha = 0.5f), RoundedCornerShape(corner)),
+                        if (selected) Modifier.background(Brush.linearGradient(listOf(s, e))).specularBorder(chipShape, isOnGradient = true)
+                        else Modifier.background(cs.surfaceContainerLow).border(1.dp, cs.outlineVariant.copy(alpha = 0.5f), chipShape),
                     )
                     .clickable { onSelectSection(sec) }
                     .padding(horizontal = 12.dp, vertical = 7.dp),
@@ -372,7 +376,7 @@ internal fun SectionSwitcherRow(
                 Text(
                     (countsBySection[sec] ?: 0).toString(),
                     color = if (selected) Color.White.copy(alpha = 0.90f) else s,
-                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace, fontFeatureSettings = "tnum"),
+                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = extras.codeFont, fontFeatureSettings = "tnum"),
                     fontWeight = FontWeight.ExtraBold,
                 )
             }
@@ -397,7 +401,8 @@ internal fun SectionHeroBanner(
 ) {
     val (start, end) = sectionGradient(section)
     val extras = LocalVaultExtraColors.current
-    val bannerShape = RoundedCornerShape(24.dp)
+    val shapes = LocalVaultShapes.current
+    val bannerShape = shapes.card
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -408,10 +413,7 @@ internal fun SectionHeroBanner(
             .specularBorder(bannerShape, isOnGradient = true)
             .heroGlassShimmer(),
     ) {
-        Canvas(modifier = Modifier.matchParentSize()) {
-            drawCircle(Color.White.copy(alpha = 0.10f), radius = size.height * 0.72f, center = Offset(size.width * 0.92f, size.height * 0.12f))
-            drawCircle(Color.White.copy(alpha = 0.05f), radius = size.height * 0.46f, center = Offset(size.width * 0.08f, size.height * 0.96f))
-        }
+        CardSurfacePattern(modifier = Modifier.matchParentSize())
         Column(
             modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -424,9 +426,9 @@ internal fun SectionHeroBanner(
                 Box(
                     modifier = Modifier
                         .size(44.dp)
-                        .clip(RoundedCornerShape(14.dp))
+                        .clip(shapes.tile)
                         .background(Color.White.copy(alpha = 0.20f))
-                        .specularBorder(RoundedCornerShape(14.dp), isOnGradient = true),
+                        .specularBorder(shapes.tile, isOnGradient = true),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(sectionIcon(section), contentDescription = null, tint = Color.White, modifier = Modifier.size(22.dp))
@@ -445,13 +447,12 @@ internal fun SectionHeroBanner(
                     Text(
                         count.toString(),
                         color = Color.White,
-                        style = MaterialTheme.typography.headlineMedium.copy(fontFamily = FontFamily.Monospace, fontFeatureSettings = "tnum"),
+                        style = MaterialTheme.typography.headlineMedium.copy(fontFamily = extras.codeFont, fontFeatureSettings = "tnum"),
                         fontWeight = FontWeight.ExtraBold,
                     )
                 }
             }
 
-            // Compact inline footer: primary CTA(s) paired with at most 2 concise stat pills to keep items above the fold.
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -464,25 +465,25 @@ internal fun SectionHeroBanner(
                     ) {
                         Button(
                             onClick = onPrimaryAction,
-                            shape = CircleShape,
+                            shape = shapes.button,
                             colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = start),
                             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
                             modifier = Modifier.heightIn(min = 40.dp),
                         ) {
-                            Text(primaryActionLabel, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge)
+                            Text(if (extras.uppercaseLabels) primaryActionLabel.uppercase() else primaryActionLabel, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge)
                         }
                         if (secondaryActionLabel != null && onSecondaryAction != null) {
                             Box(
                                 modifier = Modifier
                                     .heightIn(min = 40.dp)
-                                    .clip(CircleShape)
+                                    .clip(shapes.button)
                                     .background(Color.White.copy(alpha = 0.18f))
-                                    .specularBorder(CircleShape, isOnGradient = true)
+                                    .specularBorder(shapes.button, isOnGradient = true)
                                     .clickable(onClick = onSecondaryAction)
                                     .padding(horizontal = 16.dp, vertical = 8.dp),
                                 contentAlignment = Alignment.Center,
                             ) {
-                                Text(secondaryActionLabel, color = Color.White, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelLarge)
+                                Text(if (extras.uppercaseLabels) secondaryActionLabel.uppercase() else secondaryActionLabel, color = Color.White, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelLarge)
                             }
                         }
                     }
@@ -491,7 +492,7 @@ internal fun SectionHeroBanner(
                     val primaryBadge = badges.first()
                     Box(
                         modifier = Modifier
-                            .clip(CircleShape)
+                            .clip(shapes.badge)
                             .background(Color.White.copy(alpha = 0.18f))
                             .padding(horizontal = 12.dp, vertical = 6.dp),
                     ) {
@@ -521,6 +522,7 @@ internal fun UpcomingCardDatesStrip(
     if (withDates.isEmpty()) return
 
     val extras = LocalVaultExtraColors.current
+    val shapes = LocalVaultShapes.current
     val cs = MaterialTheme.colorScheme
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(
@@ -538,10 +540,10 @@ internal fun UpcomingCardDatesStrip(
             items(withDates, key = { "date_${it.id}" }) { card ->
                 val issuer = remember(card.bankKey) { CardBranding.displayIssuerName(card.bankKey) }
                 Surface(
-                    shape = RoundedCornerShape(16.dp),
+                    shape = shapes.cardCompact,
                     color = extras.cardSurface,
                     modifier = Modifier
-                        .border(1.dp, cs.outlineVariant.copy(alpha = 0.35f), RoundedCornerShape(16.dp))
+                        .specularBorder(shapes.cardCompact, isOnGradient = false, isDark = extras.isDark, accent = cs.primary)
                         .clickable { onEditCard(card) },
                 ) {
                     Row(
@@ -580,7 +582,6 @@ internal fun UpcomingCardDatesStrip(
 
 /**
  * Surfaces a card's saved PIN directly inside the dedicated PINs section without duplicating data.
- * Fixed-width mask while locked prevents leaking 4 vs 6 digit PIN length.
  */
 @Composable
 internal fun LinkedCardPinTile(
@@ -592,7 +593,7 @@ internal fun LinkedCardPinTile(
     onHideSecret: (String) -> Unit,
     onEditCard: () -> Unit,
 ) {
-    val sw = gradient.swatch()
+    val sw = gradient.themedSwatch()
     val pinKey = "${card.id}:pin"
     val deadline = revealedSecrets[pinKey]
     var nowMs by remember(deadline) { mutableStateOf(SystemClock.elapsedRealtime()) }
@@ -617,7 +618,8 @@ internal fun LinkedCardPinTile(
     val issuer = remember(card.bankKey) { CardBranding.displayIssuerName(card.bankKey) }
 
     val extras = LocalVaultExtraColors.current
-    val cardShape = RoundedCornerShape(24.dp)
+    val shapes = LocalVaultShapes.current
+    val cardShape = shapes.card
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -627,9 +629,7 @@ internal fun LinkedCardPinTile(
             .specularBorder(cardShape, isOnGradient = true)
             .clickable(onClick = onEditCard),
     ) {
-        Canvas(modifier = Modifier.matchParentSize()) {
-            drawCircle(Color.White.copy(alpha = 0.11f), radius = size.height * 0.78f, center = Offset(size.width * 0.94f, size.height * 0.16f))
-        }
+        CardSurfacePattern(modifier = Modifier.matchParentSize(), doubleCorner = false)
         Column(
             modifier = Modifier.padding(start = 16.dp, end = 12.dp, top = 12.dp, bottom = 14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -643,7 +643,7 @@ internal fun LinkedCardPinTile(
                     IssuerMonogramBadge(issuer = issuer, size = 40.dp, corner = 12.dp)
                 } else {
                     Box(
-                        modifier = Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(Color.White.copy(alpha = 0.22f)),
+                        modifier = Modifier.size(40.dp).clip(shapes.tileSmall).background(Color.White.copy(alpha = 0.22f)),
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(Icons.Rounded.CreditCard, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
@@ -662,7 +662,7 @@ internal fun LinkedCardPinTile(
                     Box(
                         modifier = Modifier
                             .size(48.dp)
-                            .clip(CircleShape)
+                            .clip(shapes.iconButton)
                             .background(Color.White.copy(alpha = 0.22f))
                             .clickable { onHideSecret(pinKey) },
                         contentAlignment = Alignment.Center,
@@ -685,7 +685,7 @@ internal fun LinkedCardPinTile(
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 48.dp)
-                        .clip(RoundedCornerShape(14.dp))
+                        .clip(shapes.tile)
                         .background(extras.revealContainer)
                         .clickable {
                             if (SystemClock.elapsedRealtime() < deadline) onCopy(card.pin, "Card PIN")
@@ -702,7 +702,7 @@ internal fun LinkedCardPinTile(
                         Text(
                             text = scrambledPin,
                             color = extras.onRevealContainer,
-                            fontFamily = FontFamily.Monospace,
+                            fontFamily = extras.codeFont,
                             fontWeight = FontWeight.ExtraBold,
                             fontSize = 19.sp,
                             letterSpacing = 1.4.sp,
@@ -714,8 +714,8 @@ internal fun LinkedCardPinTile(
                             fontWeight = FontWeight.Bold,
                         )
                     }
-                    Box(modifier = Modifier.fillMaxWidth().height(3.dp).clip(CircleShape).background(extras.onRevealContainer.copy(alpha = 0.14f))) {
-                        Box(modifier = Modifier.fillMaxWidth(fraction).height(3.dp).clip(CircleShape).background(extras.revealProgress))
+                    Box(modifier = Modifier.fillMaxWidth().height(3.dp).clip(shapes.indicator).background(extras.onRevealContainer.copy(alpha = 0.14f))) {
+                        Box(modifier = Modifier.fillMaxWidth(fraction).height(3.dp).clip(shapes.indicator).background(extras.revealProgress))
                     }
                 }
             } else {
@@ -723,7 +723,7 @@ internal fun LinkedCardPinTile(
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 48.dp)
-                        .clip(RoundedCornerShape(14.dp))
+                        .clip(shapes.tile)
                         .background(Color.White.copy(alpha = 0.20f))
                         .clickable { onRequestReveal(pinKey, "$title · Card PIN") }
                         .padding(horizontal = 14.dp, vertical = 10.dp),
@@ -733,7 +733,7 @@ internal fun LinkedCardPinTile(
                     Text(
                         text = "• • • •",
                         color = Color.White,
-                        fontFamily = FontFamily.Monospace,
+                        fontFamily = extras.codeFont,
                         fontWeight = FontWeight.Bold,
                         fontSize = 18.sp,
                         letterSpacing = 1.2.sp,
@@ -748,7 +748,7 @@ internal fun LinkedCardPinTile(
     }
 }
 
-/** 2-column balanced pastel note row used inside the dedicated Notes section. */
+/** 2-column balanced note row used inside the dedicated Notes section. */
 @Composable
 internal fun NoteGridPairRow(
     pair: List<Pair<VaultItem, ItemGradient>>,
@@ -763,10 +763,11 @@ internal fun NoteGridPairRow(
             .height(IntrinsicSize.Min),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        pair.forEach { (item, gradient) ->
+        pair.forEachIndexed { idx, (item, gradient) ->
             NoteGridTile(
                 item = item,
                 gradient = gradient,
+                colorIndex = idx,
                 isDark = isDark,
                 onCopy = onCopy,
                 onEdit = { onEdit(item) },
@@ -783,12 +784,14 @@ internal fun NoteGridPairRow(
 private fun NoteGridTile(
     item: VaultItem,
     gradient: ItemGradient,
+    colorIndex: Int = -1,
     isDark: Boolean,
     onCopy: (String, String) -> Unit,
     onEdit: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val sw = gradient.swatch()
+    val shapes = LocalVaultShapes.current
+    val sw = gradient.themedSwatch(colorIndex)
     val bgStart = if (isDark) sw.noteDarkStart else sw.noteLightStart
     val bgEnd = if (isDark) sw.noteDarkEnd else sw.noteLightEnd
     val ink = if (isDark) Color.White else sw.noteLightInk
@@ -803,9 +806,9 @@ private fun NoteGridTile(
         modifier = modifier
             .heightIn(min = 136.dp)
             .scale(scale)
-            .clip(RoundedCornerShape(22.dp))
+            .clip(shapes.cardCompact)
             .background(Brush.linearGradient(listOf(bgStart, bgEnd)))
-            .border(1.dp, (if (isDark) Color.White else sw.start).copy(alpha = 0.16f), RoundedCornerShape(22.dp))
+            .specularBorder(shapes.cardCompact, isOnGradient = isDark, isDark = isDark, accent = sw.start)
             .clickable(interactionSource = interaction, indication = ripple(color = iconFg), onClick = onEdit),
     ) {
         Column(
@@ -820,7 +823,7 @@ private fun NoteGridTile(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(
-                    modifier = Modifier.size(34.dp).clip(CircleShape).background(iconBg),
+                    modifier = Modifier.size(34.dp).clip(shapes.iconButton).background(iconBg),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(itemTypeIcon(ItemType.NOTE), contentDescription = null, tint = iconFg, modifier = Modifier.size(17.dp))
