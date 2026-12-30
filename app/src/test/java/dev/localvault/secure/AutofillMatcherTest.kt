@@ -167,4 +167,142 @@ class AutofillMatcherTest {
         assertTrue(reloaded.autofillRequireStepUpForCvv)
         assertFalse(reloaded.autofillCopyTotp)
     }
+
+    @Test
+    fun expandedCardSignalsAndNewPasswordClassificationWork() {
+        assertEquals(
+            AutofillFieldRole.CARD_NUMBER,
+            AutofillMatcher.classifyField(emptyList(), "et_cardno", "", "", "", false, false, true),
+        )
+        assertEquals(
+            AutofillFieldRole.CARD_NUMBER,
+            AutofillMatcher.classifyField(emptyList(), "", "card_num", "", "", false, false, true),
+        )
+        assertEquals(
+            AutofillFieldRole.CARD_NUMBER,
+            AutofillMatcher.classifyField(emptyList(), "", "ccno", "", "", false, false, true),
+        )
+        assertEquals(
+            AutofillFieldRole.CARD_NUMBER,
+            AutofillMatcher.classifyField(emptyList(), "", "field1", "", "", false, false, true, extraLabel = "Credit card number"),
+        )
+        assertEquals(
+            AutofillFieldRole.CARD_NUMBER,
+            AutofillMatcher.classifyField(emptyList(), "", "field2", "", "1234 5678 9012 3456", false, false, true),
+        )
+        assertEquals(
+            AutofillFieldRole.CARD_NUMBER,
+            AutofillMatcher.classifyField(emptyList(), "", "card_number", "", "Card number (no CVV)", false, false, true),
+        )
+        assertEquals(
+            AutofillFieldRole.CARD_CVV,
+            AutofillMatcher.classifyField(emptyList(), "", "cc_cvv", "", "Credit card security code (CVV)", true, false, true, maxLength = 3),
+        )
+        // Compact 4-char MMYY expiry box with no slash
+        assertEquals("0829", AutofillMatcher.formatCardExpiryText("08/29", AutofillFieldRole.CARD_EXP_DATE, "MMYY", 4))
+        assertEquals("08/29", AutofillMatcher.formatCardExpiryText("08/29", AutofillFieldRole.CARD_EXP_DATE, "MM/YY", 4))
+
+        // Distinguish current-password vs new-password & confirm-password
+        assertEquals(
+            AutofillFieldRole.PASSWORD,
+            AutofillMatcher.classifyField(listOf("current-password"), "", "", "", "", true, false, false),
+        )
+        assertEquals(
+            AutofillFieldRole.NEW_PASSWORD,
+            AutofillMatcher.classifyField(listOf("new-password"), "", "", "", "", true, false, false),
+        )
+        assertEquals(
+            AutofillFieldRole.NEW_PASSWORD,
+            AutofillMatcher.classifyField(emptyList(), "pwd2", "", "", "New password", true, false, false),
+        )
+        assertEquals(
+            AutofillFieldRole.NEW_PASSWORD,
+            AutofillMatcher.classifyField(emptyList(), "pwd3", "", "", "Confirm password", true, false, false),
+        )
+        assertEquals(AutofillFormKind.LOGIN, AutofillMatcher.detectFormKind(setOf(AutofillFieldRole.NEW_PASSWORD)))
+    }
+
+    @Test
+    fun loginUpdateMatchingAndPasswordHistoryWorkSafely() {
+        val existing = listOf(
+            VaultItem(
+                id = "gh-1",
+                type = ItemType.LOGIN,
+                site = "GitHub",
+                url = "https://github.com",
+                username = "Alice@Example.com",
+                password = "OldPassword!1",
+                totpSecret = "JBSWY3DPEHPK3PXP",
+                notes = "Main account",
+                isFavorite = true,
+                colorKey = "lagoon",
+                createdAt = "2026-01-01T00:00:00Z",
+                passwordHistory = listOf("Older!0", "Oldest!9", "P3", "P4", "P5"),
+            ),
+            VaultItem(
+                id = "gh-2",
+                type = ItemType.LOGIN,
+                site = "GitHub Work",
+                url = "https://github.com",
+                username = "work@company.com",
+                password = "WorkPassword!1",
+            ),
+            VaultItem(
+                id = "no-user",
+                type = ItemType.LOGIN,
+                site = "Portal",
+                url = "https://portal.example.in",
+                username = "",
+                password = "InitPass!1",
+            ),
+        )
+
+        // Exact host + case-insensitive username matches only Alice
+        val ghOrigin = AutofillOrigin(packageName = "com.android.chrome", webDomain = "github.com", webScheme = "https")
+        val aliceCand = VaultItem(type = ItemType.LOGIN, site = "Github.com", url = "https://github.com", username = "alice@example.com", password = "NewPassword!2")
+        val aliceMatches = AutofillMatcher.findMatchingLoginsForUpdate(existing, aliceCand, ghOrigin)
+        assertEquals(listOf("gh-1"), aliceMatches.map { it.existing.id })
+        assertTrue(aliceMatches.first().isExactUserMatch)
+
+        // Different username on the same site must NOT offer to overwrite Alice or Work
+        val brandNewCand = VaultItem(type = ItemType.LOGIN, site = "Github.com", url = "https://github.com", username = "third@example.com", password = "ThirdPass!3")
+        assertTrue(AutofillMatcher.findMatchingLoginsForUpdate(existing, brandNewCand, ghOrigin).isEmpty())
+
+        // Username-less change-password form returns domain matches so the user can choose which account to update
+        val pwOnlyCand = VaultItem(type = ItemType.LOGIN, site = "Github.com", url = "https://github.com", username = "", password = "Changed!99")
+        val chooserMatches = AutofillMatcher.findMatchingLoginsForUpdate(existing, pwOnlyCand, ghOrigin)
+        assertEquals(listOf("gh-1", "gh-2"), chooserMatches.map { it.existing.id })
+        assertFalse(chooserMatches.first().isExactUserMatch)
+
+        // Existing login with blank username offers username enrichment
+        val portalOrigin = AutofillOrigin(packageName = "com.android.chrome", webDomain = "portal.example.in", webScheme = "https")
+        val portalCand = VaultItem(type = ItemType.LOGIN, site = "Portal", url = "https://portal.example.in", username = "me@portal.in", password = "NewPortal!2")
+        val portalMatches = AutofillMatcher.findMatchingLoginsForUpdate(existing, portalCand, portalOrigin)
+        assertEquals(listOf("no-user"), portalMatches.map { it.existing.id })
+
+        // Unverified webDomain claim from arbitrary non-browser app must NEVER match saved HTTPS login for overwrite
+        val spoofOrigin = AutofillOrigin(packageName = "com.evil.spoof", webDomain = "github.com", webScheme = "https", unverifiedWebClaim = true)
+        assertTrue(AutofillMatcher.findMatchingLoginsForUpdate(existing, aliceCand, spoofOrigin).isEmpty())
+
+        // Shared hosting suffix tenant isolation
+        val tenantOrigin = AutofillOrigin(packageName = "com.android.chrome", webDomain = "evil.github.io", webScheme = "https")
+        val tenantItems = listOf(VaultItem(id = "t1", type = ItemType.LOGIN, site = "Alice", url = "https://alice.github.io", username = "u", password = "p1"))
+        val tenantCand = VaultItem(type = ItemType.LOGIN, site = "Evil", url = "https://evil.github.io", username = "u", password = "p2")
+        assertTrue(AutofillMatcher.findMatchingLoginsForUpdate(tenantItems, tenantCand, tenantOrigin).isEmpty())
+
+        // applyLoginUpdate preserves metadata, never downgrades HTTPS -> HTTP, and caps history at 5
+        val httpDowngradeCand = aliceCand.copy(url = "http://github.com")
+        val updated = AutofillMatcher.applyLoginUpdate(existing.first(), httpDowngradeCand, "GitHub Personal", nowIso = "2026-12-30T00:00:00Z")
+        assertEquals("gh-1", updated.id)
+        assertEquals("GitHub Personal", updated.site)
+        assertEquals("https://github.com", updated.url)
+        assertEquals("Alice@Example.com", updated.username)
+        assertEquals("NewPassword!2", updated.password)
+        assertEquals("JBSWY3DPEHPK3PXP", updated.totpSecret)
+        assertEquals("Main account", updated.notes)
+        assertTrue(updated.isFavorite)
+        assertEquals("lagoon", updated.colorKey)
+        assertEquals("2026-01-01T00:00:00Z", updated.createdAt)
+        assertEquals(listOf("OldPassword!1", "Older!0", "Oldest!9", "P3", "P4"), updated.passwordHistory)
+    }
 }

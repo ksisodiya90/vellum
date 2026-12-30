@@ -6,13 +6,17 @@ import android.graphics.drawable.Icon
 import android.os.Build
 import android.os.CancellationSignal
 import android.service.autofill.AutofillService
+import android.service.autofill.Dataset
+import android.service.autofill.Field
 import android.service.autofill.FillCallback
 import android.service.autofill.FillRequest
 import android.service.autofill.FillResponse
 import android.service.autofill.InlinePresentation
+import android.service.autofill.Presentations
 import android.service.autofill.SaveCallback
 import android.service.autofill.SaveInfo
 import android.service.autofill.SaveRequest
+import android.view.autofill.AutofillId
 import androidx.autofill.inline.v1.InlineSuggestionUi
 import dev.localvault.secure.R
 import dev.localvault.secure.data.VaultStorage
@@ -21,7 +25,8 @@ import java.util.concurrent.atomic.AtomicInteger
 /**
  * Strictly offline, zero-leak Android AutofillService:
  * - Never decrypts vault or leaks item titles/counts inside `onFillRequest()`.
- * - Always returns a locked "Unlock Vellum" prompt (both dropdown and API 30+ inline keyboard chip).
+ * - Uses Dataset-level authentication ("Unlock Vellum") so returning a populated `Dataset`
+ *   from `AutofillAuthActivity` immediately fills every matched field across Android 8–16 & Chrome.
  * - Never passes plaintext credentials/cards through Binder Intent extras on `onSaveRequest()`;
  *   stores candidates strictly in the short-lived in-memory `AutofillSaveBuffer`.
  */
@@ -83,34 +88,34 @@ class VellumAutofillService : AutofillService() {
         }
         val authSender = PendingIntent.getActivity(this, request.id, authIntent, flags).intentSender
         val menuPresentation = AutofillParser.buildUnlockPresentation(this, title, subtitle)
+        val inlinePresentation = buildInlinePresentation(request, title, subtitle)
 
         val responseBuilder = FillResponse.Builder()
-        val inlinePresentation = buildInlinePresentation(request, title, subtitle)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            val presBuilder = android.service.autofill.Presentations.Builder()
+        val lockedDataset = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val presBuilder = Presentations.Builder()
                 .setMenuPresentation(menuPresentation)
             if (inlinePresentation != null) presBuilder.setInlinePresentation(inlinePresentation)
-            responseBuilder.setAuthentication(
-                form.allAuthIds.toTypedArray(),
-                authSender,
-                presBuilder.build(),
-            )
+            val dsBuilder = Dataset.Builder(presBuilder.build())
+                .setAuthentication(authSender)
+            val emptyField = Field.Builder().build()
+            form.allAuthIds.forEach { id -> dsBuilder.setField(id, emptyField) }
+            dsBuilder.build()
         } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && inlinePresentation != null) {
-            @Suppress("DEPRECATION")
-            responseBuilder.setAuthentication(
-                form.allAuthIds.toTypedArray(),
-                authSender,
-                menuPresentation,
-                inlinePresentation,
-            )
+            val dsBuilder = Dataset.Builder().setAuthentication(authSender)
+            form.allAuthIds.forEach { id ->
+                @Suppress("DEPRECATION")
+                dsBuilder.setValue(id, null, menuPresentation, inlinePresentation)
+            }
+            dsBuilder.build()
         } else {
-            @Suppress("DEPRECATION")
-            responseBuilder.setAuthentication(
-                form.allAuthIds.toTypedArray(),
-                authSender,
-                menuPresentation,
-            )
+            val dsBuilder = Dataset.Builder().setAuthentication(authSender)
+            form.allAuthIds.forEach { id ->
+                @Suppress("DEPRECATION")
+                dsBuilder.setValue(id, null, menuPresentation)
+            }
+            dsBuilder.build()
         }
+        responseBuilder.addDataset(lockedDataset)
 
         val prefs = storage.loadPrefs()
         if (prefs.autofillSavePrompt) {
@@ -126,14 +131,14 @@ class VellumAutofillService : AutofillService() {
             callback.onSuccess()
             return
         }
-        val structure = request.fillContexts.lastOrNull()?.structure
-        val form = AutofillParser.parse(structure)
-        if (form == null || form.origin.packageName == packageName) {
+        val structures = request.fillContexts.mapNotNull { it.structure }
+        val extracted = AutofillParser.extractSaveCandidateFromStructures(structures)
+        if (extracted == null) {
             callback.onSuccess()
             return
         }
-        val candidate = AutofillParser.extractSaveCandidate(form)
-        if (candidate == null) {
+        val (form, candidate) = extracted
+        if (form.origin.packageName == packageName) {
             callback.onSuccess()
             return
         }
@@ -157,10 +162,13 @@ class VellumAutofillService : AutofillService() {
     }
 
     private fun attachSaveInfo(builder: FillResponse.Builder, form: ParsedAutofillForm) {
-        val required = mutableListOf<android.view.autofill.AutofillId>()
-        val optional = mutableListOf<android.view.autofill.AutofillId>()
+        val required = mutableListOf<AutofillId>()
+        val optional = mutableListOf<AutofillId>()
+        var saveFlags = SaveInfo.FLAG_SAVE_ON_ALL_VIEWS_INVISIBLE
+        val preferCard = form.kind == AutofillFormKind.CARD ||
+            (form.kind == AutofillFormKind.MIXED && form.isFocusedFieldCard && form.cardNumberField != null)
         val saveType = when {
-            form.kind == AutofillFormKind.CARD && form.cardNumberField != null -> {
+            preferCard && form.cardNumberField != null -> {
                 required.add(form.cardNumberField.id)
                 listOfNotNull(
                     form.cardHolderField?.id,
@@ -171,17 +179,37 @@ class VellumAutofillService : AutofillService() {
                 ).forEach(optional::add)
                 SaveInfo.SAVE_DATA_TYPE_CREDIT_CARD
             }
+            form.newPasswordField != null -> {
+                required.add(form.newPasswordField.id)
+                form.usernameField?.id?.let(optional::add)
+                form.passwordField?.id?.let(optional::add)
+                form.allPasswordFields.forEach { optional.add(it.id) }
+                SaveInfo.SAVE_DATA_TYPE_PASSWORD
+            }
             form.passwordField != null -> {
                 required.add(form.passwordField.id)
                 form.usernameField?.id?.let(optional::add)
+                form.allPasswordFields.forEach { optional.add(it.id) }
                 SaveInfo.SAVE_DATA_TYPE_PASSWORD
+            }
+            form.usernameField != null &&
+                form.kind == AutofillFormKind.LOGIN &&
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q -> {
+                // Multi-step login screen 1 (email/username only): delay save until screen 2 password submits.
+                required.add(form.usernameField.id)
+                saveFlags = saveFlags or SaveInfo.FLAG_DELAY_SAVE
+                SaveInfo.SAVE_DATA_TYPE_USERNAME
             }
             else -> return
         }
-        val saveBuilder = SaveInfo.Builder(saveType, required.toTypedArray())
-            .setFlags(SaveInfo.FLAG_SAVE_ON_ALL_VIEWS_INVISIBLE)
-        if (optional.isNotEmpty()) {
-            saveBuilder.setOptionalIds(optional.toTypedArray())
+        val cleanRequired = required.distinct()
+        if (cleanRequired.isEmpty()) return
+        val requiredSet = cleanRequired.toHashSet()
+        val cleanOptional = optional.distinct().filter { it !in requiredSet }
+        val saveBuilder = SaveInfo.Builder(saveType, cleanRequired.toTypedArray())
+            .setFlags(saveFlags)
+        if (cleanOptional.isNotEmpty()) {
+            saveBuilder.setOptionalIds(cleanOptional.toTypedArray())
         }
         builder.setSaveInfo(saveBuilder.build())
     }

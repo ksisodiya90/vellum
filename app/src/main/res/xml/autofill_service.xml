@@ -3,10 +3,10 @@
     android:settingsActivity="dev.localvault.secure.MainActivity">
 
     <!-- Compatibility mode ensures major Android browsers expose web form fields to AutofillService -->
-    <compatibility-package android:name="com.android.chrome" />
-    <compatibility-package android:name="com.chrome.beta" />
-    <compatibility-package android:name="com.chrome.dev" />
-    <compatibility-package android:name="com.chrome.canary" />
+    <compatibility-package android:name="com.android.chrome" android:maxLongVersionCode="711900039" />
+    <compatibility-package android:name="com.chrome.beta" android:maxLongVersionCode="711900039" />
+    <compatibility-package android:name="com.chrome.dev" android:maxLongVersionCode="711900039" />
+    <compatibility-package android:name="com.chrome.canary" android:maxLongVersionCode="711900039" />
     <compatibility-package android:name="com.brave.browser" />
     <compatibility-package android:name="org.mozilla.firefox" />
     <compatibility-package android:name="org.mozilla.fenix" />

@@ -5,12 +5,14 @@ import dev.localvault.secure.model.ItemType
 import dev.localvault.secure.model.VaultItem
 import java.net.IDN
 import java.net.URI
+import java.time.Instant
 import java.util.Locale
 
 enum class AutofillFieldRole {
     USERNAME,
     EMAIL,
     PASSWORD,
+    NEW_PASSWORD,
     CARD_NUMBER,
     CARD_HOLDER,
     CARD_EXP_DATE,
@@ -18,6 +20,12 @@ enum class AutofillFieldRole {
     CARD_EXP_YEAR,
     CARD_CVV,
 }
+
+data class LoginSaveMatch(
+    val existing: VaultItem,
+    val matchReason: String,
+    val isExactUserMatch: Boolean,
+)
 
 enum class AutofillFormKind { LOGIN, CARD, MIXED, NONE }
 
@@ -273,8 +281,96 @@ object AutofillMatcher {
                     .thenBy { it.nickname.lowercase(Locale.ROOT) },
             )
 
+    /**
+     * Finds strictly verified existing logins matching a save/change-password candidate.
+     * Never matches on unverified package-token or site-name guesses so unrelated accounts
+     * cannot be overwritten.
+     */
+    fun findMatchingLoginsForUpdate(
+        items: List<VaultItem>,
+        candidate: VaultItem,
+        origin: AutofillOrigin,
+    ): List<LoginSaveMatch> {
+        if (candidate.type != ItemType.LOGIN) return emptyList()
+        val pkg = origin.packageName.trim().lowercase(Locale.ROOT)
+        val originHost = if (origin.unverifiedWebClaim) "" else origin.normalizedWebHost
+        val originReg = registrableDomain(originHost)
+        val isBarePublicSuffix = originReg in MULTI_PART_PUBLIC_SUFFIXES
+        val candUser = candidate.username.trim().lowercase(Locale.ROOT)
+
+        data class Scored(val match: LoginSaveMatch, val hostRank: Int)
+        return items.asSequence()
+            .filter { it.type == ItemType.LOGIN }
+            .mapNotNull { existing ->
+                val itemPkg = extractAndroidAppPackage(existing.url)
+                val itemHost = normalizeHost(existing.url)
+                val itemReg = registrableDomain(itemHost)
+
+                val hostRank = when {
+                    pkg.isNotEmpty() && itemPkg.isNotEmpty() && pkg == itemPkg -> 3
+                    originHost.isNotEmpty() && itemHost.isNotEmpty() && originHost == itemHost -> 3
+                    originReg.isNotEmpty() && !isBarePublicSuffix && itemReg.isNotEmpty() && originReg == itemReg -> 2
+                    else -> 0
+                }
+                if (hostRank == 0) return@mapNotNull null
+
+                val itemUser = existing.username.trim().lowercase(Locale.ROOT)
+                when {
+                    candUser.isNotEmpty() && itemUser.isNotEmpty() -> {
+                        if (candUser != itemUser) null
+                        else {
+                            val reason = if (hostRank == 3) "Exact match" else "Same domain & user"
+                            Scored(LoginSaveMatch(existing, reason, isExactUserMatch = true), hostRank)
+                        }
+                    }
+                    candUser.isEmpty() -> {
+                        val reason = if (hostRank == 3) "Same site · choose account" else "Same domain · choose account"
+                        Scored(LoginSaveMatch(existing, reason, isExactUserMatch = false), hostRank)
+                    }
+                    else -> {
+                        Scored(LoginSaveMatch(existing, "Same site · add username", isExactUserMatch = false), hostRank)
+                    }
+                }
+            }
+            .sortedWith(
+                compareByDescending<Scored> { it.match.isExactUserMatch }
+                    .thenByDescending { it.hostRank }
+                    .thenByDescending { it.match.existing.isFavorite }
+                    .thenByDescending { it.match.existing.updatedAt },
+            )
+            .map { it.match }
+            .toList()
+    }
+
+    /** Updates an existing login while preserving metadata, 2FA secret, and up to 5 previous passwords. */
+    fun applyLoginUpdate(
+        existing: VaultItem,
+        candidate: VaultItem,
+        editedTitle: String,
+        nowIso: String = Instant.now().toString(),
+    ): VaultItem {
+        val newHistory = if (existing.password.isNotEmpty() && existing.password != candidate.password) {
+            (listOf(existing.password) + existing.passwordHistory.filter { it != existing.password }).take(5)
+        } else {
+            existing.passwordHistory
+        }
+        val safeUrl = if (
+            existing.url.trim().startsWith("https://", ignoreCase = true) &&
+            candidate.url.trim().startsWith("http://", ignoreCase = true)
+        ) existing.url else existing.url.ifBlank { candidate.url }
+        return existing.copy(
+            site = editedTitle.trim().take(120).ifBlank { existing.site },
+            url = safeUrl,
+            username = existing.username.ifBlank { candidate.username.trim().take(512) },
+            password = candidate.password,
+            passwordHistory = newHistory,
+            updatedAt = nowIso,
+        )
+    }
+
     fun detectFormKind(roles: Set<AutofillFieldRole>): AutofillFormKind {
         val hasLogin = AutofillFieldRole.PASSWORD in roles ||
+            AutofillFieldRole.NEW_PASSWORD in roles ||
             AutofillFieldRole.USERNAME in roles ||
             AutofillFieldRole.EMAIL in roles
         val hasCard = AutofillFieldRole.CARD_NUMBER in roles ||
@@ -301,6 +397,7 @@ object AutofillMatcher {
         isEmailInputType: Boolean,
         isNumberInputType: Boolean,
         maxLength: Int = 0,
+        extraLabel: String = "",
     ): AutofillFieldRole? {
         val hints = autofillHints.map { it.trim().lowercase(Locale.ROOT) }.filter { it.isNotEmpty() }
         // 1. Trust explicit Android / W3C autocomplete hints first
@@ -312,19 +409,25 @@ object AutofillMatcher {
                 "creditcardexpirationmonth", "cc-exp-month" -> return AutofillFieldRole.CARD_EXP_MONTH
                 "creditcardexpirationyear", "cc-exp-year" -> return AutofillFieldRole.CARD_EXP_YEAR
                 "cc-name", "cardholder", "cardholdername" -> return AutofillFieldRole.CARD_HOLDER
-                "password", "newpassword", "current-password", "new-password" -> return AutofillFieldRole.PASSWORD
+                "newpassword", "new-password", "new_password" -> return AutofillFieldRole.NEW_PASSWORD
+                "password", "current-password", "current_password", "currentpassword" -> return AutofillFieldRole.PASSWORD
                 "emailaddress", "email" -> return AutofillFieldRole.EMAIL
                 "username", "userid" -> return AutofillFieldRole.USERNAME
             }
         }
 
-        // 2. Heuristic match on resource id / HTML attributes / visible hint
-        val combined = listOf(idEntry, htmlName, htmlId, hintText)
+        // 2. Heuristic match on resource id / HTML attributes / visible hint / accessibility label
+        val combined = listOf(idEntry, htmlName, htmlId, hintText, extraLabel)
             .joinToString(" ") { it.trim().lowercase(Locale.ROOT) }
             .take(512)
 
-        if (isCardCvvSignal(combined)) return AutofillFieldRole.CARD_CVV
-        if (isCardNumberSignal(combined)) return AutofillFieldRole.CARD_NUMBER
+        val strongCardNumber = isCardNumberSignal(combined)
+        val strongCvv = isCardCvvSignal(combined)
+        if (strongCardNumber && !(strongCvv && !combined.contains("no cvv") && !combined.contains("without cvv"))) {
+            return AutofillFieldRole.CARD_NUMBER
+        }
+        if (strongCvv) return AutofillFieldRole.CARD_CVV
+        if (strongCardNumber) return AutofillFieldRole.CARD_NUMBER
         if (isCardHolderSignal(combined)) return AutofillFieldRole.CARD_HOLDER
         if (isCardExpMonthSignal(combined)) return AutofillFieldRole.CARD_EXP_MONTH
         if (isCardExpYearSignal(combined)) return AutofillFieldRole.CARD_EXP_YEAR
@@ -337,6 +440,9 @@ object AutofillMatcher {
             }
             if (combined.contains("otp") || combined.contains("one-time") || combined.contains("verification")) {
                 return null
+            }
+            if (isNewPasswordSignal(combined)) {
+                return AutofillFieldRole.NEW_PASSWORD
             }
             return AutofillFieldRole.PASSWORD
         }
@@ -351,6 +457,18 @@ object AutofillMatcher {
         return null
     }
 
+    internal fun isConfirmPasswordHint(s: String): Boolean {
+        val low = s.lowercase(Locale.ROOT)
+        return low.contains("confirm") || low.contains("repeat") || low.contains("retype") ||
+            low.contains("re-enter") || low.contains("reenter") || low.contains("verify password")
+    }
+
+    private fun isNewPasswordSignal(s: String): Boolean =
+        s.contains("new password") || s.contains("new_password") || s.contains("new-password") ||
+            s.contains("newpassword") || s.contains("newpass") || s.contains("new pass") ||
+            s.contains("create password") || s.contains("choose password") || s.contains("set password") ||
+            isConfirmPasswordHint(s)
+
     private fun isCardCvvSignal(s: String): Boolean =
         s.contains("cvv") || s.contains("cvc") || s.contains("csc") ||
             s.contains("security code") || s.contains("security_code") || s.contains("securitycode") ||
@@ -359,7 +477,15 @@ object AutofillMatcher {
     private fun isCardNumberSignal(s: String): Boolean =
         s.contains("cardnumber") || s.contains("card_number") || s.contains("card number") ||
             s.contains("card-number") || s.contains("ccnumber") || s.contains("cc_number") ||
-            s.contains("cc-number") || s.contains("cc_num") || s.contains("pan_number")
+            s.contains("cc-number") || s.contains("cc_num") || s.contains("ccnum") ||
+            s.contains("cc-num") || s.contains("ccno") || s.contains("cc_no") || s.contains("cc-no") ||
+            s.contains("cardno") || s.contains("card_no") || s.contains("card-no") ||
+            s.contains("card no") || s.contains("cardnum") || s.contains("card_num") ||
+            s.contains("card-num") || s.contains("card num") || s.contains("pan_number") ||
+            s.contains("pannumber") || s.contains("debit card") || s.contains("credit card") ||
+            s.contains("debit_card") || s.contains("credit_card") || s.contains("card digits") ||
+            s.contains("card_digits") || s.contains("1234 5678") || s.contains("1234 1234") ||
+            s.contains("0000 0000") || s.contains("xxxx xxxx") || s.contains("•••• ••••")
 
     private fun isCardHolderSignal(s: String): Boolean =
         s.contains("cardholder") || s.contains("card_holder") || s.contains("card holder") ||
@@ -408,7 +534,12 @@ object AutofillMatcher {
             }
             AutofillFieldRole.CARD_EXP_DATE -> {
                 val wants4 = hintLower.contains("yyyy") || maxLength == 7
-                if (wants4) "$mm/$yyyy" else "$mm/$yy"
+                val noSlash = maxLength == 4 && !hintLower.contains("/")
+                when {
+                    wants4 -> "$mm/$yyyy"
+                    noSlash -> "$mm$yy"
+                    else -> "$mm/$yy"
+                }
             }
             else -> null
         }

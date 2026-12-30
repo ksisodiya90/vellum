@@ -139,6 +139,8 @@ class AutofillAuthActivity : FragmentActivity() {
     private var envelope: VaultEnvelope? = null
     private var envelopeRevisionAtLoad: Long = VaultEnvelopeRevision.current()
     @Volatile private var destroyedFlag: Boolean = false
+    @Volatile private var resultCommitted: Boolean = false
+    @Volatile private var biometricPromptActive: Boolean = false
     @Volatile private var activeDek: ByteArray? = null
     private var stepUpPinConfig: StepUpPinConfig? = null
     private var parsedForm: ParsedAutofillForm? = null
@@ -263,6 +265,7 @@ class AutofillAuthActivity : FragmentActivity() {
                     savePending?.let { pending ->
                         AutofillSaveScreen(
                             pending = pending,
+                            existingItems = items,
                             busy = busy,
                             errorMessage = err,
                             onSave = ::saveCandidateItem,
@@ -382,7 +385,7 @@ class AutofillAuthActivity : FragmentActivity() {
 
     override fun onStop() {
         super.onStop()
-        if (!isChangingConfigurations && !isFinishing) {
+        if (!isChangingConfigurations && !isFinishing && !resultCommitted && !biometricPromptActive) {
             finishCancelled()
         }
     }
@@ -495,7 +498,9 @@ class AutofillAuthActivity : FragmentActivity() {
     private fun triggerBiometricUnlock() {
         val slot = envelope?.biometricSlot ?: return
         if (remainingMasterLockoutMs() > 0L || busyState.value) return
+        biometricPromptActive = true
         BiometricVaultHelper.unlockWithBiometric(this, slot) { result ->
+            biometricPromptActive = false
             when (result) {
                 is BiometricResult.Unlocked -> onBiometricUnlocked(result.dek)
                 BiometricResult.KeyInvalidated -> {
@@ -625,6 +630,7 @@ class AutofillAuthActivity : FragmentActivity() {
         val slot = envelope?.biometricSlot
         val dekCopy = activeDek?.copyOf()
         if (bioEnrolledState.value && bioReadyState.value && slot != null && dekCopy != null) {
+            biometricPromptActive = true
             BiometricVaultHelper.authenticateStepUp(
                 activity = this,
                 slot = slot,
@@ -633,6 +639,7 @@ class AutofillAuthActivity : FragmentActivity() {
                 subtitle = "${card.nickname.ifBlank { card.network }} · •••• ${card.last4}",
                 negativeText = if (hasStepUpPinState.value) "Use PIN / passphrase" else "Use passphrase",
             ) { result ->
+                biometricPromptActive = false
                 when (result) {
                     BiometricResult.StepUpVerified -> {
                         lifecycleScope.launch(Dispatchers.IO) { resetStepUpFailures() }
@@ -763,6 +770,7 @@ class AutofillAuthActivity : FragmentActivity() {
                 )
             }
         }
+        resultCommitted = true
         val reply = Intent().putExtra(AutofillManager.EXTRA_AUTHENTICATION_RESULT, dataset)
         setResult(RESULT_OK, reply)
         clearSecrets()
@@ -771,18 +779,28 @@ class AutofillAuthActivity : FragmentActivity() {
 
     private fun completeCardFill(item: VaultItem, includeCvv: Boolean) {
         val form = parsedForm ?: run { finishCancelled(); return }
-        val dataset = AutofillParser.buildCardDataset(this, form, item, includeCvv)
+        val result = AutofillParser.buildCardDatasetDetailed(this, form, item, includeCvv)
+        val dataset = result.dataset
         if (dataset == null) {
-            finishCancelled("No matching card fields to fill.")
+            val msg = when {
+                result.skippedFocusedCvv -> "CVV skipped. Choose Verify & fill CVV to fill this field."
+                result.missingCardNumber -> "Card number is empty in Vellum."
+                else -> "No matching card fields to fill."
+            }
+            finishCancelled(msg)
             return
         }
+        if (result.skippedFocusedCvv) {
+            Toast.makeText(this, "Card details filled (CVV skipped)", Toast.LENGTH_SHORT).show()
+        }
+        resultCommitted = true
         val reply = Intent().putExtra(AutofillManager.EXTRA_AUTHENTICATION_RESULT, dataset)
         setResult(RESULT_OK, reply)
         clearSecrets()
         finish()
     }
 
-    private fun saveCandidateItem(editedTitle: String) {
+    private fun saveCandidateItem(editedTitle: String, updateExistingId: String?) {
         val dekCopy = activeDek?.copyOf() ?: run { finishCancelled(); return }
         val pending = savePending ?: run { Arrays.fill(dekCopy, 0.toByte()); finishCancelled(); return }
         val snapshotItems = itemsState.value
@@ -791,6 +809,7 @@ class AutofillAuthActivity : FragmentActivity() {
         errorState.value = null
         lifecycleScope.launch(Dispatchers.IO) {
             var plain: ByteArray? = null
+            var wasUpdate = false
             try {
                 val saveOutcome = VaultCoordination.vaultMutex.withLock {
                     if (VaultEnvelopeRevision.current() != envelopeRevisionAtLoad) {
@@ -798,12 +817,25 @@ class AutofillAuthActivity : FragmentActivity() {
                     }
                     val curEnv = envelope ?: return@withLock "Vault unavailable."
                     val raw = pending.item
-                    val finalItem = when (raw.type) {
-                        ItemType.CARD -> raw.copy(nickname = editedTitle.trim().take(120).ifBlank { raw.nickname })
-                        ItemType.LOGIN -> raw.copy(site = editedTitle.trim().take(120).ifBlank { raw.site })
-                        else -> raw
+                    val existingIdx = if (updateExistingId != null && raw.type == ItemType.LOGIN) {
+                        snapshotItems.indexOfFirst { it.id == updateExistingId && it.type == ItemType.LOGIN }
+                    } else -1
+                    val updatedItems = if (existingIdx >= 0) {
+                        wasUpdate = true
+                        val updatedItem = AutofillMatcher.applyLoginUpdate(
+                            existing = snapshotItems[existingIdx],
+                            candidate = raw,
+                            editedTitle = editedTitle,
+                        )
+                        snapshotItems.toMutableList().also { it[existingIdx] = updatedItem }
+                    } else {
+                        val finalItem = when (raw.type) {
+                            ItemType.CARD -> raw.copy(nickname = editedTitle.trim().take(120).ifBlank { raw.nickname })
+                            ItemType.LOGIN -> raw.copy(site = editedTitle.trim().take(120).ifBlank { raw.site })
+                            else -> raw
+                        }
+                        listOf(finalItem) + snapshotItems
                     }
-                    val updatedItems = listOf(finalItem) + snapshotItems
                     plain = storage.encodePayloadBytes(updatedItems, snapshotStepUp)
                     if (plain!!.size.toLong() > VaultStorage.MAX_VAULT_FILE_BYTES) {
                         return@withLock "Vault size limit reached."
@@ -824,7 +856,12 @@ class AutofillAuthActivity : FragmentActivity() {
                 }
                 AutofillSaveBuffer.consume(saveToken)
                 withContext(Dispatchers.Main) {
-                    Toast.makeText(this@AutofillAuthActivity, "Saved encrypted to Vellum", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(
+                        this@AutofillAuthActivity,
+                        if (wasUpdate) "Password updated in Vellum" else "Saved encrypted to Vellum",
+                        Toast.LENGTH_SHORT,
+                    ).show()
+                    resultCommitted = true
                     clearSecrets()
                     finish()
                 }
@@ -1013,8 +1050,14 @@ private fun AutofillPickerScreen(
     onCancel: () -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
-    var tab by remember(form.kind) {
-        mutableStateOf(if (form.kind == AutofillFormKind.CARD) AutofillFormKind.CARD else AutofillFormKind.LOGIN)
+    var tab by remember(form.kind, form.focusedFieldRole) {
+        mutableStateOf(
+            if (form.kind == AutofillFormKind.CARD || (form.kind == AutofillFormKind.MIXED && form.isFocusedFieldCard)) {
+                AutofillFormKind.CARD
+            } else {
+                AutofillFormKind.LOGIN
+            }
+        )
     }
     var search by remember { mutableStateOf("") }
     var showAllLogins by remember { mutableStateOf(false) }
@@ -1219,15 +1262,42 @@ private fun AutofillPickerScreen(
 @Composable
 private fun AutofillSaveScreen(
     pending: AutofillSaveBuffer.PendingSave,
+    existingItems: List<VaultItem>,
     busy: Boolean,
     errorMessage: String?,
-    onSave: (String) -> Unit,
+    onSave: (editedTitle: String, updateExistingId: String?) -> Unit,
     onCancel: () -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
     val extras = LocalVaultExtraColors.current
     val raw = pending.item
-    var title by remember { mutableStateOf(if (raw.type == ItemType.CARD) raw.nickname else raw.site) }
+    val matches = remember(existingItems, raw, pending.origin) {
+        if (raw.type == ItemType.LOGIN) {
+            AutofillMatcher.findMatchingLoginsForUpdate(existingItems, raw, pending.origin)
+        } else {
+            emptyList()
+        }
+    }
+    val unchangedMatch = remember(matches, raw.password) {
+        matches.firstOrNull { it.isExactUserMatch && it.existing.password == raw.password }
+    }
+    val updatableMatches = remember(matches, raw.password) {
+        matches.filter { it.existing.password != raw.password }
+    }
+
+    var saveAsNew by remember(updatableMatches) { mutableStateOf(updatableMatches.isEmpty()) }
+    var selectedExistingId by remember(updatableMatches) { mutableStateOf(updatableMatches.firstOrNull()?.existing?.id) }
+    val selectedExisting = updatableMatches.firstOrNull { it.existing.id == selectedExistingId }?.existing
+
+    var title by remember(raw, saveAsNew, selectedExistingId) {
+        mutableStateOf(
+            when {
+                !saveAsNew && selectedExisting != null -> selectedExisting.site.ifBlank { raw.site }
+                raw.type == ItemType.CARD -> raw.nickname
+                else -> raw.site
+            }
+        )
+    }
 
     Column(
         modifier = Modifier
@@ -1242,14 +1312,83 @@ private fun AutofillSaveScreen(
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         VellumAppIcon(size = 60.dp, cornerRadius = 18.dp, contentDescription = "Vellum")
+
+        if (unchangedMatch != null) {
+            val savedSite = unchangedMatch.existing.site.ifBlank { raw.site }
+            Text("Already saved in Vellum", style = MaterialTheme.typography.headlineSmall, color = cs.onSurface)
+            OriginBanner(origin = pending.origin, prefix = "From:")
+            Surface(shape = RoundedCornerShape(24.dp), color = extras.cardSurface, modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(savedSite, style = MaterialTheme.typography.titleMedium, color = cs.onSurface)
+                    if (unchangedMatch.existing.username.isNotBlank()) {
+                        Text("User: ${unchangedMatch.existing.username}", style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
+                    }
+                    Text(
+                        "This password already matches your saved login. No duplicate was created.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = cs.onSurfaceVariant,
+                    )
+                    Button(
+                        onClick = onCancel,
+                        shape = CircleShape,
+                        modifier = Modifier.fillMaxWidth().height(50.dp),
+                    ) {
+                        Text("Done", fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+            return@Column
+        }
+
+        val isUpdateMode = raw.type == ItemType.LOGIN && !saveAsNew && selectedExisting != null
         Text(
-            if (raw.type == ItemType.CARD) "Save card to Vellum?" else "Save login to Vellum?",
+            when {
+                raw.type == ItemType.CARD -> "Save card to Vellum?"
+                isUpdateMode -> "Update password?"
+                else -> "Save login to Vellum?"
+            },
             style = MaterialTheme.typography.headlineSmall,
             color = cs.onSurface,
         )
         OriginBanner(origin = pending.origin, prefix = "From:")
         Surface(shape = RoundedCornerShape(24.dp), color = extras.cardSurface, modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (isUpdateMode && updatableMatches.size > 1) {
+                    Text(
+                        "Select the saved account to update:",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = cs.onSurfaceVariant,
+                    )
+                    updatableMatches.forEach { m ->
+                        val picked = m.existing.id == selectedExistingId
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = if (picked) cs.primaryContainer else cs.surfaceContainerHigh,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable(enabled = !busy) { selectedExistingId = m.existing.id },
+                        ) {
+                            Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+                                Text(
+                                    m.existing.site.ifBlank { CardHelpers.displayHost(m.existing.url).ifBlank { "Login" } },
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (picked) cs.onPrimaryContainer else cs.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    m.existing.username.ifBlank { "(no username)" },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = if (picked) cs.onPrimaryContainer.copy(alpha = 0.85f) else cs.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                }
+
                 OutlinedTextField(
                     value = title,
                     onValueChange = { title = it },
@@ -1264,20 +1403,40 @@ private fun AutofillSaveScreen(
                     if (raw.expiry.isNotBlank()) Text("Expiry: ${raw.expiry}", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
                     if (raw.cvv.isNotBlank()) Text("CVV: ••• (protected behind step-up lock)", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
                 } else {
-                    if (raw.username.isNotBlank()) Text("User: ${raw.username}", style = MaterialTheme.typography.bodyMedium)
-                    Text("Password: •••••••••• (encrypted with AES-256-GCM)", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                    val displayUser = if (isUpdateMode) {
+                        selectedExisting?.username?.ifBlank { raw.username }.orEmpty()
+                    } else raw.username
+                    if (displayUser.isNotBlank()) Text("User: $displayUser", style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        if (isUpdateMode) {
+                            "New password: •••••••••• (previous password kept in history)"
+                        } else {
+                            "Password: •••••••••• (encrypted with AES-256-GCM)"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = cs.onSurfaceVariant,
+                    )
                 }
                 if (!errorMessage.isNullOrBlank()) {
                     Text(errorMessage, color = cs.error, style = MaterialTheme.typography.bodySmall)
                 }
                 Button(
-                    onClick = { onSave(title) },
+                    onClick = { onSave(title, if (isUpdateMode) selectedExisting?.id else null) },
                     enabled = !busy,
                     shape = CircleShape,
                     modifier = Modifier.fillMaxWidth().height(50.dp),
                 ) {
                     if (busy) CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(18.dp), color = cs.onPrimary)
-                    else Text("Save encrypted", fontWeight = FontWeight.Bold)
+                    else Text(if (isUpdateMode) "Update password" else "Save encrypted", fontWeight = FontWeight.Bold)
+                }
+                if (raw.type == ItemType.LOGIN && updatableMatches.isNotEmpty()) {
+                    TextButton(
+                        onClick = { saveAsNew = !saveAsNew },
+                        enabled = !busy,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(if (saveAsNew) "Update existing login instead" else "Save as new login instead")
+                    }
                 }
                 OutlinedButton(onClick = onCancel, enabled = !busy, shape = CircleShape, modifier = Modifier.fillMaxWidth()) {
                     Text("Skip")

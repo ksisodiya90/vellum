@@ -3,13 +3,14 @@
 A colorful, offline-only encrypted vault for Android (Kotlin, Jetpack Compose, Material 3 Expressive). Store cards, logins, PINs, live 2FA codes (with QR scanning), recovery/API keys, and notes with zero cloud tracking and zero `INTERNET` permission.
 
 ## Download
-- **[Vellum.apk (v4.4.0 · arm64-v8a, most phones)](https://github.com/ksisodiya90/vellum/raw/apk/Vellum.apk)** — Android 8.0+ (`8.2 MB`, `versionCode 17`)
-  - SHA-256: `7acca5aabcc2f4d29adf3615a0ab22c26404ca821a7ac70fb294eaf1c9a3cd85`
-- **[Vellum-armeabi-v7a.apk (v4.4.0 · older 32-bit ARM)](https://github.com/ksisodiya90/vellum/raw/apk/Vellum-armeabi-v7a.apk)** — Android 8.0+ (`7.3 MB`, `versionCode 17`)
-  - SHA-256: `d30c72b62184addc9cba94dbcd6729083781238e7c2c697a3bbbccd0e7ba058d`
+- **[Vellum.apk (v4.5.0 · arm64-v8a, most phones)](https://github.com/ksisodiya90/vellum/raw/apk/Vellum.apk)** — Android 8.0+ (`8.2 MB`, `versionCode 18`)
+  - SHA-256: `18207e46992bb13427dba3c5dadf03736d2b4915e9ac5231a7bcc4f0b9f8e943`
+- **[Vellum-armeabi-v7a.apk (v4.5.0 · older 32-bit ARM)](https://github.com/ksisodiya90/vellum/raw/apk/Vellum-armeabi-v7a.apk)** — Android 8.0+ (`7.3 MB`, `versionCode 18`)
+  - SHA-256: `4d8b963cc787205a554fafa27bc55190b19b7d4ca6dbac2a89181f481cc89385`
 - [Browse `apk` branch](https://github.com/ksisodiya90/vellum/tree/apk)
 
 ## Highlights
+- **Autofill card & password-update fixes (v4.5.0):** Switched to Dataset-level authentication for reliable one-tap card/login filling across Android 8–16 & Chrome (capped Chrome compatibility mode at `711900039` per Chrome 137+ guidance), expanded card-number/expiry heuristics & same-origin card window merging, added `NEW_PASSWORD` detection + multi-step username recovery, preserved trusted HTTPS URLs when `webScheme` is empty, and added an **Update password?** prompt (with account chooser, duplicate suppression, and `passwordHistory` preservation).
 - **Unified color system (v4.4.0):** Replaced scattered hardcoded rainbow colors across chrome, backdrop, heroes, Bento hub, search pills, filter chips, Backup, Security/Settings, Generator, and revealed-secret pills with theme-harmonized `VaultExtraColors` derived from the active `SeedPalette` (or Material You wallpaper colors) with guaranteed ≥ 4.5:1 white-ink contrast.
 - **Refined UI/UX craft (v4.3.0):** Calm 60/30/10 aurora backdrop balance, hue-tinted soft shadows, crisp specular hairline borders, strict 4/8-pt spacing tokens, tighter typography weights, sleek compact heroes putting cards/PINs/2FA codes above the fold, trust badges (`Argon2id · AES-256-GCM · 100% Offline`), status-icon snackbars, smart empty-search quick-jump chips, and reassuring backup/checkup closure pills.
 - **2FA QR code scanner (v4.2.0):** Scan standard `otpauth://totp/` website QR codes offline via live camera (**CameraX + ZXing `QRCodeReader`**, **+39 KB** after R8!) or import a QR screenshot via Android's Photo Picker (zero storage permission). Handles dark-mode inverted QRs, real-world spaces/padding, `SHA1`/`SHA256`/`SHA512`, `6`/`8` digits (`4-4` grouping), unknown extra params, and clear diagnostics for unsupported `HOTP` / `otpauth-migration://` QRs.

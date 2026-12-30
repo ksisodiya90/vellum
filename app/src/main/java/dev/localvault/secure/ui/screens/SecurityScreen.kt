@@ -508,8 +508,8 @@ fun SecurityScreen(
                     icon = Icons.Rounded.ContentPaste,
                     iconStart = extras.brandToneStart,
                     iconEnd = extras.brandToneEnd,
-                    title = "Offer to save new logins & cards",
-                    desc = "Prompts to save after you submit a form on your phone.",
+                    title = "Offer to save & update logins and cards",
+                    desc = "Prompts to save new entries or update changed passwords after submitting.",
                     checked = prefs.autofillSavePrompt,
                     onCheckedChange = onToggleAutofillSavePrompt,
                 )
@@ -707,7 +707,7 @@ fun SecurityScreen(
                     ) {
                         VibrantIconTile(Icons.Rounded.Info, extras.brandStart, extras.brandEnd, size = 38.dp, corner = 12.dp)
                         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text("Vellum v4.4.0", style = MaterialTheme.typography.titleMedium)
+                            Text("Vellum v4.5.0", style = MaterialTheme.typography.titleMedium)
                             Text(
                                 "Encrypted on-device with Argon2id + AES-256-GCM. No internet access, accounts, ads, or trackers.",
                                 style = MaterialTheme.typography.bodySmall,
