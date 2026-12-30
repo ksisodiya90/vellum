@@ -120,10 +120,13 @@ class AutofillMatcherTest {
         assertEquals(AutofillFormKind.MIXED, AutofillMatcher.detectFormKind(roles + AutofillFieldRole.PASSWORD))
 
         assertEquals("08/29", AutofillMatcher.formatCardExpiryText("08/29", AutofillFieldRole.CARD_EXP_DATE, "MM/YY", 5))
-        assertEquals("08/2029", AutofillMatcher.formatCardExpiryText("08/29", AutofillFieldRole.CARD_EXP_DATE, "MM/YYYY", 7))
+        assertEquals("08/29", AutofillMatcher.formatCardExpiryText("08/29", AutofillFieldRole.CARD_EXP_DATE, "MM/YYYY", 7))
+        assertEquals("10/31", AutofillMatcher.formatCardExpiryText("10/2031", AutofillFieldRole.CARD_EXP_DATE, "MM / YY", 7))
+        assertEquals("10/31", AutofillMatcher.formatCardExpiryText("10 / 2031", AutofillFieldRole.CARD_EXP_DATE, "", 0))
         assertEquals("08", AutofillMatcher.formatCardExpiryText("08/29", AutofillFieldRole.CARD_EXP_MONTH, "", 2))
         assertEquals("8", AutofillMatcher.formatCardExpiryText("08/29", AutofillFieldRole.CARD_EXP_MONTH, "", 1))
         assertEquals("29", AutofillMatcher.formatCardExpiryText("08/29", AutofillFieldRole.CARD_EXP_YEAR, "YY", 2))
+        assertEquals("31", AutofillMatcher.formatCardExpiryText("10/31", AutofillFieldRole.CARD_EXP_YEAR, "Year", 0))
         assertEquals("2029", AutofillMatcher.formatCardExpiryText("08/29", AutofillFieldRole.CARD_EXP_YEAR, "YYYY", 4))
 
         val monthOptions = listOf("Month", "01 - Jan", "02 - Feb", "08 - Aug", "12 - Dec")

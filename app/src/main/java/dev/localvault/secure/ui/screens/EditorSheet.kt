@@ -568,6 +568,7 @@ fun EditorSheet(
                                             dirty = true
                                             val norm = CardHelpers.normalizeExpiry(raw)
                                             cardExpiry = when {
+                                                norm.isNotEmpty() && raw.length >= 6 && raw.contains("20") -> norm
                                                 raw.length > cardExpiry.length + 2 && norm.isNotEmpty() -> norm
                                                 raw.length > cardExpiry.length && !raw.contains("/") -> CardHelpers.formatExpiryTyping(raw)
                                                 else -> raw.take(7)

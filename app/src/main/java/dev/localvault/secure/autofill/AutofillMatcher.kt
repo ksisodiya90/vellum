@@ -525,21 +525,11 @@ object AutofillMatcher {
             AutofillFieldRole.CARD_EXP_MONTH -> if (maxLength == 1) mm.trimStart('0').ifEmpty { "0" } else mm
             AutofillFieldRole.CARD_EXP_YEAR -> {
                 val wants4 = hintLower.contains("yyyy") || maxLength == 4
-                val wants2 = (hintLower.contains("yy") && !hintLower.contains("yyyy")) || maxLength == 2
-                when {
-                    wants4 -> yyyy
-                    wants2 -> yy
-                    else -> yyyy
-                }
+                if (wants4) yyyy else yy
             }
             AutofillFieldRole.CARD_EXP_DATE -> {
-                val wants4 = hintLower.contains("yyyy") || maxLength == 7
                 val noSlash = maxLength == 4 && !hintLower.contains("/")
-                when {
-                    wants4 -> "$mm/$yyyy"
-                    noSlash -> "$mm$yy"
-                    else -> "$mm/$yy"
-                }
+                if (noSlash) "$mm$yy" else "$mm/$yy"
             }
             else -> null
         }

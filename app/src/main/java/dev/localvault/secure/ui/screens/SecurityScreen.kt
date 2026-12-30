@@ -707,7 +707,7 @@ fun SecurityScreen(
                     ) {
                         VibrantIconTile(Icons.Rounded.Info, extras.brandStart, extras.brandEnd, size = 38.dp, corner = 12.dp)
                         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text("Vellum v4.5.0", style = MaterialTheme.typography.titleMedium)
+                            Text("Vellum v4.5.1", style = MaterialTheme.typography.titleMedium)
                             Text(
                                 "Encrypted on-device with Argon2id + AES-256-GCM. No internet access, accounts, ads, or trackers.",
                                 style = MaterialTheme.typography.bodySmall,

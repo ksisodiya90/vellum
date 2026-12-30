@@ -290,8 +290,8 @@ object CardHelpers {
         """\b\d{4}[\s-]\d{4}[\s-]\d{4}[\s-]\d{1,7}\b|\b\d{4}[\s-]\d{6}[\s-]\d{5}\b|\b\d{13,19}\b"""
     )
     private val FALLBACK_CARD_REGEX = Regex("""(?:\d[\s-]?){12,22}\d""")
-    private val EXP_YYYY_MM_REGEX = Regex("^(?:20)?(\\d{2})(?:[-/.]|\\s+)(0?[1-9]|1[0-2])$")
-    private val EXP_MM_YY_REGEX = Regex("^(0?[1-9]|1[0-2])(?:[-/.]|\\s+)(?:20)?(\\d{2})$")
+    private val EXP_YYYY_MM_REGEX = Regex("^(?:20)?(\\d{2})(?:\\s*[-/.]\\s*|\\s+)(0?[1-9]|1[0-2])$")
+    private val EXP_MM_YY_REGEX = Regex("^(0?[1-9]|1[0-2])(?:\\s*[-/.]\\s*|\\s+)(?:20)?(\\d{2})$")
     private val NET_15_PREFIX_RX = Regex("^3[47]")
     private val DIGITS_TOKEN_RX = Regex("^[\\d\\-•*]+$")
 
