@@ -39,10 +39,35 @@ enum class SeedPalette(val key: String, val label: String, val lightHex: Long, v
     OCEAN("ocean", "Ocean", 0xFF00637A, 0xFF7CD4EC),
     COBALT("cobalt", "Cobalt", 0xFF1B56B3, 0xFFADC6FF),
     TERRACOTTA("terracotta", "Terracotta", 0xFF9C4223, 0xFFFFB59B),
-    SAGE("sage", "Sage", 0xFF2E6A44, 0xFF96D5A9);
+    SAGE("sage", "Sage", 0xFF2E6A44, 0xFF96D5A9),
+    CYBERPUNK("cyberpunk", "Cyberpunk", 0xFFC2005D, 0xFFFF3E9D),
+    MATRIX("matrix", "Matrix CRT", 0xFF006E2E, 0xFF39FF6A),
+    AMBER_CRT("amber_crt", "Amber CRT", 0xFF9A5200, 0xFFFFB000),
+    HUD_CYAN("hud_cyan", "HUD Cyan", 0xFF00687A, 0xFF00E5FF),
+    SYNTHWAVE("synthwave", "Synthwave", 0xFF7B1FA2, 0xFFFF59B4);
 
     companion object {
         fun fromKey(raw: String?): SeedPalette = entries.firstOrNull { it.key.equals(raw, ignoreCase = true) } ?: OCEAN
+    }
+}
+
+enum class UiStyle(val key: String, val label: String, val subtitle: String) {
+    EXPRESSIVE("expressive", "Expressive", "Smooth M3 pills & soft aurora"),
+    CYBER("cyber", "Cyber", "Chamfered neon panels & grid"),
+    HUD("hud", "HUD", "Reticle corners & tactical radar"),
+    CONSOLE("console", "Console", "Sharp monospace terminal frame");
+
+    companion object {
+        fun fromKey(raw: String?): UiStyle = entries.firstOrNull { it.key.equals(raw, ignoreCase = true) } ?: EXPRESSIVE
+    }
+}
+
+enum class UiDensity(val key: String, val label: String) {
+    COMFORTABLE("comfortable", "Roomy"),
+    COMPACT("compact", "Compact");
+
+    companion object {
+        fun fromKey(raw: String?): UiDensity = entries.firstOrNull { it.key.equals(raw, ignoreCase = true) } ?: COMFORTABLE
     }
 }
 
@@ -173,6 +198,11 @@ data class AppPrefs(
     val autofillSavePrompt: Boolean = true,
     val autofillRequireStepUpForCvv: Boolean = true,
     val autofillCopyTotp: Boolean = true,
+    val uiStyle: UiStyle = UiStyle.EXPRESSIVE,
+    val uiDensity: UiDensity = UiDensity.COMFORTABLE,
+    val crtMode: Boolean = false,
+    val crtBootAnim: Boolean = false,
+    val showTelemetryStrip: Boolean = false,
 )
 
 data class VaultItem(

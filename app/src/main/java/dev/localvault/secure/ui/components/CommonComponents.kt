@@ -140,7 +140,7 @@ fun TypeBadge(type: ItemType, network: String = "") {
             Text(
                 text = CardHelpers.networkBadgeText(network),
                 color = fg,
-                fontSize = 10.sp,
+                fontSize = 11.sp,
                 fontWeight = FontWeight.ExtraBold,
                 letterSpacing = 0.2.sp,
                 maxLines = 1,
@@ -278,7 +278,7 @@ fun InlineCopyChip(
 
     Row(
         modifier = Modifier
-            .heightIn(min = 36.dp)
+            .heightIn(min = 40.dp)
             .scale(scale)
             .clip(RoundedCornerShape(corner))
             .background(bg)
@@ -366,7 +366,7 @@ fun TotpLiveChip(secret: String, onGradient: Boolean = false, onCopyCode: (Strin
 
     Row(
         modifier = Modifier
-            .heightIn(min = 36.dp)
+            .heightIn(min = 40.dp)
             .clip(CircleShape)
             .background(chipBg)
             .clickable(role = Role.Button) { onCopyCode(totp.code) }

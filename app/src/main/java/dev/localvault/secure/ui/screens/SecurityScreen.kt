@@ -43,10 +43,14 @@ import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Pin
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material.icons.rounded.VerifiedUser
+import androidx.compose.material.icons.rounded.ViewAgenda
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.AlertDialog
@@ -92,8 +96,11 @@ import dev.localvault.secure.model.AutoLockOption
 import dev.localvault.secure.model.ClipboardTimeoutOption
 import dev.localvault.secure.model.SeedPalette
 import dev.localvault.secure.model.ThemeMode
+import dev.localvault.secure.model.UiDensity
+import dev.localvault.secure.model.UiStyle
 import dev.localvault.secure.ui.components.ExpressiveSegmentedControl
 import dev.localvault.secure.ui.components.SecureDialogWindow
+import dev.localvault.secure.ui.components.VellumAppIcon
 import dev.localvault.secure.ui.components.VibrantIconTile
 import dev.localvault.secure.ui.components.segmentedRowShape
 import dev.localvault.secure.ui.theme.ExpressiveMotion
@@ -130,6 +137,13 @@ fun SecurityScreen(
     onThemeModeChange: (ThemeMode) -> Unit,
     onPaletteChange: (SeedPalette) -> Unit,
     onDynamicColorChange: (Boolean) -> Unit,
+    onUiStyleChange: (UiStyle) -> Unit = {},
+    onUiDensityChange: (UiDensity) -> Unit = {},
+    onToggleCrtMode: (Boolean) -> Unit = {},
+    onToggleCrtBootAnim: (Boolean) -> Unit = {},
+    onToggleTelemetryStrip: (Boolean) -> Unit = {},
+    onApplyUiPreset: (ThemeMode, SeedPalette, UiStyle, Boolean, Boolean, Boolean) -> Unit = { _, _, _, _, _, _ -> },
+    onPreviewCrtBoot: () -> Unit = {},
     onResetVault: () -> Unit,
     autofillEnabled: Boolean = false,
     onOpenAutofillSettings: () -> Unit = {},
@@ -215,7 +229,7 @@ fun SecurityScreen(
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = if (showScreenHeader) 16.dp else 8.dp, bottom = bottomContentPaddingDp.dp),
-        verticalArrangement = Arrangement.spacedBy(20.dp),
+        verticalArrangement = Arrangement.spacedBy(if (prefs.uiDensity == UiDensity.COMPACT) 12.dp else 20.dp),
     ) {
         if (showScreenHeader) {
             item {
@@ -562,17 +576,140 @@ fun SecurityScreen(
             }
         }
 
-        // Appearance
+        // Appearance & Funky UI Studio
         item {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                GroupLabel("APPEARANCE")
-                Surface(shape = RoundedCornerShape(22.dp), color = extras.cardSurface, modifier = Modifier.fillMaxWidth()) {
-                    Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                GroupLabel("APPEARANCE & UI SKINS")
+                val previewShape = MaterialTheme.shapes.large
+                Surface(
+                    shape = previewShape,
+                    color = extras.cardSurface,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .specularBorder(previewShape, isOnGradient = false, isDark = extras.isDark, accent = cs.primary),
+                ) {
+                    Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                        // Live miniature card preview reacting immediately to style, palette & CRT settings
+                        val miniShape = MaterialTheme.shapes.large
+                        Surface(
+                            shape = miniShape,
+                            color = Color.Transparent,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(miniShape)
+                                .background(Brush.linearGradient(listOf(extras.brandStart, extras.brandEnd)))
+                                .specularBorder(miniShape, isOnGradient = true, isDark = extras.isDark),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                VellumAppIcon(size = 38.dp, cornerRadius = 11.dp, contentDescription = null)
+                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(
+                                        "${prefs.uiStyle.label.uppercase(java.util.Locale.ROOT)} · ${prefs.palette.label.uppercase(java.util.Locale.ROOT)}",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = Color.White,
+                                        maxLines = 1,
+                                    )
+                                    Text(
+                                        "•••• 4242 · 10/31${if (prefs.crtMode) " · CRT" else ""}${if (prefs.showTelemetryStrip) " · HUD" else ""}",
+                                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                                        color = Color.White.copy(alpha = 0.88f),
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
+                        }
+
+                        // 1-tap curated theme presets
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("Quick presets", style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                FilterChip(
+                                    selected = prefs.palette == SeedPalette.OCEAN && prefs.uiStyle == UiStyle.EXPRESSIVE && !prefs.crtMode && !prefs.showTelemetryStrip,
+                                    onClick = { onApplyUiPreset(ThemeMode.SYSTEM, SeedPalette.OCEAN, UiStyle.EXPRESSIVE, false, false, false) },
+                                    label = { Text("Clean") },
+                                )
+                                FilterChip(
+                                    selected = prefs.palette == SeedPalette.CYBERPUNK && prefs.uiStyle == UiStyle.CYBER,
+                                    onClick = { onApplyUiPreset(ThemeMode.DARK, SeedPalette.CYBERPUNK, UiStyle.CYBER, true, true, true) },
+                                    label = { Text("Night City") },
+                                )
+                                FilterChip(
+                                    selected = prefs.palette == SeedPalette.MATRIX && prefs.uiStyle == UiStyle.CONSOLE,
+                                    onClick = { onApplyUiPreset(ThemeMode.DARK, SeedPalette.MATRIX, UiStyle.CONSOLE, true, true, true) },
+                                    label = { Text("Matrix CRT") },
+                                )
+                                FilterChip(
+                                    selected = prefs.palette == SeedPalette.AMBER_CRT && prefs.uiStyle == UiStyle.CONSOLE,
+                                    onClick = { onApplyUiPreset(ThemeMode.DARK, SeedPalette.AMBER_CRT, UiStyle.CONSOLE, true, true, true) },
+                                    label = { Text("Retro Tube") },
+                                )
+                                FilterChip(
+                                    selected = prefs.palette == SeedPalette.HUD_CYAN && prefs.uiStyle == UiStyle.HUD,
+                                    onClick = { onApplyUiPreset(ThemeMode.DARK, SeedPalette.HUD_CYAN, UiStyle.HUD, false, false, true) },
+                                    label = { Text("Tactical HUD") },
+                                )
+                                FilterChip(
+                                    selected = prefs.palette == SeedPalette.SYNTHWAVE && prefs.uiStyle == UiStyle.CYBER,
+                                    onClick = { onApplyUiPreset(ThemeMode.DARK, SeedPalette.SYNTHWAVE, UiStyle.CYBER, true, false, true) },
+                                    label = { Text("Synthwave") },
+                                )
+                            }
+                        }
+
                         ExpressiveSegmentedControl(
                             options = ThemeMode.entries.map { it to it.label },
                             selected = prefs.theme,
                             onSelect = onThemeModeChange,
                         )
+
+                        // Interface Style Skin
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Icon(Icons.Rounded.Terminal, contentDescription = null, tint = cs.onSurfaceVariant, modifier = Modifier.size(16.dp))
+                                Text("Interface style", style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
+                            }
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                for (style in UiStyle.entries) {
+                                    val sel = prefs.uiStyle == style
+                                    Surface(
+                                        shape = MaterialTheme.shapes.medium,
+                                        color = if (sel) cs.primaryContainer else cs.surfaceContainerLow,
+                                        modifier = Modifier
+                                            .heightIn(min = 48.dp)
+                                            .border(if (sel) 2.dp else 1.dp, if (sel) cs.primary else cs.outlineVariant.copy(alpha = 0.5f), MaterialTheme.shapes.medium)
+                                            .clickable { onUiStyleChange(style) },
+                                    ) {
+                                        Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)) {
+                                            Text(style.label, style = MaterialTheme.typography.labelLarge, color = if (sel) cs.onPrimaryContainer else cs.onSurface)
+                                            Text(style.subtitle, style = MaterialTheme.typography.bodySmall, color = if (sel) cs.onPrimaryContainer.copy(alpha = 0.8f) else cs.onSurfaceVariant, maxLines = 1)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Layout density (Roomy vs Compact)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            VibrantIconTile(Icons.Rounded.ViewAgenda, extras.brandToneStart, extras.brandToneEnd, size = 38.dp, corner = 12.dp)
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Layout density", style = MaterialTheme.typography.titleMedium)
+                                Text("Adjust spacing for comfort or more items per screen.", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                            }
+                        }
+                        ExpressiveSegmentedControl(
+                            options = UiDensity.entries.map { it to it.label },
+                            selected = prefs.uiDensity,
+                            onSelect = onUiDensityChange,
+                        )
+
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                             Row(
                                 modifier = Modifier.fillMaxWidth().clickable { onDynamicColorChange(!prefs.dynamicColor) },
@@ -591,7 +728,7 @@ fun SecurityScreen(
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Icon(Icons.Rounded.Palette, contentDescription = null, tint = cs.onSurfaceVariant, modifier = Modifier.size(16.dp))
-                                    Text("Accent theme", style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
+                                    Text("Color palette (9 themes)", style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
                                 }
                                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                     for (pal in SeedPalette.entries) {
@@ -604,7 +741,7 @@ fun SecurityScreen(
                                                 .background(if (selected) cs.primaryContainer else cs.surfaceContainerLow)
                                                 .border(if (selected) 2.dp else 1.dp, if (selected) cs.primary else cs.outlineVariant.copy(alpha = 0.5f), CircleShape)
                                                 .clickable { onPaletteChange(pal) }
-                                                .padding(start = 10.dp, end = 16.dp),
+                                                .padding(start = 10.dp, end = 14.dp),
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                                         ) {
@@ -615,6 +752,57 @@ fun SecurityScreen(
                                         }
                                     }
                                 }
+                            }
+                        }
+
+                        // Retro CRT & HUD Effects
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Text("Retro & CRT effects", style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
+                            Row(
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable { onToggleCrtMode(!prefs.crtMode) },
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                VibrantIconTile(Icons.Rounded.Tv, extras.brandStart, extras.accentEnd, size = 38.dp, corner = 12.dp)
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text("CRT TV scanlines & glass", style = MaterialTheme.typography.titleMedium)
+                                    Text("Subtle scanlines, rolling beam, RGB edge fringe & corner vignette.", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                                }
+                                ExpressiveSwitch(prefs.crtMode, onToggleCrtMode)
+                            }
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable { onToggleCrtBootAnim(!prefs.crtBootAnim) },
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                ) {
+                                    VibrantIconTile(Icons.Rounded.PlayArrow, extras.brandToneStart, extras.brandEnd, size = 38.dp, corner = 12.dp)
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text("CRT power-on animation", style = MaterialTheme.typography.titleMedium)
+                                        Text("Retro horizontal beam snap when unlocking or launching.", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                                    }
+                                    ExpressiveSwitch(prefs.crtBootAnim, onToggleCrtBootAnim)
+                                }
+                                FilledTonalButton(
+                                    onClick = onPreviewCrtBoot,
+                                    shape = CircleShape,
+                                    modifier = Modifier.heightIn(min = 44.dp),
+                                ) {
+                                    Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Text("  Preview CRT boot", fontWeight = FontWeight.SemiBold)
+                                }
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable { onToggleTelemetryStrip(!prefs.showTelemetryStrip) },
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                VibrantIconTile(Icons.Rounded.Terminal, extras.brandToneStart, extras.brandToneEnd, size = 38.dp, corner = 12.dp)
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text("Telemetry status strip", style = MaterialTheme.typography.titleMedium)
+                                    Text("Live monospace HUD readout & blinking cursor under top bar.", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                                }
+                                ExpressiveSwitch(prefs.showTelemetryStrip, onToggleTelemetryStrip)
                             }
                         }
                     }
@@ -707,7 +895,7 @@ fun SecurityScreen(
                     ) {
                         VibrantIconTile(Icons.Rounded.Info, extras.brandStart, extras.brandEnd, size = 38.dp, corner = 12.dp)
                         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text("Vellum v4.5.1", style = MaterialTheme.typography.titleMedium)
+                            Text("Vellum v4.6.0", style = MaterialTheme.typography.titleMedium)
                             Text(
                                 "Encrypted on-device with Argon2id + AES-256-GCM. No internet access, accounts, ads, or trackers.",
                                 style = MaterialTheme.typography.bodySmall,

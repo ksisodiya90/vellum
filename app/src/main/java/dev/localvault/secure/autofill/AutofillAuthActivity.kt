@@ -245,7 +245,14 @@ class AutofillAuthActivity : FragmentActivity() {
                 }
             }
 
-            SecureVaultTheme(prefs.theme, prefs.palette, prefs.dynamicColor) {
+            SecureVaultTheme(
+                themeMode = prefs.theme,
+                palette = prefs.palette,
+                dynamicColor = prefs.dynamicColor,
+                uiStyle = prefs.uiStyle,
+                uiDensity = prefs.uiDensity,
+                crtMode = prefs.crtMode,
+            ) {
                 if (!unlocked) {
                     AutofillUnlockScreen(
                         origin = origin,

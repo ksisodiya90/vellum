@@ -3,13 +3,14 @@
 A colorful, offline-only encrypted vault for Android (Kotlin, Jetpack Compose, Material 3 Expressive). Store cards, logins, PINs, live 2FA codes (with QR scanning), recovery/API keys, and notes with zero cloud tracking and zero `INTERNET` permission.
 
 ## Download
-- **[Vellum.apk (v4.5.1 · arm64-v8a, most phones)](https://github.com/ksisodiya90/vellum/raw/apk/Vellum.apk)** — Android 8.0+ (`8.2 MB`, `versionCode 19`)
-  - SHA-256: `f2561b48eb27943b9649695c13d3dfdf03efa92cc9ecba9a9b403c041734cb5b`
-- **[Vellum-armeabi-v7a.apk (v4.5.1 · older 32-bit ARM)](https://github.com/ksisodiya90/vellum/raw/apk/Vellum-armeabi-v7a.apk)** — Android 8.0+ (`7.3 MB`, `versionCode 19`)
-  - SHA-256: `a331b1818e4e4d5aadab588406f5ae17658df403c8a251080f848aa3d4585dca`
+- **[Vellum.apk (v4.6.0 · arm64-v8a, most phones)](https://github.com/ksisodiya90/vellum/raw/apk/Vellum.apk)** — Android 8.0+ (`8.2 MB`, `versionCode 20`)
+  - SHA-256: `8b832c0c50b755f6f16d108172ef22af276db2a0209db9f70b04bdab71a103e9`
+- **[Vellum-armeabi-v7a.apk (v4.6.0 · older 32-bit ARM)](https://github.com/ksisodiya90/vellum/raw/apk/Vellum-armeabi-v7a.apk)** — Android 8.0+ (`7.3 MB`, `versionCode 20`)
+  - SHA-256: `93690b140986fa4595112762ccbf6468c7637dcda52cab3122ab7ec6d5722c6e`
 - [Browse `apk` branch](https://github.com/ksisodiya90/vellum/tree/apk)
 
 ## Highlights
+- **Cyberpunk, HUD, Console & CRT Studio (v4.6.0):** Added 5 new themes (`Cyberpunk`, `Matrix CRT`, `Amber CRT`, `HUD Cyan`, `Synthwave` — **9 total**), 4 interface skins (`Expressive`, chamfered `Cyber`, reticle-bracket `HUD`, monospace `Console`), 4 matching GPU backdrops (Aurora, scrolling Cyber grid, sweeping HUD radar, phosphor matrix), 6 one-tap presets, live preview card, **Roomy/Compact** density, optional **CRT TV scanlines/glass overlay**, **CRT power-on animation** (with Preview button), live **telemetry status strip**, plus Android UI updates (predictive back opt-in, `680dp` responsive tablet cap, `40dp` chip height, `11sp` min badges).
 - **2-digit card expiry fix (v4.5.1):** Combined card expiry autofill always pastes `MM/YY` (e.g., `10/31` instead of `10/2031`, or `1031` on 4-char slashless fields), ambiguous year-only inputs default to 2 digits (`31`), spaced strings like `10 / 2031` normalize cleanly, and pasted 4-digit-year expiries collapse immediately to `MM/YY` in the editor.
 - **Autofill card & password-update fixes (v4.5.0):** Switched to Dataset-level authentication for reliable one-tap card/login filling across Android 8–16 & Chrome (capped Chrome compatibility mode at `711900039` per Chrome 137+ guidance), expanded card-number/expiry heuristics & same-origin card window merging, added `NEW_PASSWORD` detection + multi-step username recovery, preserved trusted HTTPS URLs when `webScheme` is empty, and added an **Update password?** prompt (with account chooser, duplicate suppression, and `passwordHistory` preservation).
 - **Unified color system (v4.4.0):** Replaced scattered hardcoded rainbow colors across chrome, backdrop, heroes, Bento hub, search pills, filter chips, Backup, Security/Settings, Generator, and revealed-secret pills with theme-harmonized `VaultExtraColors` derived from the active `SeedPalette` (or Material You wallpaper colors) with guaranteed ≥ 4.5:1 white-ink contrast.

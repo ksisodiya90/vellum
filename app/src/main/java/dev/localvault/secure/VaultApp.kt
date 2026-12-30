@@ -38,6 +38,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -88,6 +89,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -139,10 +141,13 @@ import dev.localvault.secure.model.ParsedCardPaste
 import dev.localvault.secure.model.VaultItem
 import dev.localvault.secure.model.VaultSortOrder
 import dev.localvault.secure.ui.components.AuroraMood
+import dev.localvault.secure.ui.components.CrtBootOverlay
+import dev.localvault.secure.ui.components.CrtScreenOverlay
 import dev.localvault.secure.ui.components.DynamicAuroraBackdrop
 import dev.localvault.secure.ui.components.ExpressiveSegmentedControl
 import dev.localvault.secure.ui.components.SecureDialogWindow
 import dev.localvault.secure.ui.components.StrengthMeterBar
+import dev.localvault.secure.ui.components.TelemetryStatusStrip
 import dev.localvault.secure.ui.components.VaultSnackbarBanner
 import dev.localvault.secure.ui.components.VellumAppIcon
 import dev.localvault.secure.ui.screens.AddTotpDialog
@@ -257,6 +262,8 @@ fun SecureVaultApp(
     var pendingEncryptedAction by remember { mutableStateOf(EncryptedExportAction.SAVE_LOCAL) }
     var lockoutRemainingMs by remember { mutableLongStateOf(vm.remainingLockoutMs()) }
     var privacyCoverVisible by remember { mutableStateOf(false) }
+    var crtBootTrigger by remember { mutableIntStateOf(0) }
+    var previewCrtBootActive by remember { mutableStateOf(false) }
     var autofillEnabled by remember {
         mutableStateOf(
             runCatching {
@@ -503,10 +510,24 @@ fun SecureVaultApp(
         }
     }
 
-    SecureVaultTheme(ui.prefs.theme, ui.prefs.palette, ui.prefs.dynamicColor) {
+    SecureVaultTheme(
+        themeMode = ui.prefs.theme,
+        palette = ui.prefs.palette,
+        dynamicColor = ui.prefs.dynamicColor,
+        uiStyle = ui.prefs.uiStyle,
+        uiDensity = ui.prefs.uiDensity,
+        crtMode = ui.prefs.crtMode,
+    ) {
         val cs = MaterialTheme.colorScheme
 
-        AnimatedContent(
+        LaunchedEffect(ui.loadState) {
+            if (ui.prefs.crtBootAnim && (ui.loadState == VaultLoadState.Locked || ui.loadState == VaultLoadState.Unlocked)) {
+                crtBootTrigger += 1
+            }
+        }
+
+        Box(modifier = Modifier.fillMaxSize()) {
+            AnimatedContent(
             targetState = ui.loadState,
             transitionSpec = { fadeIn(ExpressiveMotion.defaultEffects()) togetherWith fadeOut(ExpressiveMotion.fastEffects()) },
             label = "rootState",
@@ -641,9 +662,10 @@ fun SecureVaultApp(
                     Box(modifier = Modifier.fillMaxSize()) {
                         DynamicAuroraBackdrop(mood = currentMood)
                         Scaffold(containerColor = Color.Transparent) { innerPadding ->
-                            Box(modifier = Modifier.fillMaxSize()) {
+                            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
                                 Column(
                                     modifier = Modifier
+                                        .widthIn(max = 680.dp)
                                         .fillMaxSize()
                                         .padding(top = innerPadding.calculateTopPadding()),
                                 ) {
@@ -680,6 +702,14 @@ fun SecureVaultApp(
                                             onBack = { activeOverlayPage = null },
                                             onLockNow = ::lockNow,
                                         )
+                                    }
+                                    if (ui.prefs.showTelemetryStrip) {
+                                        val stripLabel = when (activeOverlayPage) {
+                                            TopBarPage.BACKUP -> "BACKUP"
+                                            TopBarPage.SECURITY -> "CONFIG"
+                                            null -> activeTab.label
+                                        }
+                                        TelemetryStatusStrip(tabLabel = stripLabel, itemCount = ui.items.size)
                                     }
 
                                     // Active Body (Primary 4-tab view OR Top-bar Security / Backup page)
@@ -743,6 +773,38 @@ fun SecureVaultApp(
                                                 onThemeModeChange = { t -> vm.updatePrefs { it.copy(theme = t) } },
                                                 onPaletteChange = { p -> vm.updatePrefs { it.copy(palette = p) } },
                                                 onDynamicColorChange = { d -> vm.updatePrefs { it.copy(dynamicColor = d) } },
+                                                onUiStyleChange = { s -> vm.updatePrefs { it.copy(uiStyle = s) } },
+                                                onUiDensityChange = { d -> vm.updatePrefs { it.copy(uiDensity = d) } },
+                                                onToggleCrtMode = { c -> vm.updatePrefs { it.copy(crtMode = c) } },
+                                                onToggleCrtBootAnim = { b ->
+                                                    vm.updatePrefs { it.copy(crtBootAnim = b) }
+                                                    if (b) {
+                                                        previewCrtBootActive = true
+                                                        crtBootTrigger += 1
+                                                    }
+                                                },
+                                                onToggleTelemetryStrip = { t -> vm.updatePrefs { it.copy(showTelemetryStrip = t) } },
+                                                onApplyUiPreset = { theme, pal, style, crt, boot, strip ->
+                                                    vm.updatePrefs {
+                                                        it.copy(
+                                                            theme = theme,
+                                                            palette = pal,
+                                                            dynamicColor = false,
+                                                            uiStyle = style,
+                                                            crtMode = crt,
+                                                            crtBootAnim = boot,
+                                                            showTelemetryStrip = strip,
+                                                        )
+                                                    }
+                                                    if (boot) {
+                                                        previewCrtBootActive = true
+                                                        crtBootTrigger += 1
+                                                    }
+                                                },
+                                                onPreviewCrtBoot = {
+                                                    previewCrtBootActive = true
+                                                    crtBootTrigger += 1
+                                                },
                                                 onResetVault = {
                                                     activeOverlayPage = null
                                                     activeTab = SecureTab.CARDS
@@ -1461,6 +1523,12 @@ fun SecureVaultApp(
                     }
                 }
             }
+        }
+            CrtScreenOverlay(enabled = ui.prefs.crtMode)
+            CrtBootOverlay(
+                triggerKey = crtBootTrigger,
+                enabled = ui.prefs.crtBootAnim || previewCrtBootActive,
+            )
         }
     }
 }

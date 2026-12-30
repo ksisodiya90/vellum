@@ -14,6 +14,8 @@ import dev.localvault.secure.model.MergePreview
 import dev.localvault.secure.model.SeedPalette
 import dev.localvault.secure.model.StepUpPinConfig
 import dev.localvault.secure.model.ThemeMode
+import dev.localvault.secure.model.UiDensity
+import dev.localvault.secure.model.UiStyle
 import dev.localvault.secure.model.VaultItem
 import dev.localvault.secure.model.VaultSortOrder
 import org.json.JSONArray
@@ -159,6 +161,11 @@ class VaultStorage(
                 autofillSavePrompt = o.optBoolean("autofillSavePrompt", true),
                 autofillRequireStepUpForCvv = o.optBoolean("autofillRequireStepUpForCvv", true),
                 autofillCopyTotp = o.optBoolean("autofillCopyTotp", true),
+                uiStyle = UiStyle.fromKey(o.optClean("uiStyle")),
+                uiDensity = UiDensity.fromKey(o.optClean("uiDensity")),
+                crtMode = o.optBoolean("crtMode", false),
+                crtBootAnim = o.optBoolean("crtBootAnim", false),
+                showTelemetryStrip = o.optBoolean("showTelemetryStrip", false),
             )
         } catch (_: Exception) {
             AppPrefs()
@@ -188,6 +195,11 @@ class VaultStorage(
         o.put("autofillSavePrompt", prefs.autofillSavePrompt)
         o.put("autofillRequireStepUpForCvv", prefs.autofillRequireStepUpForCvv)
         o.put("autofillCopyTotp", prefs.autofillCopyTotp)
+        o.put("uiStyle", prefs.uiStyle.key)
+        o.put("uiDensity", prefs.uiDensity.key)
+        o.put("crtMode", prefs.crtMode)
+        o.put("crtBootAnim", prefs.crtBootAnim)
+        o.put("showTelemetryStrip", prefs.showTelemetryStrip)
         atomicWrite(prefsFile, o.toString(2))
         pruneStaleTempFiles()
     }

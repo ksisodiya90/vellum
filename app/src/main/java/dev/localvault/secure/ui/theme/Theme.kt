@@ -5,7 +5,9 @@ import android.os.Build
 import android.provider.Settings
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.border
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
@@ -21,10 +23,16 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
@@ -35,11 +43,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.foundation.border
 import androidx.core.view.WindowCompat
 import dev.localvault.secure.model.ItemGradient
 import dev.localvault.secure.model.SeedPalette
 import dev.localvault.secure.model.ThemeMode
+import dev.localvault.secure.model.UiDensity
+import dev.localvault.secure.model.UiStyle
 
 /**
  * Guarantees white ink achieves >= 4.5:1 contrast ratio on any gradient stop,
@@ -86,6 +95,11 @@ data class VaultExtraColors(
     val revealProgress: Color,
     val starGold: Color,
     val isDark: Boolean,
+    // Visual style skin & retro FX tokens
+    val uiStyle: UiStyle = UiStyle.EXPRESSIVE,
+    val uiDensity: UiDensity = UiDensity.COMFORTABLE,
+    val crtMode: Boolean = false,
+    val neonGlow: Color = Color(0xFF0E7C99),
 )
 
 val LocalVaultExtraColors = staticCompositionLocalOf {
@@ -117,6 +131,10 @@ val LocalVaultExtraColors = staticCompositionLocalOf {
         revealProgress = Color(0xFF0A6048),
         starGold = Color(0xFFFFD54F),
         isDark = false,
+        uiStyle = UiStyle.EXPRESSIVE,
+        uiDensity = UiDensity.COMFORTABLE,
+        crtMode = false,
+        neonGlow = Color(0xFF0E7C99),
     )
 }
 
@@ -155,26 +173,94 @@ fun Modifier.tintedElevation(
     this
 }
 
-/** Crisp 1dp hairline edge highlight creating layered depth on gradient cards or neutral surfaces. */
+/**
+ * Style-aware frame border:
+ * - EXPRESSIVE: crisp 1dp specular hairline highlight
+ * - CYBER: luminous neon dual-tone gradient rim
+ * - HUD: fine frame + 4 precision corner reticle target brackets
+ * - CONSOLE: sharp phosphor terminal frame border
+ */
 fun Modifier.specularBorder(
     shape: Shape,
     isOnGradient: Boolean,
     isDark: Boolean = false,
     accent: Color = Color.White,
-): Modifier = if (isOnGradient) {
-    this.border(
-        width = 1.dp,
-        brush = Brush.verticalGradient(
-            listOf(Color.White.copy(alpha = 0.26f), Color.White.copy(alpha = 0.05f)),
-        ),
-        shape = shape,
-    )
-} else {
-    this.border(
-        width = 1.dp,
-        color = accent.copy(alpha = if (isDark) 0.14f else 0.10f),
-        shape = shape,
-    )
+): Modifier = composed {
+    val extras = LocalVaultExtraColors.current
+    val cs = MaterialTheme.colorScheme
+    when (extras.uiStyle) {
+        UiStyle.EXPRESSIVE -> if (isOnGradient) {
+            this.border(
+                width = 1.dp,
+                brush = Brush.verticalGradient(
+                    listOf(Color.White.copy(alpha = 0.26f), Color.White.copy(alpha = 0.05f)),
+                ),
+                shape = shape,
+            )
+        } else {
+            this.border(
+                width = 1.dp,
+                color = accent.copy(alpha = if (isDark) 0.14f else 0.10f),
+                shape = shape,
+            )
+        }
+
+        UiStyle.CYBER -> {
+            val edgeA = if (isOnGradient) Color.White.copy(alpha = 0.55f) else cs.primary.copy(alpha = if (extras.isDark) 0.65f else 0.45f)
+            val edgeB = if (isOnGradient) cs.tertiary.copy(alpha = 0.45f) else cs.tertiary.copy(alpha = if (extras.isDark) 0.55f else 0.35f)
+            this.border(
+                width = 1.25.dp,
+                brush = Brush.linearGradient(listOf(edgeA, edgeB, edgeA.copy(alpha = 0.22f))),
+                shape = shape,
+            )
+        }
+
+        UiStyle.HUD -> {
+            val frameColor = if (isOnGradient) Color.White.copy(alpha = 0.28f) else cs.primary.copy(alpha = if (extras.isDark) 0.30f else 0.24f)
+            val bracketColor = if (isOnGradient) Color.White.copy(alpha = 0.90f) else cs.primary.copy(alpha = if (extras.isDark) 0.90f else 0.78f)
+            this
+                .border(width = 0.75.dp, color = frameColor, shape = shape)
+                .drawWithCache {
+                    val len = 11.dp.toPx().coerceAtMost(size.minDimension * 0.28f)
+                    val strokePx = 1.75.dp.toPx()
+                    val inset = strokePx * 0.5f
+                    val w = size.width - inset
+                    val h = size.height - inset
+                    val p = Path().apply {
+                        // Top-left ⌜
+                        moveTo(inset, inset + len); lineTo(inset, inset); lineTo(inset + len, inset)
+                        // Top-right ⌝
+                        moveTo(w - len, inset); lineTo(w, inset); lineTo(w, inset + len)
+                        // Bottom-left ⌞
+                        moveTo(inset, h - len); lineTo(inset, h); lineTo(inset + len, h)
+                        // Bottom-right ⌟
+                        moveTo(w - len, h); lineTo(w, h); lineTo(w, h - len)
+                    }
+                    onDrawWithContent {
+                        drawContent()
+                        drawPath(p, color = bracketColor, style = Stroke(width = strokePx, cap = StrokeCap.Square))
+                    }
+                }
+        }
+
+        UiStyle.CONSOLE -> {
+            val lineCol = if (isOnGradient) Color.White.copy(alpha = 0.42f) else cs.primary.copy(alpha = if (extras.isDark) 0.52f else 0.38f)
+            this
+                .border(width = 1.dp, color = lineCol, shape = shape)
+                .drawWithCache {
+                    val strokePx = 2.dp.toPx()
+                    onDrawWithContent {
+                        drawContent()
+                        drawLine(
+                            color = lineCol.copy(alpha = 0.85f),
+                            start = Offset(0f, strokePx * 0.5f),
+                            end = Offset(size.width, strokePx * 0.5f),
+                            strokeWidth = strokePx,
+                        )
+                    }
+                }
+        }
+    }
 }
 
 /**
@@ -357,6 +443,208 @@ private val SageDark = darkColorScheme(
     inversePrimary = Color(0xFF2E6A44),
 )
 
+/* ---------- 5 Funky Retro / Cyber / HUD / CRT Palettes ---------- */
+
+private val CyberpunkLight = lightColorScheme(
+    primary = Color(0xFFB80058), onPrimary = Color.White,
+    primaryContainer = Color(0xFFFFD8E8), onPrimaryContainer = Color(0xFF3E001A),
+    secondary = Color(0xFF006570), onSecondary = Color.White,
+    secondaryContainer = Color(0xFFBAFAFF), onSecondaryContainer = Color(0xFF002024),
+    tertiary = Color(0xFF755B00), onTertiary = Color.White,
+    tertiaryContainer = Color(0xFFFFE57F), onTertiaryContainer = Color(0xFF251A00),
+    background = Color(0xFFF6F1F8), onBackground = Color(0xFF1F1224),
+    surface = Color(0xFFF6F1F8), onSurface = Color(0xFF1F1224),
+    surfaceVariant = Color(0xFFEBDFEE), onSurfaceVariant = Color(0xFF4F3E56),
+    surfaceContainerLowest = Color.White, surfaceContainerLow = Color(0xFFF1EBF4),
+    surfaceContainer = Color(0xFFECE2F0), surfaceContainerHigh = Color(0xFFE4D8EA),
+    surfaceContainerHighest = Color(0xFFDBCDE3),
+    outline = Color(0xFF7F6B87), outlineVariant = Color(0xFFCCBCD4),
+    error = Color(0xFFB3261E), onError = Color.White,
+    errorContainer = Color(0xFFF9DEDC), onErrorContainer = Color(0xFF410E0B),
+    inverseSurface = Color(0xFF322139), inverseOnSurface = Color(0xFFF5ECF7),
+    inversePrimary = Color(0xFFFF85BF),
+)
+
+private val CyberpunkDark = darkColorScheme(
+    primary = Color(0xFFFF4EA3), onPrimary = Color(0xFF3B001C),
+    primaryContainer = Color(0xFF75003B), onPrimaryContainer = Color(0xFFFFD8E8),
+    secondary = Color(0xFF00F0FF), onSecondary = Color(0xFF003238),
+    secondaryContainer = Color(0xFF004F58), onSecondaryContainer = Color(0xFFC2FBFF),
+    tertiary = Color(0xFFFFE600), onTertiary = Color(0xFF352C00),
+    tertiaryContainer = Color(0xFF564700), onTertiaryContainer = Color(0xFFFFF280),
+    background = Color(0xFF090612), onBackground = Color(0xFFF3E8FF),
+    surface = Color(0xFF090612), onSurface = Color(0xFFF3E8FF),
+    surfaceVariant = Color(0xFF211636), onSurfaceVariant = Color(0xFFC8B6E2),
+    surfaceContainerLowest = Color(0xFF05030A), surfaceContainerLow = Color(0xFF120C21),
+    surfaceContainer = Color(0xFF19112C), surfaceContainerHigh = Color(0xFF23183C),
+    surfaceContainerHighest = Color(0xFF2E204E),
+    outline = Color(0xFF8C72B3), outlineVariant = Color(0xFF463268),
+    error = Color(0xFFFF6E7B), onError = Color(0xFF48000A),
+    errorContainer = Color(0xFF7A1424), onErrorContainer = Color(0xFFFFDADF),
+    inverseSurface = Color(0xFFF3E8FF), inverseOnSurface = Color(0xFF1D1330),
+    inversePrimary = Color(0xFFC2005D),
+)
+
+private val MatrixLight = lightColorScheme(
+    primary = Color(0xFF006E2E), onPrimary = Color.White,
+    primaryContainer = Color(0xFFA7F7BE), onPrimaryContainer = Color(0xFF00210B),
+    secondary = Color(0xFF285F3C), onSecondary = Color.White,
+    secondaryContainer = Color(0xFFC2F0CF), onSecondaryContainer = Color(0xFF062110),
+    tertiary = Color(0xFF00685A), onTertiary = Color.White,
+    tertiaryContainer = Color(0xFF9BF2E0), onTertiaryContainer = Color(0xFF00201A),
+    background = Color(0xFFEEF6F0), onBackground = Color(0xFF0E1D13),
+    surface = Color(0xFFEEF6F0), onSurface = Color(0xFF0E1D13),
+    surfaceVariant = Color(0xFFD5E6DA), onSurfaceVariant = Color(0xFF334A3B),
+    surfaceContainerLowest = Color.White, surfaceContainerLow = Color(0xFFE6F0E9),
+    surfaceContainer = Color(0xFFDDEDE2), surfaceContainerHigh = Color(0xFFD4E6DA),
+    surfaceContainerHighest = Color(0xFFC9DFD0),
+    outline = Color(0xFF5D7A67), outlineVariant = Color(0xFFABC4B3),
+    error = Color(0xFFB3261E), onError = Color.White,
+    errorContainer = Color(0xFFF9DEDC), onErrorContainer = Color(0xFF410E0B),
+    inverseSurface = Color(0xFF1C3022), inverseOnSurface = Color(0xFFE6F4EA),
+    inversePrimary = Color(0xFF45E874),
+)
+
+private val MatrixDark = darkColorScheme(
+    primary = Color(0xFF39FF6A), onPrimary = Color(0xFF00260A),
+    primaryContainer = Color(0xFF064A1C), onPrimaryContainer = Color(0xFFB6FFC7),
+    secondary = Color(0xFF7BE89A), onSecondary = Color(0xFF043013),
+    secondaryContainer = Color(0xFF0D4020), onSecondaryContainer = Color(0xFFC1F5D0),
+    tertiary = Color(0xFF4AF2D0), onTertiary = Color(0xFF002922),
+    tertiaryContainer = Color(0xFF004B3E), onTertiaryContainer = Color(0xFFA9FCEB),
+    background = Color(0xFF030B05), onBackground = Color(0xFFCFFFE0),
+    surface = Color(0xFF030B05), onSurface = Color(0xFFCFFFE0),
+    surfaceVariant = Color(0xFF102416), onSurfaceVariant = Color(0xFF83C996),
+    surfaceContainerLowest = Color(0xFF020703), surfaceContainerLow = Color(0xFF08140B),
+    surfaceContainer = Color(0xFF0D1D11), surfaceContainerHigh = Color(0xFF132919),
+    surfaceContainerHighest = Color(0xFF1A3622),
+    outline = Color(0xFF378C50), outlineVariant = Color(0xFF1D4D2B),
+    error = Color(0xFFFF6E6E), onError = Color(0xFF450000),
+    errorContainer = Color(0xFF6B1414), onErrorContainer = Color(0xFFFFD6D6),
+    inverseSurface = Color(0xFFCFFFE0), inverseOnSurface = Color(0xFF0B1C10),
+    inversePrimary = Color(0xFF006E2E),
+)
+
+private val AmberCrtLight = lightColorScheme(
+    primary = Color(0xFF945000), onPrimary = Color.White,
+    primaryContainer = Color(0xFFFFDCB3), onPrimaryContainer = Color(0xFF301600),
+    secondary = Color(0xFF6B5334), onSecondary = Color.White,
+    secondaryContainer = Color(0xFFF7DEC0), onSecondaryContainer = Color(0xFF261804),
+    tertiary = Color(0xFFA63D00), onTertiary = Color.White,
+    tertiaryContainer = Color(0xFFFFDBCB), onTertiaryContainer = Color(0xFF371000),
+    background = Color(0xFFFAF4EC), onBackground = Color(0xFF24190C),
+    surface = Color(0xFFFAF4EC), onSurface = Color(0xFF24190C),
+    surfaceVariant = Color(0xFFEFE2D2), onSurfaceVariant = Color(0xFF56442F),
+    surfaceContainerLowest = Color.White, surfaceContainerLow = Color(0xFFF5ECE0),
+    surfaceContainer = Color(0xFFEDE1D2), surfaceContainerHigh = Color(0xFFE6D8C6),
+    surfaceContainerHighest = Color(0xFFDCCCB8),
+    outline = Color(0xFF867157), outlineVariant = Color(0xFFD5C1A8),
+    error = Color(0xFFB3261E), onError = Color.White,
+    errorContainer = Color(0xFFF9DEDC), onErrorContainer = Color(0xFF410E0B),
+    inverseSurface = Color(0xFF3A2916), inverseOnSurface = Color(0xFFFAF0E4),
+    inversePrimary = Color(0xFFFFB74D),
+)
+
+private val AmberCrtDark = darkColorScheme(
+    primary = Color(0xFFFFB000), onPrimary = Color(0xFF2D1700),
+    primaryContainer = Color(0xFF5E3600), onPrimaryContainer = Color(0xFFFFE1A8),
+    secondary = Color(0xFFE8BC6A), onSecondary = Color(0xFF2E1E00),
+    secondaryContainer = Color(0xFF47310E), onSecondaryContainer = Color(0xFFFFE6B8),
+    tertiary = Color(0xFFFF7A29), onTertiary = Color(0xFF331100),
+    tertiaryContainer = Color(0xFF5E2400), onTertiaryContainer = Color(0xFFFFDBC7),
+    background = Color(0xFF0D0802), onBackground = Color(0xFFFFE8BD),
+    surface = Color(0xFF0D0802), onSurface = Color(0xFFFFE8BD),
+    surfaceVariant = Color(0xFF261A09), onSurfaceVariant = Color(0xFFD6AE6E),
+    surfaceContainerLowest = Color(0xFF070401), surfaceContainerLow = Color(0xFF150E04),
+    surfaceContainer = Color(0xFF1D1406), surfaceContainerHigh = Color(0xFF281C0A),
+    surfaceContainerHighest = Color(0xFF35250E),
+    outline = Color(0xFF996E24), outlineVariant = Color(0xFF543C14),
+    error = Color(0xFFFF7061), onError = Color(0xFF420600),
+    errorContainer = Color(0xFF701D14), onErrorContainer = Color(0xFFFFDAD4),
+    inverseSurface = Color(0xFFFFE8BD), inverseOnSurface = Color(0xFF241706),
+    inversePrimary = Color(0xFF945000),
+)
+
+private val HudCyanLight = lightColorScheme(
+    primary = Color(0xFF006478), onPrimary = Color.White,
+    primaryContainer = Color(0xFFB3F2FF), onPrimaryContainer = Color(0xFF001F27),
+    secondary = Color(0xFF2B5F7A), onSecondary = Color.White,
+    secondaryContainer = Color(0xFFC4E7FF), onSecondaryContainer = Color(0xFF001E2E),
+    tertiary = Color(0xFF8C5A00), onTertiary = Color.White,
+    tertiaryContainer = Color(0xFFFFDEA6), onTertiaryContainer = Color(0xFF2C1900),
+    background = Color(0xFFEDF5F8), onBackground = Color(0xFF0C1C24),
+    surface = Color(0xFFEDF5F8), onSurface = Color(0xFF0C1C24),
+    surfaceVariant = Color(0xFFD3E4EC), onSurfaceVariant = Color(0xFF354B56),
+    surfaceContainerLowest = Color.White, surfaceContainerLow = Color(0xFFE5F0F5),
+    surfaceContainer = Color(0xFFDCE9F0), surfaceContainerHigh = Color(0xFFD1E2EB),
+    surfaceContainerHighest = Color(0xFFC4D8E3),
+    outline = Color(0xFF5C7682), outlineVariant = Color(0xFFADC4CF),
+    error = Color(0xFFB3261E), onError = Color.White,
+    errorContainer = Color(0xFFF9DEDC), onErrorContainer = Color(0xFF410E0B),
+    inverseSurface = Color(0xFF192E38), inverseOnSurface = Color(0xFFE5F2F8),
+    inversePrimary = Color(0xFF4CE5FF),
+)
+
+private val HudCyanDark = darkColorScheme(
+    primary = Color(0xFF00E5FF), onPrimary = Color(0xFF002A33),
+    primaryContainer = Color(0xFF004F5C), onPrimaryContainer = Color(0xFFB8F6FF),
+    secondary = Color(0xFF66D1FF), onSecondary = Color(0xFF002C3D),
+    secondaryContainer = Color(0xFF0B4157), onSecondaryContainer = Color(0xFFC4EDFF),
+    tertiary = Color(0xFFFFAB00), onTertiary = Color(0xFF2E1B00),
+    tertiaryContainer = Color(0xFF573700), onTertiaryContainer = Color(0xFFFFDFA0),
+    background = Color(0xFF030B14), onBackground = Color(0xFFD9F6FF),
+    surface = Color(0xFF030B14), onSurface = Color(0xFFD9F6FF),
+    surfaceVariant = Color(0xFF0F2436), onSurfaceVariant = Color(0xFF83B9D1),
+    surfaceContainerLowest = Color(0xFF02070D), surfaceContainerLow = Color(0xFF071321),
+    surfaceContainer = Color(0xFF0C1C2E), surfaceContainerHigh = Color(0xFF12273D),
+    surfaceContainerHighest = Color(0xFF1A3550),
+    outline = Color(0xFF2D7B99), outlineVariant = Color(0xFF194659),
+    error = Color(0xFFFF6B6B), onError = Color(0xFF440000),
+    errorContainer = Color(0xFF6E1A1A), onErrorContainer = Color(0xFFFFD6D6),
+    inverseSurface = Color(0xFFD9F6FF), inverseOnSurface = Color(0xFF081A29),
+    inversePrimary = Color(0xFF006478),
+)
+
+private val SynthwaveLight = lightColorScheme(
+    primary = Color(0xFF7B1FA2), onPrimary = Color.White,
+    primaryContainer = Color(0xFFF3D1FF), onPrimaryContainer = Color(0xFF2E0045),
+    secondary = Color(0xFFB0226A), onSecondary = Color.White,
+    secondaryContainer = Color(0xFFFFD9E8), onSecondaryContainer = Color(0xFF3E0020),
+    tertiary = Color(0xFFB04300), onTertiary = Color.White,
+    tertiaryContainer = Color(0xFFFFDBC9), onTertiaryContainer = Color(0xFF3A1200),
+    background = Color(0xFFF7F0FA), onBackground = Color(0xFF20102A),
+    surface = Color(0xFFF7F0FA), onSurface = Color(0xFF20102A),
+    surfaceVariant = Color(0xFFEBDCF2), onSurfaceVariant = Color(0xFF513D5C),
+    surfaceContainerLowest = Color.White, surfaceContainerLow = Color(0xFFF2E8F7),
+    surfaceContainer = Color(0xFFECE0F2), surfaceContainerHigh = Color(0xFFE3D4EC),
+    surfaceContainerHighest = Color(0xFFD9C7E5),
+    outline = Color(0xFF816B8F), outlineVariant = Color(0xFFCBB8D8),
+    error = Color(0xFFB3261E), onError = Color.White,
+    errorContainer = Color(0xFFF9DEDC), onErrorContainer = Color(0xFF410E0B),
+    inverseSurface = Color(0xFF331C42), inverseOnSurface = Color(0xFFF5EBFA),
+    inversePrimary = Color(0xFFE09EFF),
+)
+
+private val SynthwaveDark = darkColorScheme(
+    primary = Color(0xFFFF59B4), onPrimary = Color(0xFF3D0024),
+    primaryContainer = Color(0xFF6B1046), onPrimaryContainer = Color(0xFFFFD8EB),
+    secondary = Color(0xFFC770FF), onSecondary = Color(0xFF2A004F),
+    secondaryContainer = Color(0xFF4A1878), onSecondaryContainer = Color(0xFFF0DBFF),
+    tertiary = Color(0xFFFF8347), onTertiary = Color(0xFF381000),
+    tertiaryContainer = Color(0xFF642400), onTertiaryContainer = Color(0xFFFFDCCB),
+    background = Color(0xFF100622), onBackground = Color(0xFFF8E6FF),
+    surface = Color(0xFF100622), onSurface = Color(0xFFF8E6FF),
+    surfaceVariant = Color(0xFF261242), onSurfaceVariant = Color(0xFFD3B4E8),
+    surfaceContainerLowest = Color(0xFF0A0317), surfaceContainerLow = Color(0xFF170B2E),
+    surfaceContainer = Color(0xFF1F103C), surfaceContainerHigh = Color(0xFF2B184E),
+    surfaceContainerHighest = Color(0xFF372063),
+    outline = Color(0xFF9368C4), outlineVariant = Color(0xFF4C2E73),
+    error = Color(0xFFFF6D80), onError = Color(0xFF4A0010),
+    errorContainer = Color(0xFF7D1829), onErrorContainer = Color(0xFFFFD9DF),
+    inverseSurface = Color(0xFFF8E6FF), inverseOnSurface = Color(0xFF230E3D),
+    inversePrimary = Color(0xFF7B1FA2),
+)
+
 private val ExpressiveShapes = Shapes(
     extraSmall = RoundedCornerShape(4.dp),
     small = RoundedCornerShape(8.dp),
@@ -364,6 +652,37 @@ private val ExpressiveShapes = Shapes(
     large = RoundedCornerShape(20.dp),
     extraLarge = RoundedCornerShape(28.dp),
 )
+
+private val CyberShapes = Shapes(
+    extraSmall = CutCornerShape(2.dp),
+    small = CutCornerShape(6.dp),
+    medium = CutCornerShape(10.dp),
+    large = CutCornerShape(14.dp),
+    extraLarge = CutCornerShape(18.dp),
+)
+
+private val HudShapes = Shapes(
+    extraSmall = CutCornerShape(0.dp),
+    small = CutCornerShape(4.dp),
+    medium = CutCornerShape(6.dp),
+    large = CutCornerShape(8.dp),
+    extraLarge = CutCornerShape(12.dp),
+)
+
+private val ConsoleShapes = Shapes(
+    extraSmall = RoundedCornerShape(0.dp),
+    small = RoundedCornerShape(2.dp),
+    medium = RoundedCornerShape(2.dp),
+    large = RoundedCornerShape(4.dp),
+    extraLarge = RoundedCornerShape(4.dp),
+)
+
+private fun shapesForStyle(style: UiStyle): Shapes = when (style) {
+    UiStyle.EXPRESSIVE -> ExpressiveShapes
+    UiStyle.CYBER -> CyberShapes
+    UiStyle.HUD -> HudShapes
+    UiStyle.CONSOLE -> ConsoleShapes
+}
 
 private val ExpressiveTypography = Typography(
     displaySmall = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.ExtraBold, fontSize = 32.sp, lineHeight = 40.sp, letterSpacing = (-0.8).sp),
@@ -380,11 +699,50 @@ private val ExpressiveTypography = Typography(
     labelSmall = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.SemiBold, fontSize = 11.sp, lineHeight = 14.sp, letterSpacing = 0.25.sp),
 )
 
+private val TechTypography = Typography(
+    displaySmall = TextStyle(fontFamily = FontFamily.Monospace, fontWeight = FontWeight.ExtraBold, fontSize = 28.sp, lineHeight = 36.sp, letterSpacing = 0.4.sp),
+    headlineMedium = TextStyle(fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, fontSize = 22.sp, lineHeight = 30.sp, letterSpacing = 0.3.sp),
+    headlineSmall = TextStyle(fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold, fontSize = 18.sp, lineHeight = 26.sp, letterSpacing = 0.3.sp),
+    titleLarge = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Bold, fontSize = 18.sp, lineHeight = 24.sp, letterSpacing = 0.2.sp),
+    titleMedium = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, lineHeight = 22.sp, letterSpacing = 0.15.sp),
+    titleSmall = TextStyle(fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, fontSize = 12.sp, lineHeight = 16.sp, letterSpacing = 1.0.sp),
+    bodyLarge = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Normal, fontSize = 15.sp, lineHeight = 23.sp),
+    bodyMedium = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Normal, fontSize = 14.sp, lineHeight = 20.sp),
+    bodySmall = TextStyle(fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Normal, fontSize = 12.sp, lineHeight = 16.sp),
+    labelLarge = TextStyle(fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, fontSize = 13.sp, lineHeight = 18.sp, letterSpacing = 0.4.sp),
+    labelMedium = TextStyle(fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Medium, fontSize = 11.5.sp, lineHeight = 16.sp, letterSpacing = 0.4.sp),
+    labelSmall = TextStyle(fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, fontSize = 11.sp, lineHeight = 14.sp, letterSpacing = 0.6.sp),
+)
+
+private val ConsoleTypography = Typography(
+    displaySmall = TextStyle(fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, fontSize = 26.sp, lineHeight = 34.sp, letterSpacing = 0.5.sp, fontFeatureSettings = "tnum"),
+    headlineMedium = TextStyle(fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, fontSize = 21.sp, lineHeight = 28.sp, letterSpacing = 0.4.sp, fontFeatureSettings = "tnum"),
+    headlineSmall = TextStyle(fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold, fontSize = 18.sp, lineHeight = 24.sp, letterSpacing = 0.3.sp, fontFeatureSettings = "tnum"),
+    titleLarge = TextStyle(fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, fontSize = 17.sp, lineHeight = 22.sp, letterSpacing = 0.2.sp, fontFeatureSettings = "tnum"),
+    titleMedium = TextStyle(fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, lineHeight = 20.sp, letterSpacing = 0.1.sp, fontFeatureSettings = "tnum"),
+    titleSmall = TextStyle(fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, fontSize = 12.sp, lineHeight = 16.sp, letterSpacing = 1.0.sp, fontFeatureSettings = "tnum"),
+    bodyLarge = TextStyle(fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Normal, fontSize = 14.5.sp, lineHeight = 22.sp, fontFeatureSettings = "tnum"),
+    bodyMedium = TextStyle(fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Normal, fontSize = 13.sp, lineHeight = 19.sp, fontFeatureSettings = "tnum"),
+    bodySmall = TextStyle(fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Normal, fontSize = 11.5.sp, lineHeight = 16.sp, fontFeatureSettings = "tnum"),
+    labelLarge = TextStyle(fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, fontSize = 13.sp, lineHeight = 18.sp, letterSpacing = 0.3.sp, fontFeatureSettings = "tnum"),
+    labelMedium = TextStyle(fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Medium, fontSize = 11.5.sp, lineHeight = 16.sp, letterSpacing = 0.3.sp, fontFeatureSettings = "tnum"),
+    labelSmall = TextStyle(fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, fontSize = 11.sp, lineHeight = 14.sp, letterSpacing = 0.5.sp, fontFeatureSettings = "tnum"),
+)
+
+private fun typographyForStyle(style: UiStyle): Typography = when (style) {
+    UiStyle.EXPRESSIVE -> ExpressiveTypography
+    UiStyle.CYBER, UiStyle.HUD -> TechTypography
+    UiStyle.CONSOLE -> ConsoleTypography
+}
+
 @Composable
 fun SecureVaultTheme(
     themeMode: ThemeMode,
     palette: SeedPalette,
     dynamicColor: Boolean,
+    uiStyle: UiStyle = UiStyle.EXPRESSIVE,
+    uiDensity: UiDensity = UiDensity.COMFORTABLE,
+    crtMode: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val isDark = when (themeMode) {
@@ -414,10 +772,15 @@ fun SecureVaultTheme(
             SeedPalette.COBALT -> if (isDark) CobaltDark else CobaltLight
             SeedPalette.TERRACOTTA -> if (isDark) TerracottaDark else TerracottaLight
             SeedPalette.SAGE -> if (isDark) SageDark else SageLight
+            SeedPalette.CYBERPUNK -> if (isDark) CyberpunkDark else CyberpunkLight
+            SeedPalette.MATRIX -> if (isDark) MatrixDark else MatrixLight
+            SeedPalette.AMBER_CRT -> if (isDark) AmberCrtDark else AmberCrtLight
+            SeedPalette.HUD_CYAN -> if (isDark) HudCyanDark else HudCyanLight
+            SeedPalette.SYNTHWAVE -> if (isDark) SynthwaveDark else SynthwaveLight
         }
     }
 
-    // Derive cohesive brand gradient stops from the active scheme (Ocean, Cobalt, Terracotta, Sage, or Material You).
+    // Derive cohesive brand gradient stops from the active scheme (including funky neon/CRT/HUD themes).
     val bStart = if (isDark) ensureWhiteContrast(scheme.primaryContainer.let { lerp(it, scheme.primary, 0.25f) }) else ensureWhiteContrast(scheme.primary)
     val bEnd = ensureWhiteContrast(lerp(bStart, scheme.secondary, 0.35f).let { if (isDark) lerp(it, scheme.primary, 0.12f) else lerp(it, Color.White, 0.08f) }, targetMaxLum = 0.22f)
     val tStart = if (isDark) ensureWhiteContrast(lerp(scheme.secondaryContainer, scheme.secondary, 0.22f)) else ensureWhiteContrast(lerp(scheme.secondary, scheme.primary, 0.28f))
@@ -454,6 +817,10 @@ fun SecureVaultTheme(
             revealProgress = Color(0xFF0A6048),
             starGold = Color(0xFFFFD54F),
             isDark = true,
+            uiStyle = uiStyle,
+            uiDensity = uiDensity,
+            crtMode = crtMode,
+            neonGlow = scheme.primary,
         )
     } else {
         VaultExtraColors(
@@ -484,14 +851,18 @@ fun SecureVaultTheme(
             revealProgress = Color(0xFF0A6048),
             starGold = Color(0xFFFFD54F),
             isDark = false,
+            uiStyle = uiStyle,
+            uiDensity = uiDensity,
+            crtMode = crtMode,
+            neonGlow = scheme.primary,
         )
     }
 
     CompositionLocalProvider(LocalVaultExtraColors provides extras) {
         MaterialTheme(
             colorScheme = scheme,
-            shapes = ExpressiveShapes,
-            typography = ExpressiveTypography,
+            shapes = shapesForStyle(uiStyle),
+            typography = typographyForStyle(uiStyle),
             content = content,
         )
     }

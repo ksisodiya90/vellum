@@ -308,4 +308,41 @@ class AutofillMatcherTest {
         assertEquals("2026-01-01T00:00:00Z", updated.createdAt)
         assertEquals(listOf("OldPassword!1", "Older!0", "Oldest!9", "P3", "P4"), updated.passwordHistory)
     }
+
+    @Test
+    fun uiOptionsAndRetroThemesPersistSafely() {
+        val storage = VaultStorage(tempDir.newFile("ui_v.json"), tempDir.newFile("ui_p.json"))
+        // Verify backward-compatible defaults on fresh prefs
+        val defaults = storage.loadPrefs()
+        assertEquals(dev.localvault.secure.model.UiStyle.EXPRESSIVE, defaults.uiStyle)
+        assertEquals(dev.localvault.secure.model.UiDensity.COMFORTABLE, defaults.uiDensity)
+        assertFalse(defaults.crtMode)
+        assertFalse(defaults.crtBootAnim)
+        assertFalse(defaults.showTelemetryStrip)
+
+        // Verify all 9 palettes round-trip via key
+        for (pal in dev.localvault.secure.model.SeedPalette.entries) {
+            assertEquals(pal, dev.localvault.secure.model.SeedPalette.fromKey(pal.key))
+        }
+        assertEquals(9, dev.localvault.secure.model.SeedPalette.entries.size)
+
+        // Persist Cyberpunk + CRT + HUD telemetry + Compact density
+        storage.savePrefs(
+            defaults.copy(
+                palette = dev.localvault.secure.model.SeedPalette.CYBERPUNK,
+                uiStyle = dev.localvault.secure.model.UiStyle.HUD,
+                uiDensity = dev.localvault.secure.model.UiDensity.COMPACT,
+                crtMode = true,
+                crtBootAnim = true,
+                showTelemetryStrip = true,
+            )
+        )
+        val reloaded = storage.loadPrefs()
+        assertEquals(dev.localvault.secure.model.SeedPalette.CYBERPUNK, reloaded.palette)
+        assertEquals(dev.localvault.secure.model.UiStyle.HUD, reloaded.uiStyle)
+        assertEquals(dev.localvault.secure.model.UiDensity.COMPACT, reloaded.uiDensity)
+        assertTrue(reloaded.crtMode)
+        assertTrue(reloaded.crtBootAnim)
+        assertTrue(reloaded.showTelemetryStrip)
+    }
 }
