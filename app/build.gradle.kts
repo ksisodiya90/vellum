@@ -12,8 +12,8 @@ android {
         applicationId = "dev.localvault.secure"
         minSdk = 26
         targetSdk = 35
-        versionCode = 21
-        versionName = "4.7.0"
+        versionCode = 22
+        versionName = "4.8.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 

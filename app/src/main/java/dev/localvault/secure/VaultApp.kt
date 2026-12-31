@@ -147,7 +147,6 @@ import dev.localvault.secure.ui.components.DynamicAuroraBackdrop
 import dev.localvault.secure.ui.components.ExpressiveSegmentedControl
 import dev.localvault.secure.ui.components.SecureDialogWindow
 import dev.localvault.secure.ui.components.StrengthMeterBar
-import dev.localvault.secure.ui.components.TelemetryStatusStrip
 import dev.localvault.secure.ui.components.VaultSnackbarBanner
 import dev.localvault.secure.ui.components.VellumAppIcon
 import dev.localvault.secure.ui.screens.AddTotpDialog
@@ -710,14 +709,6 @@ fun SecureVaultApp(
                                             onLockNow = ::lockNow,
                                         )
                                     }
-                                    if (ui.prefs.showTelemetryStrip) {
-                                        val stripLabel = when (activeOverlayPage) {
-                                            TopBarPage.BACKUP -> "BACKUP"
-                                            TopBarPage.SECURITY -> "CONFIG"
-                                            null -> activeTab.label
-                                        }
-                                        TelemetryStatusStrip(tabLabel = stripLabel, itemCount = ui.items.size)
-                                    }
 
                                     // Active Body (Primary 4-tab view OR Top-bar Security / Backup page)
                                     AnimatedContent(
@@ -796,8 +787,7 @@ fun SecureVaultApp(
                                                         crtBootTrigger += 1
                                                     }
                                                 },
-                                                onToggleTelemetryStrip = { t -> vm.updatePrefs { it.copy(showTelemetryStrip = t) } },
-                                                onApplyUiPreset = { theme, pal, style, crt, boot, strip ->
+                                                onApplyUiPreset = { theme, pal, style, crt, boot ->
                                                     vm.updatePrefs {
                                                         it.copy(
                                                             theme = theme,
@@ -806,7 +796,6 @@ fun SecureVaultApp(
                                                             uiStyle = style,
                                                             crtMode = crt,
                                                             crtBootAnim = boot,
-                                                            showTelemetryStrip = strip,
                                                             shapePreset = dev.localvault.secure.model.ShapePreset.AUTO,
                                                             fontPreset = dev.localvault.secure.model.FontPreset.AUTO,
                                                             borderPreset = dev.localvault.secure.model.BorderPreset.AUTO,

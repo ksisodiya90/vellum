@@ -274,7 +274,6 @@ data class AppPrefs(
     val uiDensity: UiDensity = UiDensity.COMFORTABLE,
     val crtMode: Boolean = false,
     val crtBootAnim: Boolean = false,
-    val showTelemetryStrip: Boolean = false,
     val shapePreset: ShapePreset = ShapePreset.AUTO,
     val fontPreset: FontPreset = FontPreset.AUTO,
     val borderPreset: BorderPreset = BorderPreset.AUTO,

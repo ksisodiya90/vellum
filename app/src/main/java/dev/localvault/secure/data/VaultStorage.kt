@@ -171,7 +171,6 @@ class VaultStorage(
                 uiDensity = UiDensity.fromKey(o.optClean("uiDensity")),
                 crtMode = o.optBoolean("crtMode", false),
                 crtBootAnim = o.optBoolean("crtBootAnim", false),
-                showTelemetryStrip = o.optBoolean("showTelemetryStrip", false),
                 shapePreset = ShapePreset.fromKey(o.optClean("shapePreset")),
                 fontPreset = FontPreset.fromKey(o.optClean("fontPreset")),
                 borderPreset = BorderPreset.fromKey(o.optClean("borderPreset")),
@@ -211,7 +210,6 @@ class VaultStorage(
         o.put("uiDensity", prefs.uiDensity.key)
         o.put("crtMode", prefs.crtMode)
         o.put("crtBootAnim", prefs.crtBootAnim)
-        o.put("showTelemetryStrip", prefs.showTelemetryStrip)
         o.put("shapePreset", prefs.shapePreset.key)
         o.put("fontPreset", prefs.fontPreset.key)
         o.put("borderPreset", prefs.borderPreset.key)

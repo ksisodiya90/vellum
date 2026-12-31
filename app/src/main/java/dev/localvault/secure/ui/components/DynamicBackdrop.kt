@@ -10,19 +10,13 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.drawWithCache
@@ -36,10 +30,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import dev.localvault.secure.model.BackdropPreset
 import dev.localvault.secure.model.ShapePreset
 import dev.localvault.secure.model.UiStyle
@@ -519,70 +510,6 @@ private fun lerpColor(a: Color, b: Color, t: Float): Color = Color(
     blue = a.blue + (b.blue - a.blue) * t,
     alpha = a.alpha + (b.alpha - a.alpha) * t,
 )
-
-/** Compact HUD / Console telemetry readout strip with blinking cursor block. */
-@Composable
-fun TelemetryStatusStrip(
-    tabLabel: String,
-    itemCount: Int,
-    modifier: Modifier = Modifier,
-) {
-    val cs = MaterialTheme.colorScheme
-    val extras = LocalVaultExtraColors.current
-    val context = LocalContext.current
-    val reducedMotion = remember(context) { ExpressiveMotion.isReducedMotion(context) }
-
-    val cursorOn = if (!reducedMotion) {
-        val tr = rememberInfiniteTransition(label = "cursorBlink")
-        val v by tr.animateFloat(
-            initialValue = 0f,
-            targetValue = 1f,
-            animationSpec = infiniteRepeatable(tween(520, easing = LinearEasing), RepeatMode.Reverse),
-            label = "blink",
-        )
-        v > 0.45f
-    } else true
-
-    val prefix = when (extras.uiStyle) {
-        UiStyle.CONSOLE -> "> "
-        UiStyle.HUD -> "// "
-        UiStyle.CYBER -> "◈ "
-        UiStyle.EXPRESSIVE -> "• "
-    }
-    val modeTag = if (extras.crtMode) "CRT:ON" else "OFFLINE"
-    val lineText = "${prefix}SYS://${tabLabel.uppercase(java.util.Locale.ROOT)} · $itemCount REC · AES-256 · $modeTag · NET:0"
-
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .background(cs.primary.copy(alpha = if (extras.isDark) 0.10f else 0.07f))
-            .padding(horizontal = 16.dp, vertical = 5.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
-    ) {
-        Text(
-            text = lineText,
-            style = MaterialTheme.typography.labelSmall.copy(
-                fontFamily = extras.codeFont,
-                fontSize = 11.sp,
-                letterSpacing = 0.5.sp,
-                fontWeight = FontWeight.Bold,
-            ),
-            color = cs.primary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
-        )
-        Text(
-            text = if (cursorOn) " █" else "  ",
-            style = MaterialTheme.typography.labelSmall.copy(
-                fontFamily = extras.codeFont,
-                fontSize = 11.sp,
-            ),
-            color = cs.primary,
-        )
-    }
-}
 
 /** Lightweight staggered spring entrance driven strictly via graphicsLayer (zero layout thrash). */
 fun Modifier.expressiveEntrance(index: Int, maxStagger: Int = 6): Modifier = composed {

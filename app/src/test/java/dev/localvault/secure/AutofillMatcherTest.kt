@@ -318,7 +318,6 @@ class AutofillMatcherTest {
         assertEquals(dev.localvault.secure.model.UiDensity.COMFORTABLE, defaults.uiDensity)
         assertFalse(defaults.crtMode)
         assertFalse(defaults.crtBootAnim)
-        assertFalse(defaults.showTelemetryStrip)
 
         // Verify all 9 palettes round-trip via key
         for (pal in dev.localvault.secure.model.SeedPalette.entries) {
@@ -326,7 +325,7 @@ class AutofillMatcherTest {
         }
         assertEquals(9, dev.localvault.secure.model.SeedPalette.entries.size)
 
-        // Persist Cyberpunk + CRT + HUD telemetry + Compact density
+        // Persist Cyberpunk + CRT + Compact density
         storage.savePrefs(
             defaults.copy(
                 palette = dev.localvault.secure.model.SeedPalette.CYBERPUNK,
@@ -334,7 +333,6 @@ class AutofillMatcherTest {
                 uiDensity = dev.localvault.secure.model.UiDensity.COMPACT,
                 crtMode = true,
                 crtBootAnim = true,
-                showTelemetryStrip = true,
             )
         )
         val reloaded = storage.loadPrefs()
@@ -343,14 +341,13 @@ class AutofillMatcherTest {
         assertEquals(dev.localvault.secure.model.UiDensity.COMPACT, reloaded.uiDensity)
         assertTrue(reloaded.crtMode)
         assertTrue(reloaded.crtBootAnim)
-        assertTrue(reloaded.showTelemetryStrip)
     }
 
     @Test
     fun themeStudioTokensAndLegacyMigrationWork() {
         val vaultFile = tempDir.newFile("ts_v.json")
         val legacyPrefsFile = tempDir.newFile("ts_legacy_p.json")
-        // Simulate pre-v4.7.0 app_prefs.json lacking all 6 new theme studio fields
+        // Simulate pre-v4.8.0 app_prefs.json lacking new theme studio fields and containing removed showTelemetryStrip
         legacyPrefsFile.writeText(
             """{"theme":"dark","palette":"cyberpunk","uiStyle":"cyber","uiDensity":"compact","crtMode":true,"showTelemetryStrip":true}"""
         )
